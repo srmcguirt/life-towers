@@ -1,0 +1,94 @@
+//! Life Towers desktop app.
+//!
+//!   cargo run --release                           (the old school site in Deep Creek, Virginia)
+//!   cargo run --release -- --until open           (the same, some years later)
+//!   cargo run --release -- --start 1              (office towers: a career from the first kind of place)
+//!   cargo run --release -- --free                 (one city, no career)
+//!   cargo run --release -- --config my.toml --warmup 300 --layer rent
+//!   cargo run --release -- --warmup 240 --screenshot shot.png
+
+mod gui;
+
+use std::path::PathBuf;
+
+fn main() {
+    let mut options = gui::Options::default();
+    let mut site = gui::real::Options::default();
+    // Anything that only means something among the office towers goes there.
+    let mut towers = false;
+    let mut args = std::env::args().skip(1);
+    while let Some(arg) = args.next() {
+        let mut value = |name: &str| {
+            args.next().unwrap_or_else(|| {
+                eprintln!("{name} needs a value");
+                std::process::exit(2);
+            })
+        };
+        towers |= matches!(arg.as_str(), "--config" | "--sprites" | "--free" | "--start" | "--time" | "--buy" | "--select" | "--zoom" | "--layer" | "--speed");
+        match arg.as_str() {
+            "--site" => {}
+            "--until" => site.until = Some(value("--until")),
+            "--finished" => site.preview = true,
+            "--keep-school" => site.plan = Some(life_towers::site::Plan { keep_school: true, ..site.plan.unwrap_or_default() }),
+            "--view" => {
+                let text = value("--view");
+                let parts: Vec<f32> = text.split(',').filter_map(|p| p.parse().ok()).collect();
+                site.look = parts.try_into().ok();
+            }
+            "--config" => options.config = Some(PathBuf::from(value("--config"))),
+            "--sprites" => options.sprite_dir = Some(PathBuf::from(value("--sprites"))),
+            "--free" => options.free = true,
+            "--seed" => options.seed = value("--seed").parse().ok(),
+            "--start" => options.rung = value("--start").parse::<usize>().unwrap_or(1).saturating_sub(1),
+            "--warmup" => options.warmup = value("--warmup").parse().unwrap_or(0),
+            "--screenshot" => options.screenshot = Some(PathBuf::from(value("--screenshot"))),
+            "--paused" => options.paused = true,
+            "--speed" => options.speed = value("--speed").parse().ok(),
+            "--time" => {
+                let text = value("--time");
+                let parts: Vec<f32> = text.split(':').filter_map(|p| p.parse().ok()).collect();
+                options.minute = parts.first().map(|h| h * 60.0 + parts.get(1).unwrap_or(&0.0));
+            }
+            "--buy" => {
+                let text = value("--buy");
+                let parts: Vec<usize> = text.split(',').filter_map(|p| p.parse().ok()).collect();
+                if let [t, f] = parts[..] {
+                    options.buy.push((t, f));
+                }
+            }
+            "--select" => {
+                let text = value("--select");
+                let parts: Vec<usize> = text.split(',').filter_map(|p| p.parse().ok()).collect();
+                if let [t, f, x] = parts[..] {
+                    options.select = Some((t, f, x));
+                }
+            }
+            "--zoom" => options.zoom = value("--zoom").parse().ok(),
+            "--layer" => {
+                let name = value("--layer");
+                options.layer = gui::Layer::from_name(&name);
+                if options.layer.is_none() {
+                    eprintln!("unknown layer {name:?}; try one of: {}", gui::Layer::ALL.map(|l| format!("{l:?}").to_lowercase()).join(", "));
+                    std::process::exit(2);
+                }
+            }
+            "-h" | "--help" => {
+                println!("life-towers [--seed N] [--until loan|building|open|trouble] [--keep-school] [--finished] [--view EAST,NORTH,TURN,TILT,DISTANCE] [--warmup DAYS] [--screenshot FILE.png]\nlife-towers [--start 1-4] [--seed N] [--free] [--config FILE] [--sprites DIR] [--warmup TICKS] [--layer NAME] [--zoom POINTS] [--time HH:MM] [--speed MINUTES_PER_SECOND] [--buy TOWER,FLOOR] [--select TOWER,FLOOR,SUITE] [--paused] [--screenshot FILE.png]");
+                return;
+            }
+            other => {
+                eprintln!("unknown argument {other:?} (try --help)");
+                std::process::exit(2);
+            }
+        }
+    }
+    if options.screenshot.is_some() {
+        options.paused = true;
+    }
+
+    if towers {
+        gui::run(options);
+    } else {
+        gui::real::run(gui::real::Options { seed: options.seed, warmup: options.warmup as u32, screenshot: options.screenshot, ..site });
+    }
+}

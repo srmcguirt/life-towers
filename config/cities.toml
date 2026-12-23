@@ -1,0 +1,84 @@
+# The career: four kinds of place, from the first to the last.
+#
+# The third is the calibrated city of default.toml. The others change only what is listed
+# here. Prices follow the local rent, so every trade keeps about the same margins everywhere.
+#
+# Rents run from about 0.6 to 1.5 times the calibrated city's. For comparison, housing rents
+# in the cheapest US state were 54% of the national average in 2022 and in the dearest 160%
+# (BEA regional price parities); there is no such official figure for offices.
+
+[[city]]
+kind = "Small town"
+many = "small towns"
+about = "One building on the main street. Cheap floors, few tenants."
+towers = 1
+bays = 8
+floors = 5                 # nothing taller is allowed
+built = [3]                # floors standing when you arrive, per building
+cars = 1                   # fewest elevators in a building
+floors_per_car = 3         # taller buildings get one more elevator per this many floors
+rent = 8.5                 # per bay per day, empty floor at street level
+demand = 0.36              # custom from outside each building, next to the calibrated city
+yield = 0.11               # yearly return buyers ask: more where it is harder to sell
+build_cost = 38000.0       # per bay: low buildings are cheaper to put up ...
+upkeep = 4.0               # ... and to run
+car_cost = 60000.0
+stake = 180000.0           # what you start with, if this is where you start
+goal = 600000.0            # net worth, all cities together, that opens up the next kind
+
+[[city]]
+kind = "County seat"
+many = "county seats"
+about = "Two buildings around the courthouse. Room to grow."
+towers = 2
+bays = 10
+floors = 10
+built = [5, 3]
+cars = 1
+floors_per_car = 3
+rent = 11.0
+demand = 0.63
+yield = 0.10
+build_cost = 48000.0
+upkeep = 5.0
+car_cost = 100000.0
+stake = 450000.0
+goal = 2500000.0
+
+[[city]]
+kind = "City"
+many = "cities"
+about = "Three towers, and every trade is here."
+towers = 3
+bays = 12
+floors = 24
+built = [7, 4, 3]
+cars = 2
+floors_per_car = 3
+rent = 14.0
+demand = 1.0
+yield = 0.09
+build_cost = 60000.0
+upkeep = 6.0
+car_cost = 150000.0
+stake = 900000.0
+goal = 10000000.0
+
+[[city]]
+kind = "Metropolis"
+many = "the metropolises"
+about = "Five towers and the highest rents in the country."
+towers = 5
+bays = 14
+floors = 60
+built = [16, 12, 10, 8, 6]
+cars = 2
+floors_per_car = 1
+rent = 21.0
+demand = 2.6
+yield = 0.075
+build_cost = 78000.0
+upkeep = 8.0
+car_cost = 220000.0
+stake = 4000000.0
+goal = 50000000.0

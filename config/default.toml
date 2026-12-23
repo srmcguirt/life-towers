@@ -1,0 +1,220 @@
+# Life Towers - default calibration.
+#
+# One tick is one day. Money is in credits; every rate below is per day unless it says otherwise.
+# Sector order everywhere: [RetailLobby, TechStartup, FinanceLaw, AmenityCafe, Logistics (freight brokers),
+# HealthClinic, Consulting (and marketing, accounting), PropertyInsurance (agencies)]
+# One credit is worth roughly $23; see examples/trades.rs for each trade next to US figures.
+# Edit and reload from the GUI ("Load config") or pass a path to the headless runner.
+
+[world]
+towers = 3
+floors = 24
+suites_per_floor = 12
+seed = 20261220
+# Floors pre-built per tower at start (floor 0 is the lobby). Cycled if shorter than `towers`.
+initial_built_floors = [7, 4, 3]
+
+[travel]
+# Minutes. A customer or employee takes whichever is quicker between floors: the stairs,
+# or waiting for the elevator and riding it.
+walk_minutes_per_suite = 0.12
+stairs_minutes_per_floor = 0.5
+ride_minutes_per_floor = 0.06   # elevator speed
+stop_minutes = 0.4              # doors and boarding
+workday_minutes = 480.0
+staff_trips = 4.0               # in, out to lunch, back, home
+
+[rent]
+base = 14.0            # per suite, empty floor at ground level
+lobby_premium = 0.4    # street frontage: floor 0 costs this much more
+height_premium = 0.012 # beta: fractional premium per floor of height
+scarcity = 1.6         # gamma: premium when the floor is full
+exponent = 3.0         # p: how late the scarcity premium kicks in
+
+[market]
+epsilon_unserved = 75.0 # credits of nearby capacity at which half of the customers give up
+input_dependency = 0.20 # capacity lost when a firm's own B2B needs go completely unmet
+noise = 0.05            # per-firm, per-day capacity jitter
+
+[birth]
+founding_rate = 0.012     # chance per day that an eligible vacant suite actually gets a founder
+min_margin = 4.0          # projected daily profit a startup must clear
+first_year_cushion = 30.0 # a founder's plan must get through year one with this many days of costs in hand ...
+least_prudence = 0.2      # founders differ: they allow for 0.2 to 1.2 times that cushion
+stress = 0.1              # ... even if trade comes in this far below what they expect ...
+max_backing = 2.5         # ... with at most this many times the usual seed money
+max_elevator_load = 1.4   # nobody signs a lease on floors whose elevators are busier than this
+stigma_decay = 0.997      # vacancy stigma left by a bankruptcy fades by this factor per day
+stigma_penalty = 1.0      # birth threshold multiplier is (1 + penalty * stigma)
+mutation = 0.05           # log-normal sigma for inherited trait drift
+
+[evolution]
+# Businesses change during their lives by copying neighbours who seem to do better.
+learning = 0.6            # chance per month of a change, for an average business in serious trouble
+copy_share = 0.5          # how far it moves towards the neighbour it copies ...
+copy_error = 0.06         # ... and how imperfectly
+trial_days = 90           # a change that has not helped by then is undone
+curiosity = 0.1           # how often a sound business changes, next to one in trouble
+respect_for_savings = 3.0 # how much a neighbour's savings impress, next to its profits
+cost_days = 2.0           # what changing costs, in days of fixed costs
+brittleness = 3.0         # how much harder surprise bills hit very lean firms
+
+[firm]
+suite_max_heads = 16
+hire_utilization = 1.0    # hire when demand won exceeds this multiple of capacity
+fire_utilization = 0.75   # lay off below it
+growth_step = 0.12        # fraction of headcount hired / laid off per payday
+brand_initial = 0.6       # effective capacity on opening day
+brand_days = 120          # days to become fully established
+payday_every = 14         # wages build up as a debt and fall due every two weeks
+rent_every = 30           # rent falls due monthly from the day the lease was signed
+careful_days = 1095       # new owners protect their cushion before paying themselves or hiring, this long
+reserve_days = 120.0       # savings target: days of fixed costs. Cash above it goes to investors
+hire_reserve_days = 20.0  # savings needed before taking on more staff
+shock_chance = 0.01      # chance per day of an unexpected bill (three or four a year) ...
+shock_days = 15.5         # ... costing around this many days of fixed costs. Sets how long businesses last
+relocation = true
+relocate_min_age = 120
+relocate_candidates = 4
+moving_cost = 2500.0
+relocate_payback_days = 180.0
+
+[elevator]
+initial_cars = 2
+floors_per_car = 3        # taller starting towers come with one car per this many floors
+car_cost = 150000.0
+persons_per_car = 14.0
+rush_minutes = 45.0       # everyone tries to arrive within this window
+stops_per_trip = 5.0
+crowding = 2.0            # waits grow by 1 + crowding * load^2
+visitor_rush_share = 0.25 # share of the day's customers who ride during the rush
+
+[macro_cycle]
+# Booms and busts follow US employment by industry, 1990 to 2024 (data/us_employment.csv).
+source = "history"            # or "wave"
+start_year = 1990             # the city is founded on 1 January of this year
+remix = 1.0                   # 0 replays history exactly; 1 lets the seed reorder and reshape the real cycles
+sensitivity = [5.0, 2.0, 6.0, 3.0, 4.0, 1.5, 3.0, 4.0] # demand swings this many times harder than employment did
+economy_sensitivity = 5.0
+growth = 0.5                  # share of each industry's long-run growth that reaches the city
+trend_smoothing = 20000.0
+# For source = "wave":
+amplitude = 0.3   # external demand swings by +/- this fraction
+period = 720     # days per business cycle
+
+[finance]
+landlord_initial = 750000.0
+vc_initial = 720000.0
+vc_inflow = 1200.0           # outside money entering the venture pool
+vc_cap = 1080000.0           # inflow stops above this
+landlord_vc_share = 0.0     # share of rent the landlord re-invests in the venture pool
+household_leak = 0.03       # share of unspent wages that leaves the city each day
+maintenance_per_suite = 6.0 # landlord's upkeep per built suite
+build_cost_per_suite = 60000.0
+dividend_rate = 0.05        # share of cash above the savings target returned to investors per day
+
+[property]
+# Costs are per bay: one suite-sized slice of a floor. Offices are 1 to max_bays bays.
+player_initial = 900000.0
+initial_condition = [0.35, 0.65]
+larger_offices = 0.35         # share of the starting space already in offices of 2 or 3 bays
+max_bays = 4
+size_min = [1, 2, 2, 1, 1, 1, 1, 1]    # office sizes each sector is happiest in
+size_max = [2, 4, 3, 1, 3, 3, 3, 2]
+size_bonus = 0.08
+size_penalty = 0.06
+fit_bonus = 0.15              # output gained with the right fit-out ...
+fit_penalty = 0.20            # ... and lost with the wrong one
+fit_rent = 0.15
+fit_saving = 0.7
+condition_rent = 0.3
+condition_output = 0.1
+wear_per_year = 0.06
+fit_cost = [8000.0, 7000.0, 8000.0, 11000.0, 6000.0, 12000.0, 7000.0, 5000.0]
+fit_days = 20
+strip_cost = 1500.0
+renovate_cost = 26000.0
+renovate_days = 15
+wall_cost = 7000.0
+wall_days = 8
+build_days = 60
+cap_rate = 0.09               # yearly return buyers want in normal times
+price_sensitivity = 9.0       # and how much that moves with the economy
+vacant_value = 0.3
+scrap_value = 0.25
+deal_fee = 0.03
+loan_rate = 0.065
+max_loan = 0.65
+forced_sale_discount = 0.2
+
+[lease]
+term_years = [3.0, 2.0, 5.0, 3.0, 3.0, 5.0, 2.0, 3.0]
+yearly_rise = 0.02            # written into every lease
+deposit_days = 45
+break_days = 75               # leaving early costs up to this many days' rent
+notice_days = 60
+applicant_rate = 0.3          # chance per day that a founder views one of the player's vacant offices
+max_applicants = 4
+applicant_days = 30
+agent_fee_days = 15           # the letting agent's fee per let, in days' rent
+discount_per_year = 0.4       # other landlords come down this fast on empty space ...
+deepest_discount = 0.4        # ... and at most this far
+head_term_years = 3.0         # offices the player rents to sublet
+head_break_days = 90
+
+[workspace]
+# Desks by the day, for people who work for themselves.
+desks_per_bay = 14
+price = 3.5
+price_sensitivity = 1.6
+running_cost = 7.0            # host, coffee and broadband, per bay per day
+fit_cost = 9000.0
+freelancers = 32.0            # around each tower in normal times ...
+recession_boost = 0.8         # ... and more of them when firms are laying people off
+stay_home = 20.0
+patience_minutes = 7.0
+ramp_days = 120
+graduate_rate = 0.0015
+value = 0.6
+needs = [0.4, 0.0, 0.0, 0.9, 0.05, 0.1, 0.0, 0.05]
+
+[sectors]
+wage = [9.8, 17.5, 29.8, 5.8, 15.2, 16.6, 17.6, 15.9]      # per head, paid to households
+output_per_head = [67.3, 48.8, 63.4, 19.5, 52.2, 39.9, 41.8, 50.0]   # sales one person can handle in a full day
+overhead = [3.0, 3.0, 3.0, 4.0, 3.0, 4.0, 3.0, 3.0]      # opening the doors each day
+running_costs = [3.9, 12.5, 8.4, 2.4, 19.7, 6.4, 6.5, 16.5]      # software, vehicles, insurance, marketing: per head per day
+risk = [0.22, 0.76, 0.70, 0.40, 0.81, 0.66, 0.88, 0.62]      # size of surprise bills next to firm.shock_days
+setup_minutes = [45.0, 15.0, 15.0, 60.0, 15.0, 40.0, 15.0, 20.0] # staff time lost to opening and closing
+cogs_share = [0.57, 0.09, 0.05, 0.32, 0.0, 0.10, 0.08, 0.04] # cost of goods, as a share of sales
+stock_days = [45.0, 3.0, 2.0, 7.0, 2.0, 14.0, 2.0, 2.0]     # stock kept on hand
+spoilage = [0.0005, 0.0, 0.0, 0.02, 0.0, 0.002, 0.0, 0.0]   # share of stock lost per day
+patience_minutes = [3.0, 9.0, 8.0, 2.5, 8.0, 7.0, 9.0, 7.0]      # how far customers will travel
+spend_per_visit = [3.0, 240.0, 240.0, 0.8, 240.0, 7.0, 240.0, 60.0]
+seed_capital = [9000.0, 17000.0, 17000.0, 7500.0, 13000.0, 15000.0, 14000.0, 12000.0]
+fitout_days = [21, 14, 14, 30, 10, 30, 14, 14]           # rent is due, but nothing is sold yet
+fitout_cost = [1200.0, 900.0, 1100.0, 1500.0, 800.0, 1800.0, 900.0, 800.0]
+startup_headcount = [5, 8, 8, 12, 7, 7, 7, 7]
+birth_threshold = [36.0, 45.0, 45.0, 20.0, 36.0, 36.0, 40.0, 36.0] # theta: unmet demand within reach needed to found
+# Demand arriving from outside each tower ...
+external_demand = [3600.0, 7500.0, 6000.0, 1800.0, 3000.0, 3500.0, 3200.0, 4600.0]
+# ... and how much of it walks in through the lobby. The rest are remote clients who never
+# visit: any firm in the tower can win them, wherever it sits.
+external_lobby_share = [1.0, 0.15, 0.4, 1.0, 0.1, 0.95, 0.15, 0.5]
+# Premium those remote clients pay for a top-floor address (0.5 = +50% at the roof).
+height_prestige = [0.0, 0.15, 0.5, 0.0, 0.0, 0.0, 0.3, 0.1]
+# Who pays when a firm's people consume this sector: households (wages) or the firm (B2B).
+household_paid = [true, false, false, true, false, true, false, false]
+
+[needs]
+# matrix[a][s]: credits of sector-s services demanded per head of a sector-a firm per day.
+matrix = [
+  #  Retail Tech  Fin   Cafe  Frght Health Cons  Prop
+  [  0.00,  0.40, 0.50, 0.40, 2.00, 0.50, 0.60, 0.60 ],  # RetailLobby
+  [  0.90,  0.00, 2.00, 0.90, 0.30, 0.90, 2.00, 0.80 ],  # TechStartup
+  [  1.10,  2.50, 0.00, 0.90, 0.30, 0.90, 1.50, 0.80 ],  # FinanceLaw
+  [  0.40,  0.10, 0.20, 0.00, 0.50, 0.40, 0.20, 0.30 ],  # AmenityCafe
+  [  0.70,  1.20, 0.80, 0.70, 0.00, 0.70, 0.60, 1.00 ],  # Logistics
+  [  0.80,  1.00, 0.80, 0.80, 0.40, 0.00, 0.50, 1.00 ],  # HealthClinic
+  [  0.90,  2.00, 1.20, 0.90, 0.20, 0.80, 0.00, 0.70 ],  # Consulting
+  [  0.70,  1.20, 1.20, 0.70, 0.20, 0.70, 1.20, 0.00 ],  # PropertyInsurance
+]

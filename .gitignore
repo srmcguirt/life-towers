@@ -1,0 +1,6 @@
+target/
+config/user.toml
+.DS_Store
+.codemap/
+.claude/settings.local.json
+.env*

@@ -1,0 +1,19 @@
+# Small US businesses that rent space in office buildings: percent of sales, and sales per
+# hour worked in dollars. Rounded judgement from:
+#   sales, payroll        2022 Economic Census, firms with under 20 staff, by NAICS code
+#   benefits, margins     Census Service Annual Survey and Annual Retail Trade Survey, 2007-2009 detail, all sizes
+#   goods, rent           IRS Statistics of Income, sole proprietors 2022; National Restaurant Association 2024
+#   hours                 BLS Current Employment Statistics, 2022 averages
+# "other" is what is left. The surveys count what owners and partners live on as profit. The
+# game pays them a wage instead, so for the professions part of the published margin (12 to
+# 32%) is moved into pay. Freight brokers are counted by commission: the freight they buy in,
+# up to half of reported sales, is left out, as the SBA does for its size standards.
+trade,naics,goods,pay,rent,other,profit,sales_per_hour
+Retail,458 459,57,15.5,5.5,14,8,150
+Tech,5415,9,38,2,39,12,125
+Finance & Law,5411 5239,5,50,3.5,26.5,15,150
+Cafe & Amenity,722515,32,32,5.5,26,4.5,47
+Freight Office,4885,0,31,4,50,15,127
+Health Clinic,6211 6212 6213,10,45,4.5,30,10.5,95
+Consulting & Marketing,5412 5416 5418,8,44,3,30,15,103
+Property & Insurance,5313 5242 5312,4,33,2.5,44.5,16,123

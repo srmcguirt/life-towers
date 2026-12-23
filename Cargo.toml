@@ -1,0 +1,49 @@
+[package]
+name = "life-towers"
+version = "0.1.0"
+edition = "2024"
+description = "Need-driven city tower business cellular automaton drawn with Bevy and egui"
+default-run = "life-towers"
+
+[lib]
+name = "life_towers"
+path = "src/lib.rs"
+
+[[bin]]
+name = "life-towers"
+path = "src/main.rs"
+
+[[bin]]
+name = "headless"
+path = "src/bin/headless.rs"
+
+[dependencies]
+bevy = { version = "0.20.1", default-features = false, features = ["2d", "3d", "png"] }
+# These three go together: bevy_egui decides which egui, and so which egui_plot.
+bevy_egui = "0.43.2"
+egui_plot = "0.37"
+rayon = "1.12"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "1.2"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+
+[dev-dependencies]
+criterion = "0.8"
+egui_kittest = "0.36"
+
+[[bench]]
+name = "step"
+harness = false
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+
+[profile.dev]
+opt-level = 1
+
+# Bevy is unplayably slow without optimisation, even while working on the game.
+[profile.dev.package."*"]
+opt-level = 3

@@ -1,0 +1,140 @@
+# The former Deep Creek school, 140 George Washington Hwy N, Chesapeake, Virginia.
+#
+# All money is in dollars. "est." marks a judgement made for the game rather than a published
+# figure; everything else names its source. This is a game about a real place, not an appraisal.
+
+name = "Deep Creek Village"
+address = "140 George Washington Hwy N, Chesapeake, VA"
+story = "Deep Creek's old school closed in 2013. The city's Deep Creek Area Plan, adopted in May 2026, wants a village center here: shops, restaurants, small-scale homes, a plaza and public open space."
+start = [2027, 1]             # year and month the game begins. The city asked developers for ideas until 4 December 2026
+
+[land]
+acres = 11.45                 # City of Chesapeake parcel 0341003000130
+price = 1_200_000             # est.; no asking price has been published
+old_floor_area = 48_700       # two school buildings, 24,360 sq ft on the ground (city outlines), two floors est.
+clear_cost = 18               # per sq ft of floor, demolition with asbestos removal, est.
+
+[player]
+cash = 4_000_000              # what the player's holding company starts with
+share = 0.20                  # of the equity a project needs; investors bring the rest, est.
+preferred = 0.08              # yearly return that is paid to everyone's capital before profits are split, est.
+promote = 0.20                # share of the profits after that which goes to the player for running it, est.
+standby = 0.10                # how much more than planned the owners promise to add if it is needed, est.
+developer_fee = 0.04          # of building costs, paid to the player's development company as work gets done, est.
+management_fee = 0.04         # of rents, paid to the player's management company, est.
+tax_rate = 0.30               # on the player's share of taxable profit, est.
+gains_tax = 0.20              # on the profit from a sale, est.
+
+[shops]
+building = 12_000             # ground floor of each building, sq ft
+bay = 1_500                   # one shop unit, sq ft
+rent = 35.0                   # per sq ft a year, net: new space in Hampton Roads (ODU 2026 Real Estate Market Review)
+upstairs = 24.0               # the same for the school's upper floor: about the region's average office rent of 22.93 (ODU)
+cost = 185                    # to build, per sq ft: RSMeans 2019 store model x 1.47 for prices since x 0.87 for the area (est.)
+fit_out = 50                  # the landlord's share of fitting a shop out, per sq ft, est.
+cap_rate = 0.0675             # yearly return a buyer wants, est.; offices in the region sold at 7.7% in 2025 (ODU)
+stalls = 4.0                  # parking per 1,000 sq ft, est.
+
+[school]
+floor_area = 26_600           # the main building, two floors
+cost = 230                    # to restore, per sq ft, est.
+eligible = 0.92               # share of that which counts for the credits, est.
+credit = 0.45                 # federal 20% and Virginia 25% (Virginia Department of Historic Resources)
+credit_price = 0.85           # what investors pay per dollar of credit, est.
+extra_days = 90               # for the historic approvals, est.
+
+[flats]                       # above the shops
+per_building = 12
+size = 1_000                  # sq ft including stairs and corridors
+cost = 224                    # per sq ft: RSMeans 2019 1-3 story apartments x 1.46 x 0.87 (est.)
+rent = 1_900                  # a month: about 1,600 on average in the region (ODU), 1,779 in this census tract, more for new
+vacancy = 0.047               # Chesapeake, end of 2025 (ODU)
+running = 0.38                # running costs and property tax as a share of rent, est.
+cap_rate = 0.055              # est.; Chesapeake complexes sold for 263,000 to 285,000 a home in 2025 (ODU)
+stalls = 1.5
+per_month = 6                 # let each month once open, est.
+
+[townhomes]                   # for sale
+row = 6
+most = 60
+size = 1_700
+cost = 168                    # per sq ft, est.
+price = 402_000               # the median home in this census tract is worth 402,800 (American Community Survey 2019-23)
+selling = 0.055               # agents and closing costs, est.
+per_month = 2.5               # what large builders sold per project in 2025 (PulteGroup 2.4, Tri Pointe 2.5)
+land_each = 2_400             # sq ft of ground, with its share of the street
+
+[site]
+stall = 7_500                 # parking, each, est.
+works = 1_800_000             # roads, drains, power and water, est.
+park = 1_600_000              # plaza, green and waterfront path, est.
+soft = 0.10                   # architects, engineers, permits, insurance and legal, share of building costs, est.
+contingency = 0.05            # est.
+property_tax = 0.0101         # Chesapeake, 2025: 1.01 per 100 dollars of value (Virginia Department of Taxation)
+tax_per_empty_shop = 7.0      # taxes, insurance and upkeep of an empty shop per sq ft a year, est.; tenants pay their own
+
+[loan]
+rate = 0.0815                 # construction, summer 2026 median: SOFR + 4.50% (Piccard Financial)
+fee = 0.01                    # same survey
+to_cost = 0.60                # with nothing let in advance ...
+to_cost_let = 0.72            # ... and with half the shops let. The survey's median is 75%, banks lend 60-70% (Bridge)
+months = 36                   # banks lend for 12 to 36 months (Bridge)
+extension_months = 12
+extension_fee = 0.005         # 0.25 to 0.5% (Bridge)
+extension_to_value = 0.75     # the bank only extends while it is owed less than this share of the value, est.
+permanent_rate = 0.066        # fixed, retail, summer 2026 (Piccard)
+permanent_to_value = 0.68     # same
+permanent_cover = 1.25        # income must be this many times the payments
+permanent_years = 30
+patience = 1.00               # a bank gives more time if the project is worth this share of the loan, est.
+auction = 0.70                # what a forced sale brings, as a share of the value, est.
+
+# What the economy does to property. Every figure is for a swing as deep as 2010-11, the bottom of
+# the slump that began in 2008. Booms push the other way; 2007 was about 0.8 of that.
+[swings]
+bottom = 0.036                # how far employment was below trend then (see src/history.rs)
+values = 0.28                 # commercial property fell 39% from late 2007 to late 2009 (Federal Reserve, Financial Accounts), part of it lost rent
+homes = 0.22                  # Hampton Roads house prices fell 19% from spring 2007 to late 2013 (FHFA index)
+home_days = 500               # how slowly house prices follow, est.
+home_sales = 0.9              # sales of new homes fell about 80% from 2005 to early 2011 (Census Bureau)
+flat_rent = 0.05              # est.
+flat_empty = 0.5              # est.
+shops_let = 0.04              # used in forecasts only: empty space in shopping centers rose by about 4 points to 11% (Reis)
+shop_rent = 0.2               # used in forecasts only, from the simulation
+signing = 0.7                 # how much slower shops sign up, est.
+walk_away = 0.03              # share of those who signed early that backs out each month, est.
+lending = 0.10                # how much less of the price banks lend, est.
+building_rate = 0.015         # the central bank cut its rate from 5.3% to 0.2% after 2007; banks kept most of that, est.
+permanent_rate = 0.008        # est.
+
+[days]
+selection = 180               # the city picks a developer, est.
+diligence = 90                # soil, title and environmental checks; the city's code requires a Phase I study
+rezoning = 270                # Planning Commission, then City Council, est.
+refusal = 365                 # the same plan cannot come back for a year after a refusal (zoning ordinance 16-109)
+design = 270                  # drawings and building permits, est.
+closing = 45                  # signing the loan
+clearing = 90
+# Months from start to finish by value in millions: private nonresidential work finished in
+# 2024-2025 (Census Bureau, Construction Length of Time, table 1).
+months_by_value = [[1.0, 5.8], [3.0, 8.6], [5.0, 11.5], [10.0, 13.6], [100.0, 18.8], [1000.0, 28.2]]
+
+[pursuit]                     # what the player pays before there is a loan
+bid = 60_000                  # est.
+diligence = 120_000           # est.
+rezoning = 350_000            # engineers, traffic study, lawyers and fees, est.
+meeting = 25_000              # a round of community meetings, est.
+early_plaza = 150_000         # est.
+
+[economy]
+credit = 20.0                 # dollars in one of the simulation's credits
+# Tuned with `examples/deep_creek_rents.rs` so the shops around the plot are about 90% let and
+# the village's rents land near the $35 a square foot asked for new shops in the region.
+rent = 3.6
+scarcity = 0.6                # how much more a full building asks than an empty one, est.
+demand = 0.17
+viewings = 0.008              # chance a day that somebody serious looks at an empty shop: space in shopping centers takes 7 to 9 months to let (CoStar)
+# Businesses in ZIP code 23323 in 2023 (Census Bureau, ZIP Code Business Patterns), in the
+# game's eight trades: shops, tech, finance/law/accounting, cafes and restaurants, freight
+# offices, clinics, consulting, property and insurance. The Bureau hides counts below three.
+local = [48, 2, 19, 32, 7, 20, 12, 29]

@@ -1,0 +1,41 @@
+//! Real places. A development on an actual plot of land, with the companies, approvals,
+//! loans, taxes and waiting that go with one.
+//!
+//! * [`plan`] - what the player proposes to build, what it costs, and what the city makes of it
+//! * [`venture`] - the project from first bid to sale, and everybody's money
+//! * [`village`] - the project joined to the simulation, whose businesses rent its shops
+//! * [`map`] - streets, buildings, trees and water around the plot, as they really are
+//!
+//! Money here is in cents of a US dollar.
+
+pub mod map;
+pub mod plan;
+pub mod venture;
+pub mod village;
+
+pub use plan::{Budget, Plan, Site};
+pub use venture::{Account, Outlook, SlumpOdds, Stage, Venture};
+pub use village::Village;
+
+use crate::world::Money;
+
+pub fn usd(dollars: f64) -> Money {
+    (dollars * 100.0).round() as Money
+}
+
+pub fn dollars(m: Money) -> f64 {
+    m as f64 / 100.0
+}
+
+/// `$1,234,567`
+pub fn money(m: Money) -> String {
+    let digits = format!("{:.0}", dollars(m).abs());
+    let mut out = String::from(if m < -50 { "-$" } else { "$" });
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out
+}

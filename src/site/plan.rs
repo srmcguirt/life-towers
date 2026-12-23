@@ -1,0 +1,255 @@
+//! What the player proposes, and what it would take.
+
+use std::sync::OnceLock;
+
+use serde::Deserialize;
+
+use super::usd;
+use crate::config::NS;
+use crate::world::Money;
+
+macro_rules! table {
+    ($name:ident { $($field:ident: $t:ty),* $(,)? }) => {
+        #[derive(Clone, Debug, Deserialize)]
+        #[serde(deny_unknown_fields)]
+        pub struct $name { $(pub $field: $t),* }
+    };
+}
+
+table!(Land { acres: f64, price: f64, old_floor_area: f64, clear_cost: f64 });
+table!(Player { cash: f64, share: f64, preferred: f64, promote: f64, standby: f64, developer_fee: f64, management_fee: f64, tax_rate: f64, gains_tax: f64 });
+table!(Shops { building: f64, bay: f64, rent: f64, upstairs: f64, cost: f64, fit_out: f64, cap_rate: f64, stalls: f64 });
+table!(School { floor_area: f64, cost: f64, eligible: f64, credit: f64, credit_price: f64, extra_days: u32 });
+table!(Flats { per_building: u32, size: f64, cost: f64, rent: f64, vacancy: f64, running: f64, cap_rate: f64, stalls: f64, per_month: f64 });
+table!(Townhomes { row: u32, most: u32, size: f64, cost: f64, price: f64, selling: f64, per_month: f64, land_each: f64 });
+table!(Works { stall: f64, works: f64, park: f64, soft: f64, contingency: f64, property_tax: f64, tax_per_empty_shop: f64 });
+table!(LoanTerms {
+    rate: f64, fee: f64, to_cost: f64, to_cost_let: f64, months: u32, extension_months: u32, extension_fee: f64, extension_to_value: f64,
+    permanent_rate: f64, permanent_to_value: f64, permanent_cover: f64, permanent_years: u32,
+    patience: f64, auction: f64,
+});
+table!(Swings {
+    bottom: f64, values: f64, homes: f64, home_days: f64, home_sales: f64, flat_rent: f64, flat_empty: f64,
+    shops_let: f64, shop_rent: f64, signing: f64, walk_away: f64, lending: f64, building_rate: f64, permanent_rate: f64,
+});
+table!(Days { selection: u32, diligence: u32, rezoning: u32, refusal: u32, design: u32, closing: u32, clearing: u32, months_by_value: Vec<[f64; 2]> });
+table!(Pursuit { bid: f64, diligence: f64, rezoning: f64, meeting: f64, early_plaza: f64 });
+table!(Economy { credit: f64, rent: f32, scarcity: f32, demand: f32, viewings: f32, local: [f32; NS] });
+
+/// Everything known or assumed about a real plot (`config/sites/`).
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Site {
+    pub name: String,
+    pub address: String,
+    pub story: String,
+    /// Year and month the game begins.
+    pub start: (i32, u32),
+    pub land: Land,
+    pub player: Player,
+    pub shops: Shops,
+    pub school: School,
+    pub flats: Flats,
+    pub townhomes: Townhomes,
+    pub site: Works,
+    pub loan: LoanTerms,
+    /// What booms and recessions do to property.
+    pub swings: Swings,
+    pub days: Days,
+    pub pursuit: Pursuit,
+    pub economy: Economy,
+}
+
+impl Site {
+    /// Settings from a file of one's own.
+    pub fn read(text: &str) -> Result<Site, String> {
+        toml::from_str(text).map_err(|e| e.to_string())
+    }
+
+    pub fn deep_creek() -> &'static Site {
+        static SITE: OnceLock<Site> = OnceLock::new();
+        SITE.get_or_init(|| toml::from_str(include_str!("../../config/sites/deep-creek.toml")).expect("config/sites/deep-creek.toml is valid"))
+    }
+}
+
+/// Square feet in an acre.
+const ACRE: f64 = 43_560.0;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Plan {
+    /// Restore the main school building as the market hall, instead of clearing the site.
+    pub keep_school: bool,
+    /// Buildings with shops, counting the market hall: 1 to 3.
+    pub buildings: u32,
+    /// Flats above the new shops.
+    pub flats: bool,
+    /// Homes to sell, in rows of six.
+    pub townhomes: u32,
+    /// Ask the city for the land for a dollar.
+    pub free_land: bool,
+    /// Ask the city to pay for the plaza and park.
+    pub city_park: bool,
+    /// Promise the first shops to local businesses rather than chains.
+    pub local_first: bool,
+}
+
+impl Default for Plan {
+    fn default() -> Self {
+        Plan { keep_school: false, buildings: 2, flats: true, townhomes: 30, free_land: false, city_park: false, local_first: true }
+    }
+}
+
+/// What the whole project costs, line by line.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Budget {
+    pub land: Money,
+    pub clearing: Money,
+    pub school: Money,
+    pub shops: Money,
+    pub flats: Money,
+    pub townhomes: Money,
+    /// Parking, roads, drains and power.
+    pub ground: Money,
+    pub park: Money,
+    pub contingency: Money,
+    pub soft: Money,
+    pub developer_fee: Money,
+    /// Interest and fees on the construction loan until the shops and homes pay their way.
+    pub finance: Money,
+    /// Paid by the city, and by investors who buy the historic tax credits.
+    pub city: Money,
+    pub credits: Money,
+}
+
+impl Budget {
+    /// What builders are paid, before anything goes wrong.
+    pub fn building(&self) -> Money {
+        self.clearing + self.school + self.shops + self.flats + self.townhomes + self.ground + self.park
+    }
+
+    pub fn total(&self) -> Money {
+        self.land + self.building() + self.contingency + self.soft + self.developer_fee + self.finance
+    }
+
+    /// What the player, the investors and the bank have to find between them.
+    pub fn to_fund(&self) -> Money {
+        self.total() - self.city - self.credits
+    }
+
+    pub fn lines(&self) -> [(&'static str, Money); 12] {
+        [
+            ("Land", self.land),
+            ("Clearing old buildings", self.clearing),
+            ("Restoring the school", self.school),
+            ("Shops", self.shops),
+            ("Flats", self.flats),
+            ("Townhomes", self.townhomes),
+            ("Parking, roads and drains", self.ground),
+            ("Plaza and park", self.park),
+            ("For surprises", self.contingency),
+            ("Design, permits and lawyers", self.soft),
+            ("Your developer's fee", self.developer_fee),
+            ("Loan interest and fees", self.finance),
+        ]
+    }
+}
+
+impl Plan {
+    /// The nearest plan that can be built.
+    pub fn sensible(mut self, s: &Site) -> Plan {
+        self.buildings = self.buildings.clamp(1, 3);
+        self.townhomes = (self.townhomes.min(s.townhomes.most) / s.townhomes.row) * s.townhomes.row;
+        self
+    }
+
+    fn new_buildings(&self) -> u32 {
+        self.buildings - self.keep_school as u32
+    }
+
+    pub fn flat_count(&self, s: &Site) -> u32 {
+        if self.flats { self.new_buildings() * s.flats.per_building } else { 0 }
+    }
+
+    pub fn homes(&self, s: &Site) -> u32 {
+        self.flat_count(s) + self.townhomes
+    }
+
+    /// Floors of a building that hold shops or offices to let. The school has two.
+    pub fn letting_floors(&self, building: u32) -> u32 {
+        if building >= self.buildings { 0 } else if building == 0 && self.keep_school { 2 } else { 1 }
+    }
+
+    /// Shops and offices, in square feet.
+    pub fn floor_space(&self, s: &Site) -> f64 {
+        (0..self.buildings).map(|b| self.letting_floors(b)).sum::<u32>() as f64 * s.shops.building
+    }
+
+    pub fn stalls(&self, s: &Site) -> f64 {
+        (self.floor_space(s) / 1000.0 * s.shops.stalls + self.flat_count(s) as f64 * s.flats.stalls).ceil()
+    }
+
+    /// Share of the plot left as plaza, green and woodland.
+    pub fn open_space(&self, s: &Site) -> f64 {
+        let used = self.buildings as f64 * (s.shops.building + 4000.0) + self.stalls(s) * 330.0 + self.townhomes as f64 * s.townhomes.land_each + 20_000.0;
+        1.0 - used / (s.land.acres * ACRE)
+    }
+
+    /// How well it matches the city's adopted plan, 0 to 100.
+    pub fn fit(&self, s: &Site) -> f64 {
+        let ask = |b: bool| if b { 6.0 } else { 0.0 };
+        let homes = self.homes(s) as f64;
+        let score = 10.0
+            + 30.0 * ((self.open_space(s) - 0.3) / 0.3).clamp(0.0, 1.0)
+            + if self.keep_school { 12.0 } else { -12.0 }
+            + if self.buildings > 1 { 12.0 } else { 7.0 }
+            + if homes > 0.0 { 8.0 } else { 0.0 }
+            - ((homes - 60.0) / 4.0).max(0.0)
+            + if self.local_first { 8.0 } else { 0.0 }
+            - ask(self.free_land)
+            - ask(self.city_park);
+        score.clamp(0.0, 100.0)
+    }
+
+    /// Where the neighbors' support would settle, from 0 to 100, if nothing else happened.
+    pub fn welcome(&self, s: &Site) -> f64 {
+        let ask = |b: bool| if b { 3.0 } else { 0.0 };
+        50.0 + if self.keep_school { 14.0 } else { -8.0 } + 24.0 * (self.open_space(s) - 0.5).clamp(-0.4, 0.4) + if self.local_first { 7.0 } else { -3.0 }
+            - ask(self.free_land)
+            - ask(self.city_park)
+            - (0.3 * (self.homes(s) as f64 - 45.0)).max(0.0)
+    }
+
+    /// Months of building work, going by what is being spent.
+    pub fn build_months(&self, s: &Site, building: Money) -> f64 {
+        let millions = super::dollars(building) / 1e6;
+        s.days.months_by_value.iter().find(|m| millions < m[0]).or(s.days.months_by_value.last()).map_or(18.0, |m| m[1])
+    }
+
+    pub fn budget(&self, s: &Site) -> Budget {
+        let new = self.new_buildings() as f64;
+        let mut b = Budget {
+            land: usd(if self.free_land { 1.0 } else { s.land.price }),
+            clearing: usd(s.land.clear_cost * (s.land.old_floor_area - if self.keep_school { s.school.floor_area } else { 0.0 })),
+            school: usd(if self.keep_school { s.school.cost * s.school.floor_area } else { 0.0 }),
+            shops: usd(new * s.shops.building * s.shops.cost + self.floor_space(s) * s.shops.fit_out),
+            flats: usd(self.flat_count(s) as f64 * s.flats.size * s.flats.cost),
+            townhomes: usd(self.townhomes as f64 * s.townhomes.size * s.townhomes.cost),
+            ground: usd(self.stalls(s) * s.site.stall + s.site.works),
+            park: usd(s.site.park),
+            ..Budget::default()
+        };
+        let hard = b.building() as f64;
+        b.contingency = (hard * s.site.contingency) as Money;
+        b.soft = (hard * s.site.soft) as Money;
+        b.developer_fee = (hard * s.player.developer_fee) as Money;
+        b.city = if self.city_park { b.park } else { 0 };
+        b.credits = (b.school as f64 * s.school.eligible * s.school.credit * s.school.credit_price) as Money;
+        // The loan pays its own interest, so its size and its cost depend on each other.
+        let months = self.build_months(s, b.building()) + 6.0;
+        for _ in 0..4 {
+            let loan = b.to_fund() as f64 * s.loan.to_cost;
+            b.finance = (loan * (s.loan.fee + 0.45 * months / 12.0 * s.loan.rate)) as Money;
+        }
+        b
+    }
+}
