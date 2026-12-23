@@ -4,7 +4,7 @@ use std::sync::OnceLock;
 
 use serde::Deserialize;
 
-use super::usd;
+use super::{Layout, usd};
 use crate::config::NS;
 use crate::world::Money;
 
@@ -18,8 +18,8 @@ macro_rules! table {
 
 table!(Land { acres: f64, price: f64, old_floor_area: f64, clear_cost: f64 });
 table!(Player { cash: f64, share: f64, preferred: f64, promote: f64, standby: f64, developer_fee: f64, management_fee: f64, tax_rate: f64, gains_tax: f64 });
-table!(Shops { building: f64, bay: f64, rent: f64, upstairs: f64, cost: f64, fit_out: f64, cap_rate: f64, stalls: f64 });
-table!(School { floor_area: f64, cost: f64, eligible: f64, credit: f64, credit_price: f64, extra_days: u32 });
+table!(Shops { most: u32, building: f64, bay: f64, rent: f64, upstairs: f64, cost: f64, fit_out: f64, cap_rate: f64, stalls: f64 });
+table!(School { most: u32, floor_area: f64, cost: f64, eligible: f64, credit: f64, credit_price: f64, extra_days: u32 });
 table!(Flats { per_building: u32, size: f64, cost: f64, rent: f64, vacancy: f64, running: f64, cap_rate: f64, stalls: f64, per_month: f64 });
 table!(Townhomes { row: u32, most: u32, size: f64, cost: f64, price: f64, selling: f64, per_month: f64, land_each: f64 });
 table!(Works { stall: f64, works: f64, park: f64, soft: f64, contingency: f64, property_tax: f64, tax_per_empty_shop: f64 });
@@ -83,7 +83,7 @@ pub struct Plan {
     pub buildings: u32,
     /// Flats above the new shops.
     pub flats: bool,
-    /// Homes to sell, in rows of six.
+    /// Homes to sell, in rows of six. The last row has five.
     pub townhomes: u32,
     /// Ask the city for the land for a dollar.
     pub free_land: bool,
@@ -157,9 +157,20 @@ impl Budget {
 impl Plan {
     /// The nearest plan that can be built.
     pub fn sensible(mut self, s: &Site) -> Plan {
-        self.buildings = self.buildings.clamp(1, 3);
-        self.townhomes = (self.townhomes.min(s.townhomes.most) / s.townhomes.row) * s.townhomes.row;
+        self.buildings = self.buildings.clamp(1, self.most_buildings(s));
+        // Whole rows, but the last one is shorter.
+        self.townhomes = if self.townhomes >= s.townhomes.most { s.townhomes.most } else { self.townhomes / s.townhomes.row * s.townhomes.row };
         self
+    }
+
+    /// Buildings with shops that the plot has parking for.
+    pub fn most_buildings(&self, s: &Site) -> u32 {
+        if self.keep_school { s.school.most } else { s.shops.most }
+    }
+
+    /// Where it all goes.
+    pub fn layout(&self, s: &Site) -> Layout {
+        Layout::new(self, self.stalls(s) as usize)
     }
 
     fn new_buildings(&self) -> u32 {
@@ -188,9 +199,10 @@ impl Plan {
         (self.floor_space(s) / 1000.0 * s.shops.stalls + self.flat_count(s) as f64 * s.flats.stalls).ceil()
     }
 
-    /// Share of the plot left as plaza, green and woodland.
+    /// Share of the plot left as plaza, green and woodland. The streets that every plan has cover
+    /// 31,000 sq ft, measured from [`Layout`]. The homes' own streets are in `land_each`.
     pub fn open_space(&self, s: &Site) -> f64 {
-        let used = self.buildings as f64 * (s.shops.building + 4000.0) + self.stalls(s) * 330.0 + self.townhomes as f64 * s.townhomes.land_each + 20_000.0;
+        let used = self.buildings as f64 * (s.shops.building + 4000.0) + self.stalls(s) * 330.0 + self.townhomes as f64 * s.townhomes.land_each + 31_000.0;
         1.0 - used / (s.land.acres * ACRE)
     }
 

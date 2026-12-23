@@ -113,29 +113,3 @@ impl Lot {
         [self.point(-u, -v), self.point(u, -v), self.point(u, v), self.point(-u, v)]
     }
 }
-
-/// Where things go on the school site, laid out by hand over the photo.
-pub mod layout {
-    use super::Lot;
-
-    /// The two wings of the old school.
-    pub const SCHOOL: Lot = Lot::new(37.5, -100.3, 65.8, 20.0, -12.8);
-    pub const ANNEX: Lot = Lot::new(53.2, -71.9, 46.0, 21.5, -13.0);
-    /// The market hall stands where the main wing is; the others frame a plaza with it.
-    pub const SHOPS: [Lot; 3] = [Lot::new(37.5, -100.3, 62.0, 18.0, -12.8), Lot::new(83.0, -28.0, 62.0, 18.0, 77.3), Lot::new(24.0, -59.0, 62.0, 18.0, -12.8)];
-    pub const PLAZA: Lot = Lot::new(31.0, -79.8, 58.0, 18.0, -12.8);
-    pub const PARKING: [Lot; 3] = [Lot::new(36.0, -18.0, 58.0, 36.0, -3.0), Lot::new(-31.0, -80.0, 28.0, 44.0, 0.0), Lot::new(20.0, -156.0, 76.0, 14.0, -12.0)];
-    /// Rows of six, in the order they get built.
-    pub const ROWS: [Lot; 10] = [
-        Lot::new(16.0, 40.0, 39.0, 11.0, 0.0),
-        Lot::new(-26.0, 40.0, 39.0, 11.0, 0.0),
-        Lot::new(-68.0, 40.0, 39.0, 11.0, 0.0),
-        Lot::new(6.0, 66.0, 39.0, 11.0, 0.0),
-        Lot::new(-36.0, 66.0, 39.0, 11.0, 0.0),
-        Lot::new(-78.0, 66.0, 39.0, 11.0, 0.0),
-        Lot::new(-58.0, 12.0, 39.0, 11.0, 0.0),
-        Lot::new(-37.0, 98.0, 39.0, 11.0, 0.0),
-        Lot::new(-79.0, 98.0, 39.0, 11.0, 0.0),
-        Lot::new(-58.0, 126.0, 39.0, 11.0, 0.0),
-    ];
-}

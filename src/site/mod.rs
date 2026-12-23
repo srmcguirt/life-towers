@@ -4,15 +4,18 @@
 //! * [`plan`] - what the player proposes to build, what it costs, and what the city makes of it
 //! * [`venture`] - the project from first bid to sale, and everybody's money
 //! * [`village`] - the project joined to the simulation, whose businesses rent its shops
+//! * [`layout`] - where the buildings, roads, parking and sidewalks of a plan go on the plot
 //! * [`map`] - streets, buildings, trees and water around the plot, as they really are
 //!
 //! Money here is in cents of a US dollar.
 
+pub mod layout;
 pub mod map;
 pub mod plan;
 pub mod venture;
 pub mod village;
 
+pub use layout::Layout;
 pub use plan::{Budget, Plan, Site};
 pub use venture::{Account, Outlook, SlumpOdds, Stage, Venture};
 pub use village::Village;

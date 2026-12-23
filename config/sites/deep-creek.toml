@@ -26,6 +26,7 @@ tax_rate = 0.30               # on the player's share of taxable profit, est.
 gains_tax = 0.20              # on the profit from a sale, est.
 
 [shops]
+most = 3                      # buildings, with the parking the plot has room for (src/site/layout.rs)
 building = 12_000             # ground floor of each building, sq ft
 bay = 1_500                   # one shop unit, sq ft
 rent = 35.0                   # per sq ft a year, net: new space in Hampton Roads (ODU 2026 Real Estate Market Review)
@@ -33,9 +34,10 @@ upstairs = 24.0               # the same for the school's upper floor: about the
 cost = 185                    # to build, per sq ft: RSMeans 2019 store model x 1.47 for prices since x 0.87 for the area (est.)
 fit_out = 50                  # the landlord's share of fitting a shop out, per sq ft, est.
 cap_rate = 0.0675             # yearly return a buyer wants, est.; offices in the region sold at 7.7% in 2025 (ODU)
-stalls = 4.0                  # parking per 1,000 sq ft, est.
+stalls = 5.0                  # parking per 1,000 sq ft: one for every 200 (zoning ordinance 19-411, as copied at zoneomics.com)
 
 [school]
+most = 2                      # buildings, counting the school, when it is kept: its two floors need more of the parking
 floor_area = 26_600           # the main building, two floors
 cost = 230                    # to restore, per sq ft, est.
 eligible = 0.92               # share of that which counts for the credits, est.
@@ -51,12 +53,12 @@ rent = 1_900                  # a month: about 1,600 on average in the region (O
 vacancy = 0.047               # Chesapeake, end of 2025 (ODU)
 running = 0.38                # running costs and property tax as a share of rent, est.
 cap_rate = 0.055              # est.; Chesapeake complexes sold for 263,000 to 285,000 a home in 2025 (ODU)
-stalls = 1.5
+stalls = 1.25                 # one each, and one more for every four (same section)
 per_month = 6                 # let each month once open, est.
 
 [townhomes]                   # for sale
 row = 6
-most = 60
+most = 41                     # with 15 ft side yards and streets that go somewhere (src/site/layout.rs)
 size = 1_700
 cost = 168                    # per sq ft, est.
 price = 402_000               # the median home in this census tract is worth 402,800 (American Community Survey 2019-23)

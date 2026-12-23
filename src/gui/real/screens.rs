@@ -4,7 +4,7 @@
 use bevy_egui::egui::{self, Color32, RichText, Sense, vec2};
 use egui_plot::{HoverPosition, Line, Plot, PlotPoints};
 use life_towers::history::decimal_year;
-use life_towers::site::map::{Lot, layout};
+use life_towers::site::layout;
 use life_towers::site::venture::{Account, Month, Refusal};
 use life_towers::site::{Stage, dollars};
 use life_towers::world::Money;
@@ -380,10 +380,15 @@ impl Real {
         ui.radio_value(&mut p.keep_school, true, "Restore the main school building").on_hover_text("It becomes the market hall, with shops below and offices above. State and federal tax credits for old buildings pay for part of it.");
         egui::Grid::new("plan").num_columns(2).spacing([8.0, 5.0]).show(ui, |ui| {
             grey(ui, "Buildings with shops");
-            ui.add(egui::Slider::new(&mut p.buildings, 1..=3));
+            let most = p.most_buildings(s);
+            ui.add(egui::Slider::new(&mut p.buildings, 1..=most));
             ui.end_row();
             grey(ui, "Townhomes to sell");
-            ui.add(egui::Slider::new(&mut p.townhomes, 0..=s.townhomes.most).step_by(s.townhomes.row as f64));
+            // One notch for each row. The last row is shorter.
+            let (row, most) = (s.townhomes.row, s.townhomes.most);
+            let mut rows = p.townhomes.div_ceil(row);
+            ui.add(egui::Slider::new(&mut rows, 0..=most.div_ceil(row)).custom_formatter(|n, _| (n as u32 * row).min(most).to_string()).custom_parser(|t| t.parse::<f64>().ok().map(|n| (n / row as f64).ceil())));
+            p.townhomes = (rows * row).min(most);
             ui.end_row();
         });
         ui.checkbox(&mut p.flats, "Flats above the new shops");
@@ -661,11 +666,12 @@ impl Real {
         let v = &self.village.venture;
         if v.opened.is_some() {
             let plan = v.plan;
+            let ground = plan.layout(self.site);
             let mut k = 0;
             let all = self.tenants();
             for b in 0..plan.buildings as usize {
                 for f in 0..plan.letting_floors(b as u32) as usize {
-                    let l: Lot = if b == 0 && plan.keep_school { layout::SCHOOL } else { layout::SHOPS[b] };
+                    let l = ground.shops[b];
                     // Signs hang on the side that can be seen.
                     let from = self.eye.transform().translation;
                     let front = l.point(0.0, 1.0);
@@ -687,7 +693,7 @@ impl Real {
         if v.stage < Stage::Clearing && !self.preview {
             put(kit::at(layout::SCHOOL.at, 19.0), "Old Deep Creek school", 900.0, theme::MINE);
         } else if self.eye.far > 170.0 {
-            put(kit::at(layout::PLAZA.at, 22.0), &self.site.name, 1600.0, theme::MINE);
+            put(kit::at(self.look().plan.layout(self.site).plaza.at, 22.0), &self.site.name, 1600.0, theme::MINE);
         }
         for (name, p) in &self.places {
             put(kit::at(*p, 11.0), name, 1000.0, theme::OTHER);

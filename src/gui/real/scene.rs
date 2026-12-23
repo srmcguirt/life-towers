@@ -4,8 +4,9 @@ use std::collections::BTreeMap;
 use std::f32::consts::{FRAC_PI_4, FRAC_PI_8};
 
 use bevy::prelude::*;
-use life_towers::site::map::{Building, Lot, Point, SiteMap, area, inside, layout, middle};
-use life_towers::site::{Plan, Site};
+use life_towers::site::layout::{self, HOME, ON_ALLEY, WALK, in_row};
+use life_towers::site::map::{Building, Lot, Point, SiteMap, area, inside, middle};
+use life_towers::site::{Layout, Plan, Site};
 
 use super::kit::{Dice, Kit, Mat, Openings, Tint, at, triangulate};
 
@@ -337,9 +338,6 @@ pub enum Phase {
     Done,
 }
 
-/// Streets inside the plot: from the highway, and between the rows of homes.
-pub const STREETS: [&[Point]; 3] = [&[[108.0, 23.0], [60.0, 26.0], [-76.0, 26.0]], &[[41.0, 26.0], [41.0, 53.0], [-90.0, 53.0]], &[[31.5, 53.0], [30.5, 72.0], [14.0, 82.0], [-96.0, 82.0]]];
-
 /// How far along one building is, from 0 to 1, when they start one after another.
 fn along(p: f32, start: f32, long: f32) -> f32 {
     ((p - start) / long).clamp(0.0, 1.0)
@@ -353,10 +351,6 @@ impl Look {
             Phase::Done => 1.0,
         }
     }
-
-    fn rows(&self, s: &Site) -> usize {
-        (self.plan.townhomes / s.townhomes.row) as usize
-    }
 }
 
 impl Land {
@@ -365,18 +359,10 @@ impl Land {
         let plan = look.plan;
         let p = look.progress();
         let (before, done) = (look.phase == Phase::Before, look.phase == Phase::Done);
-        let rows = look.rows(site);
-        let shops = &layout::SHOPS[..plan.buildings as usize];
-        let parking = &layout::PARKING[..(plan.buildings as usize).max(1)];
-        let homes = &layout::ROWS[..rows];
-        let streets = 1 + (rows > 0) as usize + (rows > 3) as usize;
+        let ground = plan.layout(site);
+        let (shops, homes) = (&ground.shops, &ground.rows);
 
-        let kept = |t: Point| {
-            before || {
-                let clear = |lot: &Lot, room: f32| inside(t, &Lot { long: lot.long + room, deep: lot.deep + room, ..*lot }.corners());
-                !(shops.iter().chain(homes).any(|l| clear(l, 9.0)) || parking.iter().any(|l| clear(l, 3.0)) || clear(&layout::PLAZA, 2.0) || clear(&layout::ANNEX, 2.0) || on_street(t, &STREETS[..streets], 6.0))
-            }
-        };
+        let kept = |t: Point| before || (ground.free(t, 1.5) && !inside(t, &layout::ANNEX.corners()));
         for (k, t) in self.map.trees.iter().enumerate() {
             let q = [t[0], t[1]];
             if inside(q, &self.map.plot) && kept(q) {
@@ -406,23 +392,26 @@ impl Land {
                 self.patch(&mut kit, soil, &grown(l, 11.0), 0.12, [1.0; 3]);
             }
         }
-        for l in parking {
-            self.patch(&mut kit, if p < 0.7 { Mat::Earth } else { Mat::Asphalt }, l, 0.18, if p < 0.7 { [1.0; 3] } else { [0.36, 0.36, 0.37] });
+        // Earth until the paving starts. Sidewalks lie a little lower than the roads they cross.
+        let hard = p >= 0.55;
+        let (stuff, tint) = if hard { (Mat::Asphalt, [0.38, 0.38, 0.39]) } else { (Mat::Earth, [0.95; 3]) };
+        for r in &ground.roads {
+            self.strip(&mut kit, stuff, &r.line, r.wide, 0.22, tint);
         }
-        for line in &STREETS[..streets] {
-            if p >= 0.55 {
-                self.strip(&mut kit, Mat::Paving, line, 9.0, 0.17, CONCRETE);
-                self.strip(&mut kit, Mat::Asphalt, line, 6.0, 0.22, [0.38, 0.38, 0.39]);
-            } else {
-                self.strip(&mut kit, Mat::Earth, line, 6.0, 0.16, [0.95; 3]);
+        for l in &ground.stalls {
+            self.patch(&mut kit, stuff, l, 0.20, tint);
+        }
+        if hard {
+            for w in &ground.walks {
+                self.strip(&mut kit, Mat::Paving, w, WALK, 0.17, CONCRETE);
             }
         }
         let paved = done || p > 0.8 || look.plaza;
         if paved {
             for l in shops {
-                self.patch(&mut kit, Mat::Paving, &grown(l, 7.0), 0.20, [0.80, 0.77, 0.71]);
+                self.patch(&mut kit, Mat::Paving, &grown(l, 3.6), 0.15, [0.80, 0.77, 0.71]);
             }
-            self.plaza(&mut kit, done || look.plaza);
+            self.plaza(&mut kit, &ground.plaza, done || look.plaza);
         }
 
         for (b, lot) in shops.iter().enumerate() {
@@ -440,10 +429,10 @@ impl Land {
         }
         for (k, lot) in homes.iter().enumerate() {
             let t = along(p, 0.12 + 0.05 * k as f32, 0.42);
-            if t >= 1.0 { self.row(&mut kit, lot, k, look, site) } else { self.shell(&mut kit, lot, t, &[3.1, 3.1], 6) }
+            if t >= 1.0 { self.row(&mut kit, lot, k, look) } else { self.shell(&mut kit, lot, t, &[3.1, 3.1], in_row(lot) as usize) }
         }
         if p >= 0.8 {
-            self.finish_grounds(&mut kit, parking, look, streets);
+            self.finish_grounds(&mut kit, &ground, look);
         } else {
             self.crane(&mut kit, [58.0, -48.0], 34.0, 0.7 + p * 9.0);
             let ring = &self.map.plot;
@@ -751,11 +740,12 @@ impl Land {
         }
     }
 
-    /// Six homes in a row, facing south.
-    fn row(&self, kit: &mut Kit, lot: &Lot, index: usize, look: &Look, site: &Site) {
+    /// Homes in a row. Their front doors are on the side of `-deep`.
+    fn row(&self, kit: &mut Kit, lot: &Lot, index: usize, look: &Look) {
         let foot = self.base(&lot.corners()) + 0.25;
-        let n = site.townhomes.row as usize;
-        let w = lot.long / n as f32;
+        let n = in_row(lot) as usize;
+        let before = layout::ROWS[..index].iter().map(in_row).sum::<u32>() as usize;
+        let w = HOME;
         let (floor, eaves) = (3.0, foot + 6.1);
         let walls: [(Mat, Tint); 6] =
             [(Mat::Boards, [0.94, 0.93, 0.90]), (Mat::Boards, [0.60, 0.68, 0.72]), (Mat::Brick, [0.74, 0.44, 0.35]), (Mat::Boards, [0.71, 0.74, 0.65]), (Mat::Boards, [0.86, 0.80, 0.69]), (Mat::Brick, [0.93, 0.91, 0.87])];
@@ -791,23 +781,24 @@ impl Land {
                 let g = Lot { at: l.point(0.0, -l.deep / 4.0), long: l.deep / 2.0 + 0.3, deep: w * 0.8, turn: l.turn - 90.0 };
                 kit.gable(Mat::Shingle, &g, eaves, eaves + 2.6, 0.3, [0.42, 0.41, 0.42], (stuff, tint));
             }
-            // Garage at the back.
-            kit.block(Mat::Plain, &Lot { at: l.point(-w / 5.0, l.deep / 2.0 + 0.05), long: 2.7, deep: 0.12, turn: l.turn }, foot, foot + 2.3, WHITE);
-            let sold = ((index * n + h) as u32) < look.sold;
+            // The garage is on the alley, or beside the front door where there is no alley.
+            let (side, along, drive) = if index < ON_ALLEY { (1.0, -w / 5.0, 5.5) } else { (-1.0, w / 5.0, 9.1) };
+            let wall = l.deep / 2.0;
+            kit.block(Mat::Plain, &Lot { at: l.point(along, side * (wall + 0.05)), long: 2.7, deep: 0.12, turn: l.turn }, foot, foot + 2.3, WHITE);
+            let sold = ((before + h) as u32) < look.sold;
             if sold && (h + index) % 3 != 1 {
-                let drive = Lot { at: l.point(-w / 5.0, l.deep / 2.0 + 3.0), long: 4.4, deep: 1.8, turn: l.turn + 90.0 };
-                self.car(kit, &drive, (h * 7 + index * 3) as u32);
+                let spot = Lot { at: l.point(along, side * (wall + 3.0)), long: 4.4, deep: 1.8, turn: l.turn + 90.0 };
+                self.car(kit, &spot, (h * 7 + index * 3) as u32);
             }
-            self.patch(kit, Mat::Paving, &Lot { at: l.point(-w / 5.0, l.deep / 2.0 + 2.8), long: 2.9, deep: 5.4, turn: l.turn }, 0.18, CONCRETE);
+            self.patch(kit, Mat::Paving, &Lot { at: l.point(along, side * (wall + drive / 2.0)), long: 2.9, deep: drive, turn: l.turn }, 0.16, CONCRETE);
             self.patch(kit, Mat::Paving, &Lot { at: l.point(u, v - 3.8), long: 1.2, deep: 3.9, turn: l.turn }, 0.18, CONCRETE);
-            let shrub = l.point(w / 5.0, v - 1.0);
+            let shrub = l.point(if index < ON_ALLEY { w / 5.0 } else { -w * 0.46 }, v - 1.0);
             kit.tree(at(shrub, self.surface(shrub)), 1.5, 8, (index * 31 + h * 7 + 3) as u32);
         }
     }
 
-    fn plaza(&self, kit: &mut Kit, lively: bool) {
-        let l = layout::PLAZA;
-        self.patch(kit, Mat::Paving, &l, 0.24, [0.86, 0.78, 0.68]);
+    fn plaza(&self, kit: &mut Kit, l: &Lot, lively: bool) {
+        self.patch(kit, Mat::Paving, l, 0.24, [0.86, 0.78, 0.68]);
         let y = |p: Point| self.surface(p) + 0.24;
         // A round fountain in the middle.
         let ring = |r: f32, k: usize| l.point(r * (k as f32 * FRAC_PI_8).cos(), r * (k as f32 * FRAC_PI_8).sin());
@@ -819,7 +810,7 @@ impl Land {
             kit.quad(Mat::Glass, [at(d, f + 0.42), at(c, f + 0.42), at(l.at, f + 0.42), at(l.at, f + 0.42)], [0.20, 0.32, 0.36]);
         }
         kit.block(Mat::Plain, &Lot { at: l.at, long: 0.6, deep: 0.6, turn: 0.0 }, y(l.at), y(l.at) + 1.5, WHITE);
-        for (i, u) in [-25.0, -17.0, -9.0, 9.0, 17.0, 25.0].into_iter().enumerate() {
+        for (i, u) in [-22.0, -15.0, -8.0, 8.0, 15.0].into_iter().enumerate() {
             for v in [-6.0, 6.0] {
                 let p = l.point(u, v);
                 kit.tree(at(p, y(p)), 6.2, 34, (i * 17) as u32 + (v + 9.0) as u32);
@@ -850,34 +841,42 @@ impl Land {
         }
     }
 
-    fn finish_grounds(&self, kit: &mut Kit, parking: &[Lot], look: &Look, streets: usize) {
+    fn finish_grounds(&self, kit: &mut Kit, ground: &Layout, look: &Look) {
         let busy = look.shops.iter().filter(|s| s.is_some()).count() as f32 / look.shops.len().max(1) as f32;
         let mut r = Dice(5);
-        for (k, l) in parking.iter().enumerate() {
-            let along = l.long.max(l.deep);
-            let l = if l.deep > l.long { Lot { long: l.deep, deep: l.long, turn: l.turn + 90.0, ..*l } } else { *l };
-            let n = (along / 2.7) as i32;
-            let lines: &[f32] = if l.deep > 30.0 { &[-15.0, -3.0, 3.0, 15.0] } else if l.deep > 20.0 { &[-10.0, 10.0] } else { &[-3.6] };
-            for i in 0..=n {
-                let u = (i as f32 - n as f32 / 2.0) * 2.7;
-                for &v in lines {
-                    self.patch(kit, Mat::Plain, &Lot { at: l.point(u, v), long: 0.12, deep: 5.0, turn: l.turn }, 0.22, WHITE);
-                    if i < n && r.next() < 0.75 * busy {
-                        let p = l.point(u + 1.35, v);
-                        self.car(kit, &Lot { at: p, long: 4.4, deep: 1.8, turn: l.turn + 90.0 }, (i * 7) as u32 + k as u32 * 31 + v.abs() as u32);
-                    }
+        for (k, l) in ground.stalls.iter().enumerate() {
+            for side in [-0.5, 0.5] {
+                self.patch(kit, Mat::Plain, &Lot { at: l.point(side * l.long, 0.0), long: 0.12, ..*l }, 0.24, WHITE);
+            }
+            if r.next() < 0.75 * busy {
+                self.car(kit, &Lot { long: 4.4, deep: 1.8, turn: l.turn + 90.0, ..*l }, k as u32 * 31 + 7);
+            }
+        }
+        // White stripes wherever a sidewalk crosses a road.
+        for w in ground.walks.iter().flat_map(|w| w.windows(2)) {
+            let (dx, dy) = (w[1][0] - w[0][0], w[1][1] - w[0][1]);
+            let line = Lot { at: w[0], long: 0.6, deep: 2.6, turn: dy.atan2(dx).to_degrees() };
+            for k in 0..(dx.hypot(dy) / 1.2) as usize {
+                let p = line.point(0.6 + 1.2 * k as f32, 0.0);
+                if ground.to_road(p) < -0.4 && inside(p, &self.map.plot) {
+                    self.patch(kit, Mat::Plain, &Lot { at: p, ..line }, 0.25, WHITE);
                 }
             }
         }
+        let ids: Vec<u32> = layout::POND.iter().map(|&p| kit.of(Mat::Water).vertex(at(p, self.surface(p) + 0.15), Vec3::Y, p.map(|v| v / 9.0), Vec3::X, [1.0; 3])).collect();
+        for t in triangulate(&layout::POND) {
+            kit.of(Mat::Water).triangle(ids[t[0]], ids[t[1]], ids[t[2]]);
+        }
         // Street trees, and lamps between them.
-        for (s, line) in STREETS[..streets].iter().enumerate() {
-            for w in line.windows(2) {
+        for (s, road) in ground.roads.iter().enumerate().filter(|(_, r)| r.street) {
+            for w in road.line.windows(2) {
                 let len = (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]);
                 let d = [(w[1][0] - w[0][0]) / len, (w[1][1] - w[0][1]) / len];
-                for k in 1..(len / 9.0) as usize {
-                    for side in [-6.2, 6.2f32] {
-                        let p = [w[0][0] + d[0] * 9.0 * k as f32 - d[1] * side, w[0][1] + d[1] * 9.0 * k as f32 + d[0] * side];
-                        if on_street(p, &STREETS[..streets], 5.0) || parking.iter().any(|l| inside(p, &l.corners())) || !inside(p, &self.map.plot) {
+                for k in 0..(len / 7.0) as usize {
+                    for side in [-7.4, 7.4f32] {
+                        let along = 7.0 * (k as f32 + 0.5);
+                        let p = [w[0][0] + d[0] * along - d[1] * side, w[0][1] + d[1] * along + d[0] * side];
+                        if !ground.free(p, 0.7) || !inside(p, &self.map.plot) {
                             continue;
                         }
                         if k % 2 == 0 {
@@ -889,13 +888,10 @@ impl Land {
                 }
             }
         }
-        // Paths across the green.
-        let paths: [&[Point]; 3] = [&[[2.0, -73.0], [-22.0, -46.0], [-40.0, -10.0]], &[[-22.0, -46.0], [-46.0, -48.0], [-62.0, -56.0]], &[[8.0, -40.0], [-22.0, -46.0]]];
-        for p in paths {
-            self.strip(kit, Mat::Paving, p, 2.2, 0.14, [0.84, 0.80, 0.72]);
-        }
-        for p in [[-30.0, -30.0], [-52.0, -30.0], [-14.0, -26.0], [-36.0, -52.0], [-8.0, -52.0]] {
-            kit.tree(at(p, self.surface(p)), 8.5, 40, (p[0] * -3.0 - p[1]) as u32);
+        for p in [[-40.0, -40.0], [-60.0, -40.0], [-46.0, -60.0], [-70.0, -80.0], [-66.0, -105.0], [-52.0, -92.0], [-84.0, 112.0], [-38.0, 128.0], [45.0, 40.0], [52.0, 25.0]] {
+            if ground.free(p, 2.0) {
+                kit.tree(at(p, self.surface(p)), 8.5, 40, (p[0] * -3.0 - p[1]).abs() as u32);
+            }
         }
     }
 
@@ -951,16 +947,6 @@ fn nearest(p: Point, ring: &[Point]) -> Point {
     };
     let far = |q: &Point| (q[0] - p[0]).hypot(q[1] - p[1]);
     (0..ring.len()).map(on).min_by(|a, b| far(a).total_cmp(&far(b))).unwrap_or(p)
-}
-
-fn on_street(p: Point, streets: &[&[Point]], near: f32) -> bool {
-    streets.iter().any(|line| {
-        line.windows(2).any(|w| {
-            let (dx, dy) = (w[1][0] - w[0][0], w[1][1] - w[0][1]);
-            let t = (((p[0] - w[0][0]) * dx + (p[1] - w[0][1]) * dy) / (dx * dx + dy * dy)).clamp(0.0, 1.0);
-            (p[0] - w[0][0] - t * dx).hypot(p[1] - w[0][1] - t * dy) < near
-        })
-    })
 }
 
 /// A car pointing along the lot. All of it is one glossy material.
@@ -1020,7 +1006,7 @@ mod tests {
         let land = land();
         let site = Site::deep_creek();
         for keep_school in [false, true] {
-            for (buildings, townhomes, flats) in [(1, 0, false), (2, 30, true), (3, 60, true)] {
+            for (buildings, townhomes, flats) in [(1, 0, false), (2, 30, true), (3, 41, true)] {
                 let plan = Plan { keep_school, buildings, townhomes, flats, ..Plan::default() };
                 for phase in [Phase::Before, Phase::Building(0), Phase::Building(9), Phase::Building(17), Phase::Done] {
                     let look = Look { plan, phase, shops: vec![Some([0.5; 3]); 8 * buildings as usize + 8], sold: 3, plaza: false };
@@ -1029,21 +1015,6 @@ mod tests {
                     if phase == Phase::Done {
                         assert!(kit.shapes.contains_key(&Mat::Paving) && kit.shapes.contains_key(&Mat::Glass));
                     }
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn streets_stay_on_the_plot_and_miss_the_buildings() {
-        let land = land();
-        for line in STREETS {
-            for w in line.windows(2) {
-                for k in 0..=40 {
-                    let t = k as f32 / 40.0;
-                    let p = [w[0][0] + t * (w[1][0] - w[0][0]), w[0][1] + t * (w[1][1] - w[0][1])];
-                    assert!(inside(p, &land.map.plot) || p[0] > 95.0, "{p:?} is off the plot");
-                    assert!(!layout::SHOPS.iter().chain(&layout::ROWS).any(|l| inside(p, &l.corners())), "{p:?} runs through a building");
                 }
             }
         }

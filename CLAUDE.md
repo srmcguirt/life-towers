@@ -44,12 +44,12 @@ If you changed the economy (`src/tick.rs`, `src/evolve.rs`, `src/lease.rs`, `con
 2. `cargo run --release --example players`: a careful, low-debt developer should usually beat doing nothing, and reckless borrowing should usually lose.
 3. `cargo run --release --example train_forecast`: the forecasts in `data/forecast.txt` go stale when the economy changes.
 
-If you changed Deep Creek's money, loans or slumps, run `cargo run --release --example deep_creek_stress -- 768`. On 2026-12-22 it gave this for the build-new plan:
+If you changed Deep Creek's money, loans or slumps, run `cargo run --release --example deep_creek_stress -- 768`. On 2026-12-23 it gave this for the build-new plan:
 
 | Player | Projects lost |
 |---|---|
-| Never reacts to trouble | 227 of 768 |
-| Borrows the most, but reacts | 32 of 768 |
+| Never reacts to trouble | 221 of 768 |
+| Borrows the most, but reacts | 33 of 768 |
 | Borrows 55% of the cost and puts 3% aside | 0 of 768 |
 
 Keep that order. Careful play should almost never lose, and a deep slump 1 to 2 years into building should be the most dangerous time (about 1 in 5 or 6 lost, even when the player reacts).

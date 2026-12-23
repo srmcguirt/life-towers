@@ -12,13 +12,13 @@ fn main() {
     let plans = [
         ("Clear it, 2 buildings, 30 homes", base),
         ("  the same, land for $1 and park paid", Plan { free_land: true, city_park: true, ..base }),
-        ("  the same, 60 homes", Plan { townhomes: 60, ..base }),
-        ("  60 homes, 3 buildings, no flats", Plan { townhomes: 60, buildings: 3, flats: false, ..base }),
+        ("  the same, 41 homes", Plan { townhomes: 41, ..base }),
+        ("  41 homes, 3 buildings, no flats", Plan { townhomes: 41, buildings: 3, flats: false, ..base }),
         ("Keep the school, 2 buildings, 30 homes", Plan { keep_school: true, ..base }),
         ("  the same, no flats", Plan { keep_school: true, flats: false, ..base }),
         ("  school alone, 30 homes", Plan { keep_school: true, buildings: 1, ..base }),
-        ("  school alone, 60 homes, $1, park paid", Plan { keep_school: true, buildings: 1, townhomes: 60, free_land: true, city_park: true, ..base }),
-        ("  the same with chains", Plan { keep_school: true, buildings: 1, townhomes: 60, free_land: true, city_park: true, local_first: false, ..base }),
+        ("  school alone, 41 homes, $1, park paid", Plan { keep_school: true, buildings: 1, townhomes: 41, free_land: true, city_park: true, ..base }),
+        ("  the same with chains", Plan { keep_school: true, buildings: 1, townhomes: 41, free_land: true, city_park: true, local_first: false, ..base }),
     ];
     let m = |x: i64| dollars(x) / 1e6;
     let years = |d: Option<u32>| d.map_or("  - ".into(), |d| format!("{:4.1}", d as f64 / 365.0));

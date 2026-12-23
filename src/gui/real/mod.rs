@@ -20,7 +20,7 @@ use bevy::render::render_resource::{BlendState, TextureFormat, TextureUsages};
 use bevy::window::WindowResizeConstraints;
 use bevy::winit::{UpdateMode, WinitSettings};
 use bevy_egui::{EguiContexts, EguiGlobalSettings, EguiPlugin, EguiPrimaryContextPass, PrimaryEguiContext, egui};
-use life_towers::site::map::{Lot, SiteMap, layout};
+use life_towers::site::map::{Lot, SiteMap};
 use life_towers::site::{Outlook, SlumpOdds, Plan, Site, Stage, Village};
 use life_towers::{Sector, business_name};
 
@@ -57,7 +57,7 @@ pub struct Eye {
 
 impl Eye {
     const SITE: Eye = Eye { focus: Vec3::new(0.0, 2.0, 10.0), turn: -28.0, tilt: 33.0, far: 400.0 };
-    const PLAZA: Eye = Eye { focus: Vec3::new(38.0, 2.0, 74.0), turn: 205.0, tilt: 17.0, far: 98.0 };
+    const PLAZA: Eye = Eye { focus: Vec3::new(15.0, 2.0, 75.0), turn: 75.0, tilt: 17.0, far: 98.0 };
     const AREA: Eye = Eye { focus: Vec3::new(0.0, 0.0, 0.0), turn: -20.0, tilt: 38.0, far: 1500.0 };
 
     fn new(l: [f32; 5]) -> Eye {
@@ -428,12 +428,14 @@ fn build(mut commands: Commands, real: Res<Real>, land: Res<Ground>, mats: Res<M
         _ if look.plaza => 24.0,
         _ => 0.0,
     };
+    let ground = look.plan.layout(real.site);
     let mut r = kit::Dice(99);
     for k in 0..crowd as u32 {
         let mut kit = Kit::default();
         scene::person(&mut kit, k + 1);
         let mut spot = || {
-            let l = if r.next() < 0.6 || look.plan.buildings < 2 { layout::PLAZA } else { Lot { at: layout::SHOPS[1].point(0.0, 10.8), deep: 2.0, ..layout::SHOPS[1] } };
+            let front = ground.shops[ground.shops.len() - 1];
+            let l = if r.next() < 0.6 { ground.plaza } else { Lot { at: front.point(0.0, front.deep / 2.0 + 1.2), deep: 1.6, ..front } };
             let p = l.point(l.long * (r.next() - 0.5), l.deep * (r.next() - 0.5));
             Vec2::new(p[0], p[1])
         };
