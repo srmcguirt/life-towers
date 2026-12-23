@@ -1,0 +1,71 @@
+# Life Towers
+
+A property-developer game on top of a simulated economy, in Rust with Bevy and egui. `README.md` says how to run it. This file holds what the code does not say: where the game is going, what must stay true, and what to check after a change.
+
+**This repository is public.** Keep keys, tokens and personal details about its owner or anyone else out of files and commit messages.
+
+## Where the game is going
+
+- It is a game of life for businesses. They open, copy good or bad habits from their neighbors, and survive or fail under pressure. The player never runs them. The player buys land, borrows, builds, improves space and chooses tenants.
+- Real places, worldwide in the end: real addresses, real plots, and the actual local economy around each, with the player switching between cities. Deep Creek is the first real place. The next one is not chosen.
+- A modern, realistic look with maps as the overview. The office towers still use pixel art. Do not make more of it unless asked.
+- Real legal and financial structure: a holding company with a separate company for each development, and honest timing of when owners get money back.
+- Realistic odds. Not every business survives and not every project pays. Match published statistics rather than what feels fair.
+- Judge a new mechanic by whether it gives the property owner a meaningful choice.
+
+### Deep Creek
+
+- The player builds the village center the city council's plan asks for. Clearing the site is the default. Keeping the old school is an option, and it wins support from residents.
+- Recessions must be able to sink the project.
+
+## What must stay true
+
+- **Money balances.** It is whole hundredths of a dollar or credit in `i64` (`Money`), with every payment going from one account to another. `imbalance()` must be 0 in both `src/world.rs` and `src/site/venture.rs`.
+- **Same seed, same game.** Use `src/rng.rs` for chance in the simulation, never the clock or another random source.
+- **One tick is one day.** The minutes seen on screen are only for show. In a development, a month is 30 days.
+- **Two currencies.** The local economy counts in credits and a development counts in dollars. `src/site/village.rs` joins them, at the rate set by `credit` in the site's settings.
+- **The simulation does not know about the screen.** Nothing outside `src/gui/` and `src/main.rs` may depend on Bevy or egui.
+- **Numbers live in `config/`, not in code.** Each figure in `config/sites/` names its source, or says `est.` if it is a guess. Never present an estimate as sourced.
+- `bevy`, `bevy_egui`, `egui_plot` and `egui_kittest` must be upgraded together.
+
+The settings and `data/` files are built into the program, so rebuild after editing them.
+
+## After a change
+
+Always run all the tests. Use `--release`, because they simulate years:
+
+```bash
+cargo test --release --no-fail-fast
+```
+
+If you changed the economy (`src/tick.rs`, `src/evolve.rs`, `src/lease.rs`, `config/default.toml`), also run these in order:
+
+1. `cargo run --release --example trades`: each trade next to US figures.
+2. `cargo run --release --example players`: a careful, low-debt developer should usually beat doing nothing, and reckless borrowing should usually lose.
+3. `cargo run --release --example train_forecast`: the forecasts in `data/forecast.txt` go stale when the economy changes.
+
+If you changed Deep Creek's money, loans or slumps, run `cargo run --release --example deep_creek_stress -- 768`. On 2026-12-22 it gave this for the build-new plan:
+
+| Player | Projects lost |
+|---|---|
+| Never reacts to trouble | 227 of 768 |
+| Borrows the most, but reacts | 32 of 768 |
+| Borrows 55% of the cost and puts 3% aside | 0 of 768 |
+
+Keep that order. Careful play should almost never lose, and a deep slump 1 to 2 years into building should be the most dangerous time (about 1 in 5 or 6 lost, even when the player reacts).
+
+If you changed anything on screen, take a picture and look at it:
+
+```bash
+cargo run --release -- --until loan --seed 5 --screenshot target/loan.png
+```
+
+`--until` also takes `open` and `trouble`. Pictures need a graphics card or a software renderer, so they may not work on a cloud machine. If you could not look, say so.
+
+## Words on screen
+
+Short and plain, in American spelling, for someone who has never read a loan agreement. Say "the bank takes over in 90 days", not "event of default".
+
+## Map data
+
+`tools/make_site.py` builds `assets/sites/` from public services. Keep the credits in `README.md` and on screen. The terms for the plot outline are not confirmed, so ask the City of Chesapeake before selling anything that contains it. When calling outside services, send a generic User-Agent and nothing about the owner.
