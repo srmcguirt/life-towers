@@ -8,7 +8,7 @@ A property-developer game on top of a simulated economy, in Rust with Bevy and e
 
 - It is a game of life for businesses. They open, copy good or bad habits from their neighbors, and survive or fail under pressure. The player never runs them. The player buys land, borrows, builds, improves space and chooses tenants.
 - Real places, worldwide in the end: real addresses, real plots, and the actual local economy around each, with the player switching between cities. Deep Creek is the first real place. The next one is not chosen.
-- A modern, realistic look with maps as the overview. The office towers still use pixel art. Do not make more of it unless asked.
+- Maps are the overview: the real layout of the place, drawn like a comic with flat pop colors, hard ink outlines and dotted shade. Not realistic. What the player can act on is the brightest thing on the map, and the rest stays quiet. The office towers still use pixel art. Do not make more of it unless asked.
 - Real legal and financial structure: a holding company with a separate company for each development, and honest timing of when owners get money back.
 - Realistic odds. Not every business survives and not every project pays. Match published statistics rather than what feels fair.
 - Judge a new mechanic by whether it gives the property owner a meaningful choice.

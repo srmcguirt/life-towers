@@ -11,11 +11,11 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use bevy::anti_alias::smaa::Smaa;
-use bevy::camera::{CameraOutputMode, Exposure, ImageRenderTarget, RenderTarget};
+use bevy::asset::embedded_asset;
+use bevy::camera::{CameraOutputMode, Hdr, ImageRenderTarget, RenderTarget};
+use bevy::core_pipeline::fullscreen_material::FullscreenMaterialPlugin;
 use bevy::core_pipeline::tonemapping::Tonemapping;
-use bevy::light::{Atmosphere, AtmosphereEnvironmentMapLight, CascadeShadowConfigBuilder, DirectionalLightShadowMap, GlobalAmbientLight, SunDisk, atmosphere::ScatteringMedium, light_consts::lux};
-use bevy::pbr::{AtmosphereSettings, ScreenSpaceAmbientOcclusion};
-use bevy::post_process::bloom::Bloom;
+use bevy::light::{CascadeShadowConfigBuilder, DirectionalLightShadowMap, ShadowFilteringMethod};
 use bevy::prelude::*;
 use bevy::render::gpu_readback::{Readback, ReadbackComplete};
 use bevy::render::render_resource::{BlendState, TextureFormat, TextureUsages};
@@ -29,7 +29,7 @@ use life_towers::{Sector, business_name};
 
 use super::theme;
 pub use dock::{Layer, Tab};
-use kit::{Kit, Materials, Tint};
+use kit::{Ink, Kit, Lines, Tint};
 use scene::{Land, Look, Phase};
 
 const DIR: &str = "assets/sites/deep-creek";
@@ -323,6 +323,9 @@ fn tint(c: egui::Color32) -> Tint {
 
 #[derive(Resource)]
 struct Ground(Arc<Land>);
+/// What everything is drawn with.
+#[derive(Resource)]
+struct Paper(Handle<Ink>);
 #[derive(Resource)]
 struct Canvas(Handle<Image>);
 /// Part of the plot, drawn again when the project moves on.
@@ -362,11 +365,13 @@ pub fn run(options: Options) {
     real.places = map.places.iter().map(|p| (p.name.clone(), p.at)).collect();
     let land = Arc::new(Land::new(map));
     real.land = Some(land.clone());
-    App::new()
-        .add_plugins(DefaultPlugins.set(WindowPlugin { primary_window: Some(window), ..default() }))
-        .add_plugins(EguiPlugin::default())
-        .insert_resource(ClearColor(Color::BLACK))
-        .insert_resource(GlobalAmbientLight::NONE)
+    let mut app = App::new();
+    app.add_plugins(DefaultPlugins.set(WindowPlugin { primary_window: Some(window), ..default() }));
+    embedded_asset!(app, "ink.wesl");
+    embedded_asset!(app, "lines.wesl");
+    app.add_plugins((EguiPlugin::default(), MaterialPlugin::<Ink>::default(), FullscreenMaterialPlugin::<Lines>::default()))
+        // The sky, which counts as very far away.
+        .insert_resource(ClearColor(Color::srgba(0.13, 0.65, 0.88, 0.9)))
         .insert_resource(DirectionalLightShadowMap { size: 4096 })
         .insert_resource(Ground(land))
         .insert_resource(real)
@@ -383,31 +388,27 @@ fn set_up(
     real: Res<Real>,
     land: Res<Ground>,
     mut images: ResMut<Assets<Image>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
+    mut inks: ResMut<Assets<Ink>>,
     mut meshes: ResMut<Assets<Mesh>>,
-    mut mediums: ResMut<Assets<ScatteringMedium>>,
 ) {
-    let mats = Materials::new(DIR.as_ref(), &mut images, &mut materials);
-    commands.spawn(Atmosphere::earth(mediums.add(ScatteringMedium::earth(256, 256))));
-    // Half past ten on an autumn morning, about when the aerial photo was taken.
+    let ink = inks.add(Ink {});
+    // Half past ten on an autumn morning.
     commands.spawn((
-        DirectionalLight { shadow_maps_enabled: true, illuminance: lux::RAW_SUNLIGHT, ..default() },
+        DirectionalLight { shadow_maps_enabled: true, ..default() },
         Transform::from_xyz(0.55, 0.88, 0.85).looking_at(Vec3::ZERO, Vec3::Y),
-        SunDisk::EARTH,
         CascadeShadowConfigBuilder { num_cascades: 4, minimum_distance: 1.0, maximum_distance: 1100.0, first_cascade_far_bound: 70.0, ..default() }.build(),
     ));
     let mut camera = commands.spawn((
         Camera3d::default(),
         Projection::Perspective(PerspectiveProjection { fov: FOV, near: 0.5, far: 20_000.0, ..default() }),
         real.eye.transform(),
-        AtmosphereSettings::default(),
-        AtmosphereEnvironmentMapLight::default(),
-        Exposure { ev100: 13.55 },
-        Tonemapping::AcesFitted,
-        Bloom::NATURAL,
+        // Colors come out as they were picked. The outlines need the finer alpha channel of HDR.
+        Hdr,
+        Tonemapping::None,
+        Lines::default(),
+        ShadowFilteringMethod::Hardware2x2,
         Msaa::Off,
         Smaa::default(),
-        ScreenSpaceAmbientOcclusion { radius: 2.0, ..default() },
     ));
     let mut target = None;
     if real.shot.is_some() {
@@ -433,7 +434,7 @@ fn set_up(
     }
 
     for kit in land.0.surroundings() {
-        kit.spawn(&mut commands, &mut meshes, &mats, ());
+        kit.spawn(&mut commands, &mut meshes, &ink, ());
     }
     let mut r = kit::Dice(4242);
     let mains: Vec<usize> = (0..land.0.drives.len()).filter(|&k| land.0.drives[k].1 && land.0.drives[k].0.len() > 12).collect();
@@ -441,16 +442,16 @@ fn set_up(
         let Some(&road) = mains.get((r.next() * mains.len() as f32) as usize) else { break };
         let mut kit = Kit::default();
         scene::car(&mut kit, &Lot::new(0.0, 0.0, 4.4, 1.8, 0.0), 0.0, k * 37 + 5);
-        for (m, shape) in kit.shapes {
+        for shape in kit.shapes.into_values() {
             let car = Car { road, along: r.next(), speed: 11.0 + 7.0 * r.next(), back: k % 2 == 0 };
-            commands.spawn((Mesh3d(meshes.add(shape.mesh())), MeshMaterial3d(mats.of(m)), Transform::default(), car));
+            commands.spawn((Mesh3d(meshes.add(shape.mesh())), MeshMaterial3d(ink.clone()), Transform::default(), car));
         }
     }
-    commands.insert_resource(mats);
+    commands.insert_resource(Paper(ink));
 }
 
 /// Draw the plot again whenever it should look different.
-fn build(mut commands: Commands, real: Res<Real>, land: Res<Ground>, mats: Res<Materials>, mut meshes: ResMut<Assets<Mesh>>, old: Query<Entity, With<Project>>, mut shown: Local<Option<Look>>) {
+fn build(mut commands: Commands, real: Res<Real>, land: Res<Ground>, paper: Res<Paper>, mut meshes: ResMut<Assets<Mesh>>, old: Query<Entity, With<Project>>, mut shown: Local<Option<Look>>) {
     let look = real.look();
     if shown.as_ref() == Some(&look) {
         return;
@@ -458,7 +459,7 @@ fn build(mut commands: Commands, real: Res<Real>, land: Res<Ground>, mats: Res<M
     for e in &old {
         commands.entity(e).despawn();
     }
-    land.0.project(real.site, &look).spawn(&mut commands, &mut meshes, &mats, Project);
+    land.0.project(real.site, &look).spawn(&mut commands, &mut meshes, &paper.0, Project);
     let let_shops = look.shops.iter().filter(|s| s.is_some()).count();
     let crowd = match look.phase {
         Phase::Done => let_shops as f32 * 2.4 * real.village.venture.warmth() as f32,
@@ -479,8 +480,8 @@ fn build(mut commands: Commands, real: Res<Real>, land: Res<Ground>, mats: Res<M
         let (from, to) = (spot(), spot());
         // Nobody walks through a building.
         let to = if from.distance(to) > 60.0 { from + Vec2::new(4.0, 2.0) } else { to };
-        for (m, shape) in kit.shapes {
-            commands.spawn((Mesh3d(meshes.add(shape.mesh())), MeshMaterial3d(mats.of(m)), Transform::default(), Walker { from, to, at: r.next(), speed: 0.9 + 0.6 * r.next() }, Project));
+        for shape in kit.shapes.into_values() {
+            commands.spawn((Mesh3d(meshes.add(shape.mesh())), MeshMaterial3d(paper.0.clone()), Transform::default(), Walker { from, to, at: r.next(), speed: 0.9 + 0.6 * r.next() }, Project));
         }
     }
     *shown = Some(look);

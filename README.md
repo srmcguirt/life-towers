@@ -4,7 +4,7 @@ A property-developer game on top of a living economy. Businesses open, copy what
 
 The first real place in the game is the closed Deep Creek school in Chesapeake, Virginia. Clear the site or restore the school, win the council's vote, and try to keep the bank away through the next recession.
 
-![The village after opening, with a third building going up](docs/deep-creek-village.png)
+![The village after opening](docs/deep-creek-village.png)
 
 ## Run it
 
@@ -48,6 +48,7 @@ Drag the map to move, right-drag or press Q and E to turn it, and scroll to zoom
 ## Where things are
 
 - `src/`: the simulation. `src/site/` is the real-place project, and `src/gui/` is everything on screen.
+- `src/gui/real/`: Deep Creek, drawn like a comic from the real layout. `ink.wesl` does the flat color and dotted shade, and `lines.wesl` the outlines.
 - `config/`: every number the game uses. `config/sites/deep-creek.toml` names the source of each figure or marks it as an estimate.
 - `data/`: US employment, business survival and trade figures.
 - `examples/`: experiments that play many games and print the results.
@@ -56,7 +57,7 @@ Drag the map to move, right-drag or press Q and E to turn it, and scroll to zoom
 ## Map data and credits
 
 - Streets, buildings, water and shops: © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright). `assets/sites/deep-creek/map.json` contains data from OpenStreetMap, available under the [Open Database License](https://opendatacommons.org/licenses/odbl/).
-- Aerial photo: USGS and USDA, The National Map.
+- Aerial photo, used to place the trees: USGS and USDA, The National Map.
 - Heights of ground, buildings and trees: USGS 3D Elevation Program.
 - Outline of the plot: City of Chesapeake open data.
 - Fonts: Barlow and Barlow Condensed by Jeremy Tribby, under the SIL Open Font License (`assets/fonts/OFL.txt`).

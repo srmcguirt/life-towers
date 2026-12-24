@@ -8,7 +8,7 @@ use life_towers::site::layout::{self, HOME, ON_ALLEY, WALK, in_row};
 use life_towers::site::map::{Building, Lot, Point, SiteMap, area, inside, middle};
 use life_towers::site::{Layout, Plan, Site};
 
-use super::kit::{Dice, Kit, Mat, Openings, Tint, at, triangulate};
+use super::kit::{Care, Dice, Kit, Mat, Openings, Tint, at};
 
 const STEP: f32 = 10.0;
 /// Height of the river, which rises and falls with the tide around here.
@@ -25,6 +25,13 @@ const PANE: Tint = [0.13, 0.17, 0.20];
 const CONCRETE: Tint = [0.72, 0.71, 0.68];
 const PLYWOOD: Tint = [0.70, 0.58, 0.40];
 const BRICK: Tint = [0.60, 0.37, 0.30];
+/// The player's own roofs stand out from the neighbors'.
+const SHOP_ROOF: Tint = [1.0, 0.82, 0.10];
+const HOME_ROOF: Tint = [0.93, 0.18, 0.15];
+const COUNTRY: Tint = [0.66, 0.88, 0.34];
+/// Beyond the map.
+const FOREST: Tint = [0.10, 0.50, 0.26];
+const ROAD: Tint = [0.99, 0.94, 0.80];
 
 pub struct Land {
     pub map: SiteMap,
@@ -113,24 +120,33 @@ impl Land {
     fn strip(&self, kit: &mut Kit, m: Mat, line: &[Point], wide: f32, up: f32, tint: Tint) {
         for w in line.windows(2) {
             let (dx, dy) = (w[1][0] - w[0][0], w[1][1] - w[0][1]);
-            let len = dx.hypot(dy);
-            // Run on a little, so that corners join.
-            let lot = Lot { at: [(w[0][0] + w[1][0]) / 2.0, (w[0][1] + w[1][1]) / 2.0], long: len + wide * 0.98, deep: wide, turn: dy.atan2(dx).to_degrees() };
+            let lot = Lot { at: [(w[0][0] + w[1][0]) / 2.0, (w[0][1] + w[1][1]) / 2.0], long: dx.hypot(dy), deep: wide, turn: dy.atan2(dx).to_degrees() };
             self.patch(kit, m, &lot, up, tint);
+        }
+        // Round at every corner, so that the pieces join with no notches.
+        let shape = kit.of(m);
+        for &p in line {
+            let hub = shape.vertex(at(p, self.surface(p) + up), Vec3::Y, m.ground(), tint);
+            for k in 0..=16 {
+                let (s, c) = (k as f32 * FRAC_PI_8).sin_cos();
+                let q = [p[0] + c * wide / 2.0, p[1] + s * wide / 2.0];
+                let rim = shape.vertex(at(q, self.surface(q) + up), Vec3::Y, m.ground(), tint);
+                if k > 0 {
+                    shape.triangle(hub, rim - 1, rim);
+                }
+            }
         }
     }
 
     /// A surface laid over the ground.
     fn patch(&self, kit: &mut Kit, m: Mat, lot: &Lot, up: f32, tint: Tint) {
         let (n, k) = ((lot.long / 5.0).ceil() as usize, (lot.deep / 5.0).ceil() as usize);
-        let s = m.size();
         let shape = kit.of(m);
         let mut ids = Vec::new();
         for j in 0..=k {
             for i in 0..=n {
-                let (u, v) = (lot.long * (i as f32 / n as f32 - 0.5), lot.deep * (j as f32 / k as f32 - 0.5));
-                let p = lot.point(u, v);
-                ids.push(shape.vertex(at(p, self.surface(p) + up), Vec3::Y, [u / s, -v / s], (at(lot.point(1.0, 0.0), 0.0) - at(lot.at, 0.0)).normalize(), tint));
+                let p = lot.point(lot.long * (i as f32 / n as f32 - 0.5), lot.deep * (j as f32 / k as f32 - 0.5));
+                ids.push(shape.vertex(at(p, self.surface(p) + up), Vec3::Y, m.ground(), tint));
             }
         }
         for j in 0..k {
@@ -160,54 +176,68 @@ impl Land {
                 continue;
             }
             let far = p[0].hypot(p[1]);
-            let cards = if far < CLOSE { 34 } else if far < 900.0 { 9 } else { 6 };
-            squares.entry(square(p)).or_default().tree(at(p, self.surface(p)), t[2].clamp(3.0, 28.0), cards, k as u32 + 1);
+            let care = if far < CLOSE { Care::Near } else { Care::Far };
+            squares.entry(square(p)).or_default().tree(at(p, self.surface(p)), t[2].clamp(3.0, 28.0), care, k as u32 + 1);
         }
         for (line, main) in &self.drives {
             self.bridge(squares.entry((99, 99)).or_default(), line, if *main { 13.0 } else { 7.5 });
         }
+        self.roads(squares.entry((98, 98)).or_default());
         let mut out: Vec<Kit> = squares.into_values().collect();
         out.push(self.ground());
         out
     }
 
-    fn ground(&self) -> Kit {
-        let mut kit = Kit::default();
-        let (half, near) = (self.map.half, self.map.near);
-        for (m, reach) in [(Mat::Near, near), (Mat::Wide, half)] {
-            let n = (2.0 * reach / STEP) as usize + 1;
-            let shape = kit.of(m);
-            let mut ids = Vec::with_capacity(n * n);
-            for j in 0..n {
-                for i in 0..n {
-                    let p = [i as f32 * STEP - reach, j as f32 * STEP - reach];
-                    let slope = |dx: f32, dy: f32| self.surface([p[0] + dx, p[1] + dy]) - self.surface([p[0] - dx, p[1] - dy]);
-                    let normal = Vec3::new(-slope(STEP, 0.0), 2.0 * STEP, slope(0.0, STEP)).normalize();
-                    ids.push(shape.vertex(at(p, self.surface(p)), normal, [0.5 + p[0] / (2.0 * reach), 0.5 - p[1] / (2.0 * reach)], Vec3::X, [1.0; 3]));
+    /// Every road and driveway around, on the ground.
+    fn roads(&self, kit: &mut Kit) {
+        for r in &self.map.roads {
+            let (wide, up) = match r.kind.as_str() {
+                "trunk" | "primary" | "secondary" | "tertiary" => (13.0, 0.42),
+                "residential" | "unclassified" | "trunk_link" | "tertiary_link" | "motorway_link" => (7.5, 0.38),
+                "service" => (4.5, 0.34),
+                _ => continue,
+            };
+            // The plot has driveways of its own.
+            if wide < 5.0 && r.line.iter().any(|&p| inside(p, &self.map.plot)) {
+                continue;
+            }
+            let edge = self.map.half - 5.0;
+            for w in r.line.windows(2) {
+                let middle = [(w[0][0] + w[1][0]) / 2.0, (w[0][1] + w[1][1]) / 2.0];
+                let off = |p: Point| self.wet(p) || p[0].abs() > edge || p[1].abs() > edge;
+                if !off(w[0]) && !off(w[1]) && !off(middle) {
+                    self.strip(kit, Mat::Plain, w, wide, up, ROAD);
                 }
             }
-            for j in 0..n - 1 {
-                for i in 0..n - 1 {
-                    let (x, y) = ((i as f32 + 0.5) * STEP - reach, (j as f32 + 0.5) * STEP - reach);
-                    if m == Mat::Wide && x.abs() < near && y.abs() < near {
-                        continue;
-                    }
-                    let a = j * n + i;
-                    shape.triangle(ids[a], ids[a + 1], ids[a + n + 1]);
-                    shape.triangle(ids[a], ids[a + n + 1], ids[a + n]);
-                }
+        }
+    }
+
+    fn ground(&self) -> Kit {
+        let mut kit = Kit::default();
+        let half = self.map.half;
+        let shape = kit.of(Mat::Land);
+        let n = self.side;
+        for j in 0..n {
+            for i in 0..n {
+                let p = [i as f32 * STEP - half, j as f32 * STEP - half];
+                // The ground is close to level, and one shade of green is calmer than many.
+                shape.vertex(at(p, self.surface(p)), Vec3::Y, Mat::Land.ground(), COUNTRY);
+            }
+        }
+        for j in 0..n - 1 {
+            for i in 0..n - 1 {
+                let [a, b] = [j * n + i, (j + 1) * n + i].map(|k| k as u32);
+                shape.triangle(a, a + 1, b + 1);
+                shape.triangle(a, b + 1, b);
             }
         }
         for w in &self.map.water {
-            let ids: Vec<u32> = w.iter().map(|&p| kit.of(Mat::Water).vertex(at(p, RIVER), Vec3::Y, p.map(|v| v / 9.0), Vec3::X, [1.0; 3])).collect();
-            for t in triangulate(w) {
-                kit.of(Mat::Water).triangle(ids[t[0]], ids[t[1]], ids[t[2]]);
-            }
+            kit.level(Mat::Water, &w.iter().map(|&p| at(p, RIVER)).collect::<Vec<_>>(), [1.0; 3], true);
         }
-        // The country beyond the photo.
+        // The country beyond the map.
         let far = 14_000.0;
         for (x0, x1, y0, y1) in [(-far, far, half, far), (-far, far, -far, -half), (-far, -half, -half, half), (half, far, -half, half)] {
-            kit.of(Mat::Plain).quad([at([x0, y0], 0.0), at([x1, y0], 0.0), at([x1, y1], 0.0), at([x0, y1], 0.0)], [[0.0; 2]; 4], [0.27, 0.32, 0.21]);
+            kit.level(Mat::Land, &[at([x0, y0], 0.0), at([x1, y0], 0.0), at([x1, y1], 0.0), at([x0, y1], 0.0)], FOREST, true);
         }
         kit
     }
@@ -232,6 +262,7 @@ impl Land {
     }
 
     fn neighbor(&self, kit: &mut Kit, b: &Building) {
+        kit.next();
         let ring = &b.outline;
         let c = middle(ring);
         let foot = self.base(ring);
@@ -239,30 +270,18 @@ impl Land {
         let mut r = Dice((c[0] * 7.0 + c[1] * 131.0) as i32 as u32 | 1);
         r.next();
         let homely = size < 420.0 && !matches!(b.kind.as_str(), "commercial" | "retail" | "church" | "school");
-        let (stuff, storey, bay) = if homely { (Mat::Siding, 2.9, 3.4) } else { (Mat::Block, 4.0, 5.0) };
+        const ROOFS: [Tint; 6] = [[0.98, 0.95, 0.86], [0.66, 0.84, 0.93], [0.93, 0.84, 0.66], [0.80, 0.80, 0.90], [0.60, 0.78, 0.80], [0.98, 0.98, 0.96]];
+        let roof = ROOFS[((c[0] * 3.1 + c[1] * 1.7).abs() as usize) % 6];
         let tint = if homely {
             [[0.93, 0.92, 0.88], [0.88, 0.85, 0.77], [0.74, 0.78, 0.82], [0.80, 0.74, 0.66], [0.70, 0.46, 0.38], [0.79, 0.82, 0.75]][(r.next() * 5.99) as usize]
         } else {
             [[0.82, 0.78, 0.70], [0.74, 0.52, 0.42], [0.86, 0.85, 0.82]][(r.next() * 2.99) as usize]
         };
         let top = foot + b.eaves.max(2.3);
-        let floors = (b.eaves / storey).round().max(1.0);
         for k in 0..ring.len() {
             let (p, q) = (ring[k], ring[(k + 1) % ring.len()]);
-            let len = (q[0] - p[0]).hypot(q[1] - p[1]);
-            let n = (len / bay).floor();
-            let y0 = foot - 1.0;
-            if n < 1.0 {
-                kit.quad(Mat::Boards, [at(p, y0), at(q, y0), at(q, top), at(p, top)], tint);
-            } else {
-                kit.of(stuff).quad([at(p, foot), at(q, foot), at(q, top), at(p, top)], [[0.0, floors], [n, floors], [n, 0.0], [0.0, 0.0]], tint);
-                kit.quad(Mat::Plain, [at(p, y0), at(q, y0), at(q, foot), at(p, foot)], CONCRETE);
-            }
+            kit.quad(Mat::Boards, [at(p, foot - 1.0), at(q, foot - 1.0), at(q, top), at(p, top)], tint);
         }
-        // Roofs wear their own photograph.
-        let near = c[0].abs() < self.map.near - 25.0 && c[1].abs() < self.map.near - 25.0;
-        let (photo, reach) = if near { (Mat::Near, self.map.near) } else { (Mat::Wide, self.map.half) };
-        let uv = |p: Point| [0.5 + p[0] / (2.0 * reach), 0.5 - p[1] / (2.0 * reach)];
         let rise = b.ridge - b.eaves;
         let long = (0..ring.len()).map(|k| (ring[k], ring[(k + 1) % ring.len()])).max_by(|a, b| {
             let l = |e: &(Point, Point)| (e.1[0] - e.0[0]).hypot(e.1[1] - e.0[1]);
@@ -288,7 +307,7 @@ impl Land {
             // Some roofs slope at the ends too.
             let hip = if r.next() < 0.4 { v.min(u * 0.8) } else { 0.0 };
             let p = |a: f32, b: f32| lot.point(a, b);
-            let put = |kit: &mut Kit, q: [(Point, f32); 4]| kit.of(photo).quad(q.map(|(p, y)| at(p, y)), q.map(|(p, _)| uv(p)), [1.0; 3]);
+            let put = |kit: &mut Kit, q: [(Point, f32); 4]| kit.quad(Mat::Shingle, q.map(|(p, y)| at(p, y)), roof);
             let (hi, ru) = (top + rise, if hip > 0.0 { u - hip } else { uo });
             put(kit, [(p(-uo, -vo), low), (p(uo, -vo), low), (p(ru, 0.0), hi), (p(-ru, 0.0), hi)]);
             put(kit, [(p(uo, vo), low), (p(-uo, vo), low), (p(-ru, 0.0), hi), (p(ru, 0.0), hi)]);
@@ -302,10 +321,7 @@ impl Land {
             }
         } else {
             let lip = if homely { 0.0 } else { 0.6 };
-            let ids: Vec<u32> = ring.iter().map(|&p| kit.of(photo).vertex(at(p, top), Vec3::Y, uv(p), Vec3::X, [1.0; 3])).collect();
-            for t in triangulate(ring) {
-                kit.of(photo).triangle(ids[t[0]], ids[t[1]], ids[t[2]]);
-            }
+            kit.level(Mat::Shingle, &ring.iter().map(|&p| at(p, top)).collect::<Vec<_>>(), roof, false);
             for k in 0..ring.len() {
                 let (p, q) = (ring[k], ring[(k + 1) % ring.len()]);
                 if lip > 0.0 {
@@ -373,7 +389,7 @@ impl Land {
         for (k, t) in self.map.trees.iter().enumerate() {
             let q = [t[0], t[1]];
             if inside(q, &self.map.plot) && kept(q) {
-                kit.tree(at(q, self.surface(q)), t[2].clamp(3.0, 26.0), 40, k as u32 + 1);
+                kit.tree(at(q, self.surface(q)), t[2].clamp(3.0, 26.0), Care::Close, k as u32 + 1);
             }
         }
         if before {
@@ -448,7 +464,7 @@ impl Land {
             // No lines or cars yet where the builders are.
             self.finish_grounds(&mut kit, &Layout { stalls: was.stalls, ..ground }, look);
         } else {
-            self.crane(&mut kit, [58.0, -48.0], 34.0, 0.7 + p * 9.0);
+            kit.small(|kit| self.crane(kit, [58.0, -48.0], 34.0, 0.7 + p * 9.0));
             let ring = &self.map.plot;
             for k in 0..ring.len() {
                 let (a, b) = (ring[k], ring[(k + 1) % ring.len()]);
@@ -470,7 +486,6 @@ impl Land {
     fn lawn(&self, kit: &mut Kit) {
         let ring = &self.map.plot;
         let shape = kit.of(Mat::Grass);
-        let size = Mat::Grass.size();
         let mut ids: BTreeMap<(i32, i32), u32> = BTreeMap::new();
         for j in -100..70 {
             for i in -60..60 {
@@ -483,9 +498,7 @@ impl Land {
                     *ids.entry(c).or_insert_with(|| {
                         // Squares that cross the edge of the plot are pulled back to it.
                         let p = if inside(spot(c), ring) { spot(c) } else { nearest(spot(c), ring) };
-                        // Greener here, drier there, so that it does not look like a carpet.
-                        let dry = 0.5 + 0.25 * ((p[0] * 0.061 + 1.3).sin() * (p[1] * 0.047).cos() + (p[0] * 0.023 - p[1] * 0.031).sin());
-                        shape.vertex(at(p, self.surface(p) + 0.07), Vec3::Y, [p[0] / size, -p[1] / size], Vec3::X, [0.86 + 0.18 * dry, 0.92 + 0.06 * dry, 0.86 + 0.12 * dry])
+                        shape.vertex(at(p, self.surface(p) + 0.07), Vec3::Y, Mat::Grass.ground(), [0.95; 3])
                     })
                 });
                 shape.triangle(v[0], v[1], v[2]);
@@ -495,6 +508,7 @@ impl Land {
     }
 
     fn old_school(&self, kit: &mut Kit, b: &Building) {
+        kit.next();
         let ring = &b.outline;
         let foot = self.base(ring);
         let top = foot + b.eaves;
@@ -515,11 +529,7 @@ impl Land {
             }
             kit.wall(Mat::Brick, p, q, foot + 11.3, top, BRICK);
         }
-        let near = self.map.near;
-        let ids: Vec<u32> = ring.iter().map(|&p| kit.of(Mat::Near).vertex(at(p, top - 0.6), Vec3::Y, [0.5 + p[0] / (2.0 * near), 0.5 - p[1] / (2.0 * near)], Vec3::X, [1.0; 3])).collect();
-        for t in triangulate(ring) {
-            kit.of(Mat::Near).triangle(ids[t[0]], ids[t[1]], ids[t[2]]);
-        }
+        kit.level(Mat::Shingle, &ring.iter().map(|&p| at(p, top - 0.6)).collect::<Vec<_>>(), [0.80, 0.82, 0.88], false);
         for k in 0..ring.len() {
             let (p, q) = (ring[k], ring[(k + 1) % ring.len()]);
             kit.quad(Mat::Plain, [at(q, top - 0.6), at(p, top - 0.6), at(p, top), at(q, top)], CONCRETE);
@@ -528,6 +538,7 @@ impl Land {
 
     /// The main wing, restored: new windows, stone bands, and an entrance on the plaza.
     fn school(&self, kit: &mut Kit, p: f32, look: &Look) {
+        kit.next();
         let lot = layout::SCHOOL;
         let c = lot.corners();
         let foot = self.base(&c);
@@ -560,7 +571,7 @@ impl Land {
             }
             kit.quad(Mat::Plain, k.map(|q| at(q, y + h)), WHITE);
         }
-        kit.quad(Mat::Asphalt, c.map(|q| at(q, top - 0.4)), [0.62; 3]);
+        kit.quad(Mat::Shingle, c.map(|q| at(q, top - 0.4)), SHOP_ROOF);
         for i in 0..4 {
             kit.quad(Mat::Plain, [at(c[(i + 1) % 4], top - 0.4), at(c[i], top - 0.4), at(c[i], top + 0.35), at(c[(i + 1) % 4], top + 0.35)], WHITE);
         }
@@ -578,7 +589,7 @@ impl Land {
             }
             self.awnings(kit, &lot, foot + 0.6, 5.2, &look.shops[..look.shops.len().min(8)], 3.2);
         } else {
-            self.scaffold(kit, &lot, foot, top);
+            kit.small(|kit| self.scaffold(kit, &lot, foot, top));
         }
     }
 
@@ -605,6 +616,7 @@ impl Land {
 
     /// A new building going up: foundations, then a frame, then sheathed walls.
     fn shell(&self, kit: &mut Kit, lot: &Lot, t: f32, floors: &[f32], bays: usize) {
+        kit.next();
         if t <= 0.0 {
             return;
         }
@@ -644,7 +656,7 @@ impl Land {
                 }
                 y += h;
             }
-            self.scaffold(kit, lot, foot, foot + all);
+            kit.small(|kit| self.scaffold(kit, lot, foot, foot + all));
         }
     }
 
@@ -673,6 +685,7 @@ impl Land {
 
     /// Shops with flats above, made to look like buildings of different ages side by side.
     fn shops(&self, kit: &mut Kit, building: usize, lot: &Lot, flats: bool, look: &Look) {
+        kit.next();
         let foot = self.base(&lot.corners());
         let looks: [(Mat, Tint, f32); 6] = [
             (Mat::Brick, [0.66, 0.41, 0.33], 1.3),
@@ -715,11 +728,11 @@ impl Land {
                 kit.block(Mat::Plain, &Lot { at: cap.point(0.0, s * (cap.deep / 2.0 - 0.25)), long: cap.long, deep: 0.55, turn: cap.turn }, roof + brow, roof + brow + 0.22, if tint[0] > 0.8 { DARK } else { WHITE });
                 if flats {
                     for u in [-part / 4.0, part / 4.0] {
-                        self.balcony(kit, &l, u, s, foot + GROUND + 0.1);
+                        kit.small(|kit| self.balcony(kit, &l, u, s, foot + GROUND + 0.1));
                     }
                 }
             }
-            kit.quad(Mat::Asphalt, c.map(|q| at(q, roof + 0.02)), [0.66; 3]);
+            kit.quad(Mat::Shingle, c.map(|q| at(q, roof + 0.02)), SHOP_ROOF);
             kit.block(Mat::Metal, &Lot { at: l.point(2.0, 1.5), long: 2.4, deep: 1.6, turn: l.turn }, roof, roof + 1.2, [0.70, 0.72, 0.73]);
         }
         self.awnings(kit, lot, foot, GROUND, &tenants, 1.5);
@@ -733,7 +746,7 @@ impl Land {
             for i in 0..4 {
                 kit.windowed(Mat::Boards, c[i], c[(i + 1) % 4], y + 3.4, y + 6.2, WHITE, o, |_| (Mat::Glass, PANE));
             }
-            kit.gable(Mat::Metal, &tower, y + 6.2, y + 8.8, 0.5, [0.33, 0.42, 0.42], (Mat::Boards, WHITE));
+            kit.gable(Mat::Metal, &tower, y + 6.2, y + 8.8, 0.5, HOME_ROOF, (Mat::Boards, WHITE));
         }
     }
 
@@ -756,6 +769,7 @@ impl Land {
 
     /// Homes in a row. Their front doors are on the side of `-deep`.
     fn row(&self, kit: &mut Kit, lot: &Lot, index: usize, look: &Look) {
+        kit.next();
         let foot = self.base(&lot.corners()) + 0.25;
         let n = in_row(lot) as usize;
         let before = layout::ROWS[..index].iter().map(in_row).sum::<u32>() as usize;
@@ -764,7 +778,7 @@ impl Land {
         let walls: [(Mat, Tint); 6] =
             [(Mat::Boards, [0.94, 0.93, 0.90]), (Mat::Boards, [0.60, 0.68, 0.72]), (Mat::Brick, [0.74, 0.44, 0.35]), (Mat::Boards, [0.71, 0.74, 0.65]), (Mat::Boards, [0.86, 0.80, 0.69]), (Mat::Brick, [0.93, 0.91, 0.87])];
         let doors: [Tint; 4] = [[0.52, 0.16, 0.14], [0.14, 0.26, 0.36], [0.17, 0.30, 0.23], [0.80, 0.60, 0.22]];
-        kit.gable(Mat::Shingle, lot, eaves, eaves + 3.3, 0.45, [0.42, 0.41, 0.42], (Mat::Boards, walls[index % 6].1));
+        kit.gable(Mat::Shingle, lot, eaves, eaves + 3.3, 0.45, HOME_ROOF, (Mat::Boards, walls[index % 6].1));
         for h in 0..n {
             let (stuff, tint) = walls[(h + index * 2) % 6];
             let l = Lot { at: lot.point((h as f32 + 0.5) * w - lot.long / 2.0, 0.0), long: w, deep: lot.deep - 0.5 * (h % 2) as f32, turn: lot.turn };
@@ -789,11 +803,11 @@ impl Land {
             for e in [-1.3, 1.3] {
                 kit.block(Mat::Plain, &Lot { at: l.point(u + e, v - 1.75), long: 0.16, deep: 0.16, turn: l.turn }, foot - 0.1, foot + 2.7, WHITE);
             }
-            kit.block(Mat::Shingle, &Lot { at: l.point(u, v - 1.0), long: 3.2, deep: 2.2, turn: l.turn }, foot + 2.7, foot + 2.9, [0.42, 0.41, 0.42]);
+            kit.block(Mat::Shingle, &Lot { at: l.point(u, v - 1.0), long: 3.2, deep: 2.2, turn: l.turn }, foot + 2.7, foot + 2.9, HOME_ROOF);
             // Every other home has a gable of its own over the front.
             if h % 2 == 0 {
                 let g = Lot { at: l.point(0.0, -l.deep / 4.0), long: l.deep / 2.0 + 0.3, deep: w * 0.8, turn: l.turn - 90.0 };
-                kit.gable(Mat::Shingle, &g, eaves, eaves + 2.6, 0.3, [0.42, 0.41, 0.42], (stuff, tint));
+                kit.gable(Mat::Shingle, &g, eaves, eaves + 2.6, 0.3, HOME_ROOF, (stuff, tint));
             }
             // The garage is on the alley, or beside the front door where there is no alley.
             let (side, along, drive) = if index < ON_ALLEY { (1.0, -w / 5.0, 5.5) } else { (-1.0, w / 5.0, 9.1) };
@@ -807,7 +821,7 @@ impl Land {
             self.patch(kit, Mat::Paving, &Lot { at: l.point(along, side * (wall + drive / 2.0)), long: 2.9, deep: drive, turn: l.turn }, 0.16, CONCRETE);
             self.patch(kit, Mat::Paving, &Lot { at: l.point(u, v - 3.8), long: 1.2, deep: 3.9, turn: l.turn }, 0.18, CONCRETE);
             let shrub = l.point(if index < ON_ALLEY { w / 5.0 } else { -w * 0.46 }, v - 1.0);
-            kit.tree(at(shrub, self.surface(shrub)), 1.5, 8, (index * 31 + h * 7 + 3) as u32);
+            kit.tree(at(shrub, self.surface(shrub)), 1.5, Care::Close, (index * 31 + h * 7 + 3) as u32);
         }
     }
 
@@ -827,7 +841,7 @@ impl Land {
         for (i, u) in [-22.0, -15.0, -8.0, 8.0, 15.0].into_iter().enumerate() {
             for v in [-6.0, 6.0] {
                 let p = l.point(u, v);
-                kit.tree(at(p, y(p)), 6.2, 34, (i * 17) as u32 + (v + 9.0) as u32);
+                kit.tree(at(p, y(p)), 6.2, Care::Close, (i * 17) as u32 + (v + 9.0) as u32);
                 kit.block(Mat::Plain, &Lot { at: l.point(u + 2.6, v), long: 1.8, deep: 0.5, turn: l.turn }, y(p) + 0.38, y(p) + 0.46, PLYWOOD);
                 for e in [-0.7, 0.7] {
                     kit.block(Mat::Plain, &Lot { at: l.point(u + 2.6 + e, v), long: 0.1, deep: 0.45, turn: l.turn }, y(p), y(p) + 0.38, DARK);
@@ -836,7 +850,7 @@ impl Land {
         }
         if lively {
             // Café tables and market stalls.
-            let bright: [Tint; 4] = [[0.80, 0.30, 0.24], [0.94, 0.91, 0.84], [0.22, 0.46, 0.50], [0.92, 0.70, 0.28]];
+            let bright: [Tint; 4] = [[0.95, 0.24, 0.18], [0.99, 0.97, 0.90], [0.10, 0.62, 0.90], [1.0, 0.80, 0.12]];
             for k in 0..8 {
                 let p = l.point(-21.0 + 6.0 * k as f32, if k % 2 == 0 { -1.8 } else { 2.2 });
                 if (p[0] - l.at[0]).hypot(p[1] - l.at[1]) < 5.0 {
@@ -877,10 +891,7 @@ impl Land {
                 }
             }
         }
-        let ids: Vec<u32> = layout::POND.iter().map(|&p| kit.of(Mat::Water).vertex(at(p, self.surface(p) + 0.15), Vec3::Y, p.map(|v| v / 9.0), Vec3::X, [1.0; 3])).collect();
-        for t in triangulate(&layout::POND) {
-            kit.of(Mat::Water).triangle(ids[t[0]], ids[t[1]], ids[t[2]]);
-        }
+        kit.level(Mat::Water, &layout::POND.map(|p| at(p, self.surface(p) + 0.35)), [1.0; 3], true);
         // Street trees, and lamps between them.
         for (s, road) in ground.roads.iter().enumerate().filter(|(_, r)| r.street) {
             for w in road.line.windows(2) {
@@ -894,9 +905,9 @@ impl Land {
                             continue;
                         }
                         if k % 2 == 0 {
-                            kit.tree(at(p, self.surface(p)), 5.5 + 2.0 * r.next(), 30, (k * 13 + s * 101) as u32 + side as i32 as u32 % 97);
+                            kit.tree(at(p, self.surface(p)), 5.5 + 2.0 * r.next(), Care::Close, (k * 13 + s * 101) as u32 + side as i32 as u32 % 97);
                         } else if side > 0.0 {
-                            self.lamp(kit, p);
+                            kit.small(|kit| self.lamp(kit, p));
                         }
                     }
                 }
@@ -904,7 +915,7 @@ impl Land {
         }
         for p in [[-40.0, -40.0], [-60.0, -40.0], [-46.0, -60.0], [-70.0, -80.0], [-66.0, -105.0], [-52.0, -92.0], [-84.0, 112.0], [-38.0, 128.0], [45.0, 40.0], [52.0, 25.0]] {
             if ground.free(p, 2.0) {
-                kit.tree(at(p, self.surface(p)), 8.5, 40, (p[0] * -3.0 - p[1]).abs() as u32);
+                kit.tree(at(p, self.surface(p)), 8.5, Care::Close, (p[0] * -3.0 - p[1]).abs() as u32);
             }
         }
     }
@@ -963,11 +974,15 @@ fn nearest(p: Point, ring: &[Point]) -> Point {
     (0..ring.len()).map(on).min_by(|a, b| far(a).total_cmp(&far(b))).unwrap_or(p)
 }
 
-/// A car pointing along the lot. All of it is one glossy material.
+/// A car pointing along the lot.
 pub fn car(kit: &mut Kit, l: &Lot, y: f32, seed: u32) {
-    let paint: [Tint; 8] = [[0.86, 0.87, 0.88], [0.13, 0.14, 0.15], [0.55, 0.57, 0.60], [0.92, 0.92, 0.90], [0.48, 0.12, 0.11], [0.15, 0.24, 0.40], [0.32, 0.34, 0.34], [0.60, 0.55, 0.46]];
+    kit.small(|kit| car_parts(kit, l, y, seed));
+}
+
+fn car_parts(kit: &mut Kit, l: &Lot, y: f32, seed: u32) {
+    let paint: [Tint; 8] = [[0.97, 0.97, 0.95], [0.24, 0.26, 0.32], [0.72, 0.76, 0.82], [0.97, 0.97, 0.95], [0.93, 0.20, 0.16], [0.10, 0.50, 0.90], [0.10, 0.72, 0.66], [1.0, 0.80, 0.12]];
     let tint = paint[(Dice(seed.wrapping_mul(2_654_435_761) | 1).next() * 7.99) as usize];
-    let (m, black) = (Mat::Glass, [0.05, 0.05, 0.06]);
+    let (m, black) = (Mat::Plain, [0.05, 0.05, 0.08]);
     let p = |u: f32, v: f32, h: f32| at(l.point(u, v), y + h);
     let body = Lot { long: 4.4, deep: 1.8, ..*l };
     kit.block(m, &body, y + 0.32, y + 0.88, tint);
@@ -992,9 +1007,13 @@ pub fn car(kit: &mut Kit, l: &Lot, y: f32, seed: u32) {
 
 /// Somebody out for a walk, facing along x.
 pub fn person(kit: &mut Kit, seed: u32) {
+    kit.small(|kit| person_parts(kit, seed));
+}
+
+fn person_parts(kit: &mut Kit, seed: u32) {
     let mut r = Dice(seed.wrapping_mul(747_796_405) | 1);
     let mut pick = |c: &[Tint]| c[(r.next() * (c.len() as f32 - 0.01)) as usize];
-    let shirt = pick(&[[0.75, 0.25, 0.22], [0.24, 0.40, 0.62], [0.88, 0.86, 0.80], [0.30, 0.48, 0.34], [0.84, 0.66, 0.28], [0.35, 0.33, 0.40]]);
+    let shirt = pick(&[[0.95, 0.22, 0.18], [0.10, 0.50, 0.92], [0.98, 0.96, 0.90], [0.12, 0.70, 0.34], [1.0, 0.80, 0.12], [0.55, 0.30, 0.75]]);
     let legs = pick(&[[0.18, 0.22, 0.32], [0.24, 0.23, 0.22], [0.55, 0.49, 0.40]]);
     let skin = pick(&[[0.90, 0.72, 0.60], [0.62, 0.43, 0.32], [0.42, 0.28, 0.20], [0.80, 0.60, 0.46]]);
     let l = |x: f32, y: f32, long: f32, deep: f32| Lot::new(x, y, long, deep, 0.0);
