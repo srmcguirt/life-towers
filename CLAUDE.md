@@ -48,11 +48,11 @@ If you changed Deep Creek's money, loans or slumps, run `cargo run --release --e
 
 | Player | Projects lost |
 |---|---|
-| Never reacts to trouble | 197 of 768 |
-| Borrows the most, but reacts | 21 of 768 |
+| Never reacts to trouble | 241 of 768 |
+| Borrows the most, but reacts | 31 of 768 |
 | Borrows 55% of the cost and puts 3% aside | 0 of 768 |
 
-Keep that order. Careful play should almost never lose, and a deep slump 1 to 2 years into building should be the most dangerous time (about 1 in 5 or 6 lost, even when the player reacts). On 2026-12-24 that was only 8 of 74, about 1 in 9, because shop rents had started to rise with prices: slumps still need to be made harder again.
+Keep that order. Careful play should almost never lose, and a deep slump 1 to 2 years into building should be the most dangerous time (about 1 in 5 or 6 lost, even when the player reacts). On 2026-12-24 it was 13 of 74.
 
 If you changed anything on screen, take a picture and look at it:
 

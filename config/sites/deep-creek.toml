@@ -81,7 +81,8 @@ to_cost_let = 0.72            # ... and with half the shops let. The survey's me
 months = 36                   # banks lend for 12 to 36 months (Bridge)
 extension_months = 12
 extension_fee = 0.005         # 0.25 to 0.5% (Bridge)
-extension_to_value = 0.75     # the bank only extends while it is owed less than this share of the value, est.
+extension_to_value = 0.65     # the bank only extends while it is owed less than this share of the value, est.; set so that a deep
+                              # slump 1 to 2 years into building sinks about 1 in 6 of those who borrowed the most
 permanent_rate = 0.066        # fixed, retail, summer 2026 (Piccard)
 permanent_to_value = 0.68     # same
 permanent_cover = 1.25        # income must be this many times the payments
