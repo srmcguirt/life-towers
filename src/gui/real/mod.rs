@@ -1,11 +1,13 @@
 //! Real places in three dimensions: the Deep Creek school site and what the player makes of it.
 //! Bevy draws the neighborhood ([`scene`]); egui lays the panels over it ([`screens`]).
 
+mod dock;
 mod kit;
 mod scene;
 mod screens;
 
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use bevy::anti_alias::smaa::Smaa;
@@ -20,11 +22,13 @@ use bevy::render::render_resource::{BlendState, TextureFormat, TextureUsages};
 use bevy::window::WindowResizeConstraints;
 use bevy::winit::{UpdateMode, WinitSettings};
 use bevy_egui::{EguiContexts, EguiGlobalSettings, EguiPlugin, EguiPrimaryContextPass, PrimaryEguiContext, egui};
+use life_towers::site::layout;
 use life_towers::site::map::{Lot, SiteMap};
 use life_towers::site::{Outlook, SlumpOdds, Plan, Site, Stage, Village};
 use life_towers::{Sector, business_name};
 
 use super::theme;
+pub use dock::{Layer, Tab};
 use kit::{Kit, Materials, Tint};
 use scene::{Land, Look, Phase};
 
@@ -43,6 +47,10 @@ pub struct Options {
     /// Where to look from: east, north, turn and tilt in degrees, distance in metres.
     pub look: Option<[f32; 5]>,
     pub screenshot: Option<PathBuf>,
+    /// Open this on the dock, color the map, or choose a spot for a third building.
+    pub tab: Option<Tab>,
+    pub layer: Option<Layer>,
+    pub place: bool,
 }
 
 /// The camera, circling a point on the ground.
@@ -122,6 +130,18 @@ pub struct Real {
     shot: Option<(PathBuf, u32)>,
     /// Real places around, by name.
     places: Vec<(String, life_towers::site::map::Point)>,
+    /// Heights of the ground, to draw over the scene in the right place.
+    land: Option<Arc<Land>>,
+    /// What is open on the dock, how the map is colored, and what is about to be built.
+    tab: Option<Tab>,
+    layer: Option<Layer>,
+    placing: Option<Plan>,
+    /// The empty shop being improved, by its first unit.
+    shop: Option<usize>,
+    /// What was last said on screen, and until when it stays.
+    said: (String, f64),
+    menu: bool,
+    dressed: bool,
     /// Start the program again with these arguments.
     leave: Option<Vec<String>>,
 }
@@ -147,6 +167,7 @@ impl Real {
                 Some("loan") => stage == Stage::Ready,
                 Some("trouble") => village.venture.trouble.is_some(),
                 Some("open") => village.venture.opened.is_some_and(|d| village.venture.day > d + 420),
+                Some("settled") => village.venture.can_add(village.venture.plan.with_building(false)).is_ok(),
                 _ => days == 0,
             };
             if there || stage >= Stage::Sold {
@@ -164,9 +185,12 @@ impl Real {
             village.step();
             days = days.saturating_sub(1);
         }
+        let (stage, plan_now) = (village.venture.stage, village.venture.plan);
+        let tab = o.tab.or((stage <= Stage::Ready).then_some(Tab::Shops)).filter(|_| !o.place);
+        let placing = o.place.then(|| plan_now.with_building(false)).filter(|p| p.sensible(site) == *p);
         let eye = o.look.map_or(Eye::SITE, Eye::new);
         let (outlook, slump) = (village.venture.outlook(plan), village.venture.slump_odds(plan));
-        let status = village.venture.news.last().map_or("This is the site today. Choose a plan on the left, then send it to the city.".to_owned(), |n| n.1.clone());
+        let status = village.venture.news.last().map_or("This is the site today. Choose what to build, then send the plan to the city.".to_owned(), |n| n.1.clone());
         Real {
             site,
             planned: (plan, village.venture.day / 30, percents(&village)),
@@ -187,11 +211,21 @@ impl Real {
             screen: egui::vec2(1560.0, 960.0),
             shot: o.screenshot.map(|p| (p, 150)),
             places: Vec::new(),
+            land: None,
+            tab,
+            layer: o.layer.or(match tab { Some(Tab::Tenants) => Some(Layer::Rent), _ => None }),
+            placing,
+            shop: None,
+            said: Default::default(),
+            menu: false,
+            dressed: false,
             leave: None,
         }
     }
 
     fn step_once(&mut self) {
+        let asking = |v: &Village| if v.world.letting_agent { 0 } else { v.world.applicants.len() };
+        let waiting = asking(&self.village);
         let (was, told, fine) = (self.village.venture.stage, self.village.venture.news.len(), self.village.venture.trouble.is_none());
         self.village.step();
         let v = &self.village.venture;
@@ -201,7 +235,7 @@ impl Real {
             self.status = text.clone();
         }
         let asks = matches!(v.stage, Stage::Planning | Stage::Refused | Stage::Ready | Stage::Open | Stage::Lost);
-        if v.stage != was && asks || fine && v.trouble.is_some() {
+        if v.stage != was && asks || fine && v.trouble.is_some() || asking(&self.village) > waiting {
             self.running = false;
         }
     }
@@ -265,7 +299,8 @@ impl Real {
             let n = 8 * (0..plan.buildings).map(|b| plan.letting_floors(b)).sum::<u32>() as usize;
             (0..n).map(|k| Some(tint(theme::SECTOR_COLORS[[0, 3, 5, 3, 7, 0, 2, 6][k % 8]]))).collect()
         };
-        let show = |plan, phase, shops, sold| Look { plan, phase, shops, sold, plaza: v.early_plaza };
+        let more = v.addition.map(|a| (a.plan, (20.0 * a.progress()) as u32));
+        let show = |plan, phase, shops, sold| Look { plan, phase, shops, sold, plaza: v.early_plaza, more };
         if self.preview && v.stage < Stage::Open {
             return show(self.plan, Phase::Done, full(self.plan), self.plan.townhomes);
         }
@@ -287,7 +322,7 @@ fn tint(c: egui::Color32) -> Tint {
 // ---- Bevy --------------------------------------------------------------------
 
 #[derive(Resource)]
-struct Ground(Land);
+struct Ground(Arc<Land>);
 #[derive(Resource)]
 struct Canvas(Handle<Image>);
 /// Part of the plot, drawn again when the project moves on.
@@ -325,13 +360,15 @@ pub fn run(options: Options) {
     };
     let mut real = Real::new(options);
     real.places = map.places.iter().map(|p| (p.name.clone(), p.at)).collect();
+    let land = Arc::new(Land::new(map));
+    real.land = Some(land.clone());
     App::new()
         .add_plugins(DefaultPlugins.set(WindowPlugin { primary_window: Some(window), ..default() }))
         .add_plugins(EguiPlugin::default())
         .insert_resource(ClearColor(Color::BLACK))
         .insert_resource(GlobalAmbientLight::NONE)
         .insert_resource(DirectionalLightShadowMap { size: 4096 })
-        .insert_resource(Ground(Land::new(map)))
+        .insert_resource(Ground(land))
         .insert_resource(real)
         .add_systems(PreStartup, |mut s: ResMut<EguiGlobalSettings>| s.auto_create_primary_context = false)
         .add_systems(Startup, set_up)
@@ -484,12 +521,8 @@ fn aim(real: Res<Real>, mut camera: Query<&mut Transform, With<Camera3d>>) {
     }
 }
 
-fn windows(mut contexts: EguiContexts, mut real: ResMut<Real>, mut dressed: Local<bool>) -> Result {
+fn windows(mut contexts: EguiContexts, mut real: ResMut<Real>) -> Result {
     let ctx = contexts.ctx_mut()?;
-    if !*dressed {
-        ctx.set_theme(egui::Theme::Dark);
-        *dressed = true;
-    }
     real.screen = ctx.viewport_rect().size();
     let mut ui = egui::Ui::new(ctx.clone(), "window".into(), egui::UiBuilder::new().layer_id(egui::LayerId::background()).max_rect(ctx.viewport_rect()));
     real.draw(&mut ui);

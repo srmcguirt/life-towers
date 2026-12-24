@@ -34,6 +34,7 @@ table!(Swings {
 });
 table!(Days { selection: u32, diligence: u32, rezoning: u32, refusal: u32, design: u32, closing: u32, clearing: u32, months_by_value: Vec<[f64; 2]> });
 table!(Pursuit { bid: f64, diligence: f64, rezoning: f64, meeting: f64, early_plaza: f64 });
+table!(More { permits: u32, noise: f64, trees: f64, trees_support: f64, market: f64, market_support: f64, market_days: u32 });
 table!(Economy { credit: f64, rent: f32, scarcity: f32, demand: f32, viewings: f32, local: [f32; NS] });
 
 /// Everything known or assumed about a real plot (`config/sites/`).
@@ -57,6 +58,8 @@ pub struct Site {
     pub swings: Swings,
     pub days: Days,
     pub pursuit: Pursuit,
+    /// Building and improving after opening day.
+    pub more: More,
     pub economy: Economy,
 }
 
@@ -91,11 +94,14 @@ pub struct Plan {
     pub city_park: bool,
     /// Promise the first shops to local businesses rather than chains.
     pub local_first: bool,
+    /// Buildings that do it the other way from `flats`, one bit each. Only buildings added after
+    /// opening day can.
+    pub odd: u32,
 }
 
 impl Default for Plan {
     fn default() -> Self {
-        Plan { keep_school: false, buildings: 2, flats: true, townhomes: 30, free_land: false, city_park: false, local_first: true }
+        Plan { keep_school: false, buildings: 2, flats: true, townhomes: 30, free_land: false, city_park: false, local_first: true, odd: 0 }
     }
 }
 
@@ -122,6 +128,34 @@ pub struct Budget {
 }
 
 impl Budget {
+    /// Every line of this one put together with the same line of another.
+    fn with(&self, o: &Budget, f: fn(Money, Money) -> Money) -> Budget {
+        Budget {
+            land: f(self.land, o.land),
+            clearing: f(self.clearing, o.clearing),
+            school: f(self.school, o.school),
+            shops: f(self.shops, o.shops),
+            flats: f(self.flats, o.flats),
+            townhomes: f(self.townhomes, o.townhomes),
+            ground: f(self.ground, o.ground),
+            park: f(self.park, o.park),
+            contingency: f(self.contingency, o.contingency),
+            soft: f(self.soft, o.soft),
+            developer_fee: f(self.developer_fee, o.developer_fee),
+            finance: f(self.finance, o.finance),
+            city: f(self.city, o.city),
+            credits: f(self.credits, o.credits),
+        }
+    }
+
+    pub fn plus(&self, o: &Budget) -> Budget {
+        self.with(o, |a, b| a + b)
+    }
+
+    pub fn minus(&self, o: &Budget) -> Budget {
+        self.with(o, |a, b| a - b)
+    }
+
     /// What builders are paid, before anything goes wrong.
     pub fn building(&self) -> Money {
         self.clearing + self.school + self.shops + self.flats + self.townhomes + self.ground + self.park
@@ -158,6 +192,7 @@ impl Plan {
     /// The nearest plan that can be built.
     pub fn sensible(mut self, s: &Site) -> Plan {
         self.buildings = self.buildings.clamp(1, self.most_buildings(s));
+        self.odd &= (1 << self.buildings) - 1;
         // Whole rows, but the last one is shorter.
         self.townhomes = if self.townhomes >= s.townhomes.most { s.townhomes.most } else { self.townhomes / s.townhomes.row * s.townhomes.row };
         self
@@ -178,7 +213,28 @@ impl Plan {
     }
 
     pub fn flat_count(&self, s: &Site) -> u32 {
-        if self.flats { self.new_buildings() * s.flats.per_building } else { 0 }
+        (0..self.buildings).filter(|&b| self.flats_over(b)).count() as u32 * s.flats.per_building
+    }
+
+    /// Are there flats above the shops of this building? The school never has any.
+    pub fn flats_over(&self, building: u32) -> bool {
+        let school = building == 0 && self.keep_school;
+        building < self.buildings && !school && self.flats != (self.odd >> building & 1 == 1)
+    }
+
+    /// This plan with one more building, with or without flats above its shops.
+    pub fn with_building(mut self, flats: bool) -> Plan {
+        if flats != self.flats {
+            self.odd |= 1 << self.buildings;
+        }
+        self.buildings += 1;
+        self
+    }
+
+    /// This plan with one more row of homes. The last row is shorter.
+    pub fn with_row(mut self, s: &Site) -> Plan {
+        self.townhomes = (self.townhomes + s.townhomes.row).min(s.townhomes.most);
+        self
     }
 
     pub fn homes(&self, s: &Site) -> u32 {

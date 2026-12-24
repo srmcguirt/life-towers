@@ -18,7 +18,7 @@ pub mod village;
 pub use layout::Layout;
 pub use plan::{Budget, Plan, Site};
 pub use venture::{Account, Outlook, SlumpOdds, Stage, Venture};
-pub use village::Village;
+pub use village::{Village, Work};
 
 use crate::world::Money;
 

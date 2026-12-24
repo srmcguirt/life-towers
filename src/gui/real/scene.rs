@@ -16,8 +16,8 @@ const RIVER: f32 = -0.55;
 /// Trees and buildings nearer than this are drawn with more care.
 const CLOSE: f32 = 430.0;
 /// Height of a shop floor, and of a floor of flats above it.
-const GROUND: f32 = 4.8;
-const UPPER: f32 = 3.5;
+pub const GROUND: f32 = 4.8;
+pub const UPPER: f32 = 3.5;
 
 const WHITE: Tint = [0.93, 0.92, 0.89];
 const DARK: Tint = [0.16, 0.17, 0.18];
@@ -328,6 +328,8 @@ pub struct Look {
     pub shops: Vec<Option<Tint>>,
     pub sold: u32,
     pub plaza: bool,
+    /// The whole village as it will be, and twentieths of the work on what is being added to it.
+    pub more: Option<(Plan, u32)>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -359,7 +361,12 @@ impl Land {
         let plan = look.plan;
         let p = look.progress();
         let (before, done) = (look.phase == Phase::Before, look.phase == Phase::Done);
-        let ground = plan.layout(site);
+        let was = plan.layout(site);
+        let ground = look.more.map_or_else(|| was.clone(), |(whole, _)| whole.layout(site));
+        // What was here before the builders came back, and how far they are with the rest.
+        let (old_shops, old_homes) = (was.shops.len(), was.rows.len());
+        let added = look.more.map_or(1.0, |m| m.1 as f32 / 20.0);
+        let whole = look.more.map_or(plan, |m| m.0);
         let (shops, homes) = (&ground.shops, &ground.rows);
 
         let kept = |t: Point| before || (ground.free(t, 1.5) && !inside(t, &layout::ANNEX.corners()));
@@ -392,13 +399,18 @@ impl Land {
                 self.patch(&mut kit, soil, &grown(l, 11.0), 0.12, [1.0; 3]);
             }
         }
+        for l in shops.iter().skip(old_shops).chain(homes.iter().skip(old_homes)) {
+            self.patch(&mut kit, soil, &grown(l, 9.0), 0.16, [1.0; 3]);
+        }
         // Earth until the paving starts. Sidewalks lie a little lower than the roads they cross.
         let hard = p >= 0.55;
-        let (stuff, tint) = if hard { (Mat::Asphalt, [0.38, 0.38, 0.39]) } else { (Mat::Earth, [0.95; 3]) };
+        let cover = |new: bool| if hard && (!new || added >= 0.55) { (Mat::Asphalt, [0.38, 0.38, 0.39]) } else { (Mat::Earth, [0.95; 3]) };
         for r in &ground.roads {
+            let (stuff, tint) = cover(!was.roads.contains(r));
             self.strip(&mut kit, stuff, &r.line, r.wide, 0.22, tint);
         }
         for l in &ground.stalls {
+            let (stuff, tint) = cover(!was.stalls.contains(l));
             self.patch(&mut kit, stuff, l, 0.20, tint);
         }
         if hard {
@@ -415,24 +427,26 @@ impl Land {
         }
 
         for (b, lot) in shops.iter().enumerate() {
-            let t = along(p, 0.08 * b as f32, 0.84);
+            let t = if b < old_shops { along(p, 0.08 * b as f32, 0.84) } else { 0.86 * added };
+            let flats = whole.flats_over(b as u32);
             if b == 0 && plan.keep_school {
                 self.school(&mut kit, p, look);
             } else {
-                let floors = if plan.flats { 2 } else { 1 };
+                let floors = if flats { 2 } else { 1 };
                 if t < 0.88 {
                     self.shell(&mut kit, lot, t / 0.88, &[GROUND, UPPER][..floors], 8);
                 } else {
-                    self.shops(&mut kit, b, lot, plan.flats, look);
+                    self.shops(&mut kit, b, lot, flats, look);
                 }
             }
         }
         for (k, lot) in homes.iter().enumerate() {
-            let t = along(p, 0.12 + 0.05 * k as f32, 0.42);
+            let t = if k < old_homes { along(p, 0.12 + 0.05 * k as f32, 0.42) } else { 0.99 * added };
             if t >= 1.0 { self.row(&mut kit, lot, k, look) } else { self.shell(&mut kit, lot, t, &[3.1, 3.1], in_row(lot) as usize) }
         }
         if p >= 0.8 {
-            self.finish_grounds(&mut kit, &ground, look);
+            // No lines or cars yet where the builders are.
+            self.finish_grounds(&mut kit, &Layout { stalls: was.stalls, ..ground }, look);
         } else {
             self.crane(&mut kit, [58.0, -48.0], 34.0, 0.7 + p * 9.0);
             let ring = &self.map.plot;
@@ -1009,11 +1023,17 @@ mod tests {
             for (buildings, townhomes, flats) in [(1, 0, false), (2, 30, true), (3, 41, true)] {
                 let plan = Plan { keep_school, buildings, townhomes, flats, ..Plan::default() };
                 for phase in [Phase::Before, Phase::Building(0), Phase::Building(9), Phase::Building(17), Phase::Done] {
-                    let look = Look { plan, phase, shops: vec![Some([0.5; 3]); 8 * buildings as usize + 8], sold: 3, plaza: false };
+                    let look = Look { plan, phase, shops: vec![Some([0.5; 3]); 8 * buildings as usize + 8], sold: 3, plaza: false, more: None };
                     let kit = land.project(site, &look);
                     assert!(kit.shapes.contains_key(&Mat::Leaves));
                     if phase == Phase::Done {
                         assert!(kit.shapes.contains_key(&Mat::Paving) && kit.shapes.contains_key(&Mat::Glass));
+                        // And so can what is added later, at every step.
+                        for whole in [plan.with_building(!flats), plan.with_row(site)].into_iter().filter(|&w| w.sensible(site) == w && w != plan) {
+                            for k in [0, 7, 14, 20] {
+                                land.project(site, &Look { more: Some((whole, k)), ..look.clone() });
+                            }
+                        }
                     }
                 }
             }

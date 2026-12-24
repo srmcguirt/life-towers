@@ -17,6 +17,8 @@ A property-developer game on top of a simulated economy, in Rust with Bevy and e
 
 - The player builds the village center the city council's plan asks for. Clearing the site is the default. Keeping the old school is an option, and it wins support from residents.
 - Recessions must be able to sink the project.
+- After opening day the player can add shop buildings and rows of homes, one at a time. The first building loan has to be paid off or swapped for a long-term one first, the new building gets a loan of its own, and owners are paid nothing until that loan is gone.
+- The view stays clear. Information sits behind the dock in `src/gui/real/dock.rs`, one panel at a time.
 
 ## What must stay true
 
@@ -44,13 +46,14 @@ If you changed the economy (`src/tick.rs`, `src/evolve.rs`, `src/lease.rs`, `con
 2. `cargo run --release --example players`: a careful, low-debt developer should usually beat doing nothing, and reckless borrowing should usually lose.
 3. `cargo run --release --example train_forecast`: the forecasts in `data/forecast.txt` go stale when the economy changes.
 
-If you changed Deep Creek's money, loans or slumps, run `cargo run --release --example deep_creek_stress -- 768`. On 2026-12-23 it gave this for the build-new plan:
+If you changed Deep Creek's money, loans or slumps, run `cargo run --release --example deep_creek_stress -- 768`. On 2026-12-24 it gave this for the build-new plan:
 
 | Player | Projects lost |
 |---|---|
 | Never reacts to trouble | 221 of 768 |
 | Borrows the most, but reacts | 33 of 768 |
 | Borrows 55% of the cost and puts 3% aside | 0 of 768 |
+| The same, and keeps building after opening day | 0 of 768 |
 
 Keep that order. Careful play should almost never lose, and a deep slump 1 to 2 years into building should be the most dangerous time (about 1 in 5 or 6 lost, even when the player reacts).
 
@@ -60,7 +63,7 @@ If you changed anything on screen, take a picture and look at it:
 cargo run --release -- --until loan --seed 5 --screenshot target/loan.png
 ```
 
-`--until` also takes `open` and `trouble`. Pictures need a graphics card or a software renderer, so they may not work on a cloud machine. If you could not look, say so.
+`--until` also takes `building`, `open`, `settled` (ready to build more) and `trouble`. `--open TAB`, `--color rent` and `--place` open parts of the dock. Pictures need a graphics card or a software renderer, so they may not work on a cloud machine. If you could not look, say so.
 
 ## Words on screen
 
