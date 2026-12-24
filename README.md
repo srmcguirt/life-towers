@@ -68,6 +68,8 @@ The city shares its parcel map under [CC BY-NC-ND 4.0](https://catalog.data.gov/
 python3 tools/make_city.py chesapeake-va --lots
 ```
 
+When you start planning on a lot, the game downloads the real land around it: buildings, roads, water, woods and shops in a square of 3 km. That needs the web and takes a few seconds, and happens once for each lot. The copy stays in `assets/cities/chesapeake-va/around/` and is not updated, so a place does not change while you build there. Delete a lot's file there to fetch it again. The ground is drawn level, and trees stand where satellites saw woods, not each in its real place. Buildings without a known height get a usual one for their size.
+
 ## Map data and credits
 
 - Streets, buildings, water and shops: © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright). `assets/sites/deep-creek/map.json` contains data from OpenStreetMap, available under the [Open Database License](https://opendatacommons.org/licenses/odbl/).
@@ -75,6 +77,7 @@ python3 tools/make_city.py chesapeake-va --lots
 - Heights of ground, buildings and trees: USGS 3D Elevation Program.
 - People, homes, incomes and jobs: U.S. Census Bureau (American Community Survey and LEHD).
 - Cars a day on main roads: Federal Highway Administration (HPMS).
+- Land around the empty lots: © OpenStreetMap contributors, [Overture Maps Foundation](https://overturemaps.org). Woods, crops and wetland: © ESA WorldCover project, contains modified Copernicus Sentinel data processed by the ESA WorldCover consortium (CC BY 4.0). The game downloads this itself, and none of it is in this repository.
 - Streets beside the empty lots: U.S. Census Bureau (TIGERweb).
 - Outline of the plot: City of Chesapeake open data.
 - Fonts: Barlow and Barlow Condensed by Jeremy Tribby, under the SIL Open Font License (`assets/fonts/OFL.txt`).

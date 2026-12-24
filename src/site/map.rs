@@ -3,11 +3,11 @@
 
 use std::path::Path;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 pub type Point = [f32; 2];
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct Building {
     /// Counter-clockwise, without repeating the first corner.
     pub outline: Vec<Point>,
@@ -19,7 +19,7 @@ pub struct Building {
     pub scanned: bool,
 }
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct Road {
     pub line: Vec<Point>,
     pub kind: String,
@@ -27,14 +27,14 @@ pub struct Road {
     pub lanes: Option<u32>,
 }
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct Shop {
     pub name: String,
     pub what: String,
     pub at: Point,
 }
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct Ground {
     pub step: f32,
     pub cells: usize,
@@ -42,7 +42,7 @@ pub struct Ground {
     pub height: Vec<f32>,
 }
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct SiteMap {
     /// Half the width of the whole map, and of the sharp photo in its middle.
     pub half: f32,
@@ -55,6 +55,94 @@ pub struct SiteMap {
     /// East, north, height.
     pub trees: Vec<[f32; 3]>,
     pub ground: Ground,
+    /// Whom to thank for the map, where the site's settings do not say.
+    #[serde(default)]
+    pub credit: String,
+    /// Date of the map data, for a place that was downloaded.
+    #[serde(default)]
+    pub release: String,
+    /// What covers the ground, for a place without an aerial photo.
+    #[serde(default)]
+    pub cover: Option<Cover>,
+}
+
+/// What covers the ground, in squares, row by row from the south-west corner. The letters are `f`
+/// for woods, `p` for parks and playing fields, `c` for crops, `w` for wetland, `s` for sand and bare
+/// ground, `b` for land with shops, offices or works on it, and a dot for everything else.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct Cover {
+    pub step: f32,
+    pub cells: usize,
+    #[serde(with = "letters")]
+    pub kinds: Vec<u8>,
+}
+
+mod letters {
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    pub fn serialize<S: Serializer>(v: &[u8], s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(&String::from_utf8_lossy(v))
+    }
+
+    pub fn deserialize<'a, D: Deserializer<'a>>(d: D) -> Result<Vec<u8>, D::Error> {
+        String::deserialize(d).map(String::into_bytes)
+    }
+}
+
+impl Cover {
+    /// The letter for a kind of land, as the map makers call it.
+    pub fn kind(name: &str) -> Option<u8> {
+        Some(match name {
+            "forest" | "wood" | "mangrove" => b'f',
+            "park" | "pitch" | "golf_course" | "playground" | "recreation_ground" | "cemetery" | "garden" | "dog_park" => b'p',
+            "crop" | "farmland" | "orchard" => b'c',
+            "wetland" => b'w',
+            "barren" | "sand" | "beach" => b's',
+            "commercial" | "retail" | "industrial" => b'b',
+            _ => return None,
+        })
+    }
+
+    fn cell(&self, p: Point) -> Option<usize> {
+        let half = self.step * self.cells as f32 / 2.0;
+        let [i, j] = p.map(|v| ((v + half) / self.step).floor());
+        let n = self.cells as f32;
+        (i >= 0.0 && j >= 0.0 && i < n && j < n).then(|| j as usize * self.cells + i as usize)
+    }
+
+    pub fn at(&self, p: Point) -> u8 {
+        self.cell(p).and_then(|k| self.kinds.get(k)).copied().unwrap_or(b'.')
+    }
+
+    pub fn set(&mut self, p: Point, kind: u8) {
+        if let Some(k) = self.cell(p) {
+            self.kinds[k] = kind;
+        }
+    }
+
+    /// Fill an area, given by outlines of which the inner ones are holes.
+    pub fn paint(&mut self, kind: u8, rings: &[Vec<Point>]) {
+        let half = self.step * self.cells as f32 / 2.0;
+        let mut crossed: Vec<Vec<f32>> = vec![Vec::new(); self.cells];
+        let row = |y: f32| (y + half) / self.step - 0.5;
+        for ring in rings {
+            for k in 0..ring.len() {
+                let (a, b) = (ring[k], ring[(k + 1) % ring.len()]);
+                let (low, high) = (row(a[1].min(b[1])).ceil().max(0.0), row(a[1].max(b[1])).ceil().min(self.cells as f32));
+                for j in low as usize..high.max(0.0) as usize {
+                    let y = (j as f32 + 0.5) * self.step - half;
+                    crossed[j].push(a[0] + (y - a[1]) / (b[1] - a[1]) * (b[0] - a[0]));
+                }
+            }
+        }
+        for (j, mut xs) in crossed.into_iter().enumerate() {
+            xs.sort_by(f32::total_cmp);
+            for w in xs.chunks_exact(2) {
+                let [from, to] = [w[0], w[1]].map(|x| ((x + half) / self.step - 0.5).ceil().clamp(0.0, self.cells as f32) as usize);
+                self.kinds[j * self.cells + from..j * self.cells + to.max(from)].fill(kind);
+            }
+        }
+    }
 }
 
 impl SiteMap {

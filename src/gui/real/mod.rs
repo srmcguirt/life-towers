@@ -6,6 +6,7 @@ mod kit;
 mod projects;
 mod scene;
 mod screens;
+mod surroundings;
 mod town;
 
 use std::path::PathBuf;
@@ -170,6 +171,8 @@ pub struct Real {
     /// Start the program again with these arguments.
     leave: Option<Vec<String>>,
     town: town::Town,
+    /// The land around the lots, and what is still being downloaded.
+    maps: surroundings::Maps,
 }
 
 /// The most the player will borrow and what they put aside, in percent of the cost.
@@ -245,7 +248,9 @@ impl Real {
         let tab = o.tab.or((stage <= Stage::Ready).then_some(Tab::Shops)).filter(|_| !o.place);
         let placing = o.place.then(|| plan_now.with_building(false)).filter(|p| p.sensible(site) == *p);
         let eye = o.look.map_or(Eye::over(site), Eye::new);
-        let land = site.lot.as_ref().map(|l| Arc::new(Land::of_lot(l)));
+        let mut maps = surroundings::Maps::default();
+        // A picture is taken once, so it waits for the download.
+        let land = site.lot.as_ref().map(|l| maps.land(&site.city, l, o.screenshot.is_some()));
         let (outlook, slump) = (village.venture.outlook(plan), village.venture.slump_odds(plan));
         let status = village.venture.news.last().map_or("This is the site today. Choose what to build, then send the plan to the city.".to_owned(), |n| n.1.clone());
         Real {
@@ -280,6 +285,7 @@ impl Real {
             listing: false,
             dressed: false,
             town,
+            maps,
             leave: None,
         }
     }
@@ -332,6 +338,7 @@ impl Real {
                 }
             }
         }
+        self.look_around(ctx);
         let v = &self.village.venture;
         let now = (self.plan, v.day / 30, percents(&self.village));
         if self.planned != now {
@@ -416,11 +423,15 @@ struct Canvas(Handle<Image>);
 /// Everything around the first site, which is hidden while a lot elsewhere is on screen.
 #[derive(Component, Clone)]
 struct Home;
+/// Everything around a lot elsewhere, for as long as that lot is on screen.
+#[derive(Component, Clone)]
+struct Away;
 /// Part of the plot, drawn again when the project moves on.
 #[derive(Component, Clone)]
 struct Project;
 #[derive(Component)]
 struct Car {
+    land: Arc<Land>,
     road: usize,
     along: f32,
     speed: f32,
@@ -527,18 +538,23 @@ fn set_up(
     for kit in land.0.surroundings() {
         kit.spawn(&mut commands, &mut meshes, &mats, Home);
     }
+    traffic(&mut commands, &mut meshes, &mats, &land.0, Home);
+    commands.insert_resource(mats);
+}
+
+/// Cars on the main roads.
+fn traffic(commands: &mut Commands, meshes: &mut Assets<Mesh>, mats: &Materials, land: &Arc<Land>, part: impl Component + Clone) {
     let mut r = kit::Dice(4242);
-    let mains: Vec<usize> = (0..land.0.drives.len()).filter(|&k| land.0.drives[k].1 && land.0.drives[k].0.len() > 12).collect();
+    let mains: Vec<usize> = (0..land.drives.len()).filter(|&k| land.drives[k].1 && land.drives[k].0.len() > 12).collect();
     for k in 0..90 {
         let Some(&road) = mains.get((r.next() * mains.len() as f32) as usize) else { break };
         let mut kit = Kit::default();
         scene::car(&mut kit, &Lot::new(0.0, 0.0, 4.4, 1.8, 0.0), 0.0, k * 37 + 5);
         for (m, shape) in kit.shapes {
-            let car = Car { road, along: r.next(), speed: 11.0 + 7.0 * r.next(), back: k % 2 == 0 };
-            commands.spawn((Mesh3d(meshes.add(shape.mesh())), MeshMaterial3d(mats.of(m)), Transform::default(), car, Home));
+            let car = Car { land: land.clone(), road, along: r.next(), speed: 11.0 + 7.0 * r.next(), back: k % 2 == 0 };
+            commands.spawn((Mesh3d(meshes.add(shape.mesh())), MeshMaterial3d(mats.of(m)), Transform::default(), car, part.clone()));
         }
     }
-    commands.insert_resource(mats);
 }
 
 /// What is drawn: the number of a project on a lot of its own and how it looks, or the plots
@@ -558,10 +574,29 @@ fn build(
     mats: Res<Materials>,
     mut meshes: ResMut<Assets<Mesh>>,
     old: Query<Entity, With<Project>>,
+    far: Query<Entity, With<Away>>,
     mut home: Query<&mut Visibility, With<Home>>,
     mut shown: Local<Option<Scene>>,
+    mut around: Local<Option<Arc<Land>>>,
 ) {
     let away = real.site.lot.is_some();
+    // The land around a lot takes a while to draw and never changes, so it stays while the project moves on.
+    let here = real.land.as_ref().filter(|_| away);
+    if !match (here, &*around) {
+        (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+        (a, b) => a.is_none() && b.is_none(),
+    } {
+        for e in &far {
+            commands.entity(e).despawn();
+        }
+        if let Some(land) = here {
+            for kit in land.surroundings() {
+                kit.spawn(&mut commands, &mut meshes, &mats, Away);
+            }
+            traffic(&mut commands, &mut meshes, &mats, land, Away);
+        }
+        *around = here.cloned();
+    }
     let scene = if away { Scene::Lot(real.village.number, Box::new(real.look(&real.village))) } else { Scene::Home(Box::new(real.looks())) };
     if shown.as_ref() == Some(&scene) {
         return;
@@ -577,9 +612,6 @@ fn build(
     let (look, site, warmth) = match &scene {
         Scene::Lot(_, look) => {
             let here = real.land.as_ref().expect("a lot brings its own ground");
-            for kit in here.surroundings() {
-                kit.spawn(&mut commands, &mut meshes, &mats, Project);
-            }
             here.lot(real.site, look).spawn(&mut commands, &mut meshes, &mats, Project);
             (&**look, real.site, real.village.venture.warmth())
         }
@@ -618,10 +650,11 @@ fn build(
     *shown = Some(scene);
 }
 
-fn drive(real: Res<Real>, land: Res<Ground>, time: Res<Time>, mut cars: Query<(&mut Car, &mut Transform)>) {
+fn drive(real: Res<Real>, time: Res<Time>, mut cars: Query<(&mut Car, &mut Transform)>) {
     let dt = if real.running { time.delta_secs().min(0.1) } else { 0.0 };
     for (mut c, mut t) in &mut cars {
-        let line = &land.0.drives[c.road].0;
+        let land = c.land.clone();
+        let line = &land.drives[c.road].0;
         let length = 8.0 * (line.len() - 1) as f32;
         c.along = (c.along + c.speed * dt / length).fract();
         let s = if c.back { 1.0 - c.along } else { c.along } * (line.len() - 1) as f32;

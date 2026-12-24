@@ -970,6 +970,9 @@ impl Real {
             for (name, line) in lot.streets.iter().filter(|s| !s.0.is_empty()) {
                 put(kit::at(line[line.len() / 2], 1.5), name, 1000.0, theme::OTHER);
             }
+            for p in self.land.iter().flat_map(|l| &l.map.places) {
+                put(kit::at(p.at, 9.0), &p.name, 700.0, theme::OTHER);
+            }
             return;
         }
         for (name, p) in &self.places {

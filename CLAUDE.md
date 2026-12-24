@@ -26,7 +26,9 @@ A property-developer game on top of a simulated economy, in Rust with Bevy and e
 - One engine (`src/city/`) runs every city from a file in `data/cities/`. Never write a city's name or figures into the code. Places outside the US must fit too: distances are metric, and the file names its own currency and unit of land.
 - A player will hold projects in several cities at once, so cities share no state.
 - The player can build on any real empty lot that has room (`src/site/lots.rs`). The lot's outline and streets decide what fits, and `config/lots.toml` holds the prices and rules, by city. A city without prices there shows its lots but cannot be built on.
-- Lots have no map around them yet, only their streets. `Land::of_lot` in `src/gui/real/scene.rs` draws them.
+- The land around a lot is real. The first time somebody plans to build there, `src/site/around.rs` downloads it from Overture Maps and keeps the copy in `assets/cities/*/around/`, which stays out of this repository. Until it arrives, or without the web, only the lot's streets are drawn.
+- A lot is frozen once it is being built on. Newer data about the real world must never change a project that has begun: not its outline, its neighbors or its city's figures.
+- The downloaded land only decides what is drawn. It must not reach the simulation, or the same seed would no longer give the same game.
 - `lots.csv` files come from maps that may not be shared. They stay out of this repository.
 
 ## What must stay true

@@ -446,7 +446,7 @@ impl Real {
                 });
             });
             ui.add_space(2.0);
-            let credit = if self.site.lot.is_some() { format!("Lot and streets: {}. The land around is not drawn yet.", life_towers::site::lots::credit(&self.site.city)) } else { "Map: OpenStreetMap contributors, U.S. Geological Survey, City of Chesapeake".to_owned() };
+            let credit = if self.site.lot.is_some() { self.land_credit() } else { "Map: OpenStreetMap contributors, U.S. Geological Survey, City of Chesapeake".to_owned() };
             Frame::new().fill(Color32::from_white_alpha(225)).inner_margin(Margin::symmetric(6, 1)).show(ui, |ui| {
                 ui.label(RichText::new(credit).size(12.0));
             });

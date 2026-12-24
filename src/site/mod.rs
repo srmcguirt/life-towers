@@ -7,14 +7,17 @@
 //! * [`holding`] - the player's company, which can own several projects at once
 //! * [`layout`] - where the buildings, roads, parking and sidewalks of a plan go on the plot
 //! * [`lots`] - any empty lot of a city as a place to build
+//! * [`around`] - the real surroundings of an empty lot, downloaded once with [`overture`] and kept
 //! * [`map`] - streets, buildings, trees and water around the plot, as they really are
 //!
 //! Money here is in cents of a US dollar.
 
+pub mod around;
 pub mod holding;
 pub mod layout;
 pub mod lots;
 pub mod map;
+pub mod overture;
 pub mod plan;
 pub mod venture;
 pub mod village;

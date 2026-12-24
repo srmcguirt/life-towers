@@ -34,8 +34,8 @@ pub struct Land {
     side: usize,
     /// Roads that cars use, with a height for every point.
     pub drives: Vec<(Vec<Vec3>, bool)>,
-    /// A lot whose surroundings nobody has mapped: only its streets are known.
-    bare: bool,
+    /// An empty lot from the city map, for which there is no aerial photo.
+    lot: Option<Ground>,
 }
 
 impl Land {
@@ -59,16 +59,21 @@ impl Land {
                 height[j * side + i] = if map.water.iter().any(|w| inside(p, w)) { h.min(RIVER - 0.7) } else { h.max(RIVER + 0.15) };
             }
         }
-        let mut land = Land { map, height, side, drives: Vec::new(), bare: false };
+        let mut land = Land { map, height, side, drives: Vec::new(), lot: None };
         land.drives = land.find_drives();
         land
+    }
+
+    /// An empty lot with everything around it, as it was downloaded.
+    pub fn around(lot: &Ground, map: SiteMap) -> Land {
+        Land { lot: Some(lot.clone()), ..Land::new(map) }
     }
 
     /// The ground of an empty lot from the city map, level and without neighbors.
     pub fn of_lot(lot: &Ground) -> Land {
         let roads = lot.streets.iter().map(|s| Road { line: s.1.clone(), kind: "street".into(), name: Some(s.0.clone()), lanes: None }).collect();
         let ground = map::Ground { step: 400.0, cells: 2, height: vec![0.0; 4] };
-        Land { bare: true, ..Land::new(SiteMap { half: 400.0, near: 400.0, plot: lot.ring.clone(), buildings: Vec::new(), roads, water: Vec::new(), places: Vec::new(), trees: Vec::new(), ground }) }
+        Land::around(lot, SiteMap { half: 400.0, near: 400.0, plot: lot.ring.clone(), buildings: Vec::new(), roads, water: Vec::new(), places: Vec::new(), trees: Vec::new(), ground, credit: String::new(), release: String::new(), cover: None })
     }
 
     /// Height of the drawn ground, which is made of flat triangles.
@@ -166,7 +171,7 @@ impl Land {
         }
         for (k, t) in self.map.trees.iter().enumerate() {
             let p = [t[0], t[1]];
-            if self.wet(p) || inside(p, &self.map.plot) || inside(p, &layout::EMPTY_LOT) {
+            if self.wet(p) || inside(p, &self.map.plot) || self.lot.is_none() && inside(p, &layout::EMPTY_LOT) {
                 continue;
             }
             let far = p[0].hypot(p[1]);
@@ -177,24 +182,89 @@ impl Land {
             self.bridge(squares.entry((99, 99)).or_default(), line, if *main { 13.0 } else { 7.5 });
         }
         let mut out: Vec<Kit> = squares.into_values().collect();
-        out.push(if self.bare { self.field() } else { self.ground() });
+        out.push(self.lot.as_ref().map_or_else(|| self.ground(), |lot| self.field(lot)));
         out
     }
 
-    /// Grass as far as one can see, the streets that are known, and the edge of the lot.
-    fn field(&self) -> Kit {
+    /// The ground without a photo: grass, woods and paving in their own colors, every road that is
+    /// known, and the edge of the lot.
+    fn field(&self, lot: &Ground) -> Kit {
         let mut kit = Kit::default();
         let (half, far) = (self.map.half, 14_000.0);
-        self.patch(&mut kit, Mat::Grass, &Lot::new(0.0, 0.0, 2.0 * half, 2.0 * half, 0.0), 0.0, [0.92, 0.93, 0.86]);
+        let color = |p: Point| match self.map.cover.as_ref().map_or(b'.', |c| c.at(p)) {
+            b'f' => [0.62, 0.72, 0.52],
+            b'p' => [0.82, 0.98, 0.72],
+            b'c' => [1.0, 0.95, 0.70],
+            b'w' => [0.72, 0.80, 0.66],
+            b's' => [1.0, 0.92, 0.80],
+            b'b' => [0.98, 0.95, 0.90],
+            _ => [0.92, 0.93, 0.86],
+        };
+        let size = Mat::Grass.size();
+        let shape = kit.of(Mat::Grass);
+        let n = self.side;
+        for j in 0..n {
+            for i in 0..n {
+                let p = [i as f32 * STEP - half, j as f32 * STEP - half];
+                // A little of each neighbor, so that a wood does not end in steps.
+                let near = [[-4.0, -4.0], [4.0, -4.0], [4.0, 4.0], [-4.0, 4.0]].map(|d: Point| color([p[0] + d[0], p[1] + d[1]]));
+                let tint = std::array::from_fn(|c| near.iter().map(|t| t[c]).sum::<f32>() / 4.0);
+                shape.vertex(at(p, self.surface(p)), Vec3::Y, [p[0] / size, -p[1] / size], Vec3::X, tint);
+            }
+        }
+        for j in 0..n - 1 {
+            for i in 0..n - 1 {
+                let [a, b] = [j * n + i, (j + 1) * n + i].map(|k| k as u32);
+                shape.triangle(a, a + 1, b + 1);
+                shape.triangle(a, b + 1, b);
+            }
+        }
         for (x0, x1, y0, y1) in [(-far, far, half, far), (-far, far, -far, -half), (-far, -half, -half, half), (half, far, -half, half)] {
             kit.of(Mat::Plain).quad([at([x0, y0], 0.0), at([x1, y0], 0.0), at([x1, y1], 0.0), at([x0, y1], 0.0)], [[0.0; 2]; 4], [0.27, 0.32, 0.21]);
         }
+        for w in &self.map.water {
+            self.water(&mut kit, w);
+        }
+        const GRAY: Tint = [0.42, 0.42, 0.43];
         for r in &self.map.roads {
-            self.strip(&mut kit, Mat::Asphalt, &r.line, layout::ROAD, 0.10, [0.42, 0.42, 0.43]);
+            // Wider roads lie on top of the ones that join them.
+            let (stuff, wide, up, tint) = match r.kind.as_str() {
+                "street" => (Mat::Asphalt, layout::ROAD, 0.10, GRAY),
+                "motorway" | "trunk" | "primary" => (Mat::Asphalt, 13.0, 0.13, GRAY),
+                "secondary" | "tertiary" => (Mat::Asphalt, 11.0, 0.12, GRAY),
+                "residential" | "unclassified" | "living_street" => (Mat::Asphalt, 7.5, 0.11, GRAY),
+                "service" => (Mat::Asphalt, 4.5, 0.09, [0.50, 0.50, 0.50]),
+                "footway" | "pedestrian" | "cycleway" | "path" | "sidewalk" => (Mat::Paving, 1.8, 0.07, CONCRETE),
+                _ => continue,
+            };
+            for w in r.line.windows(2) {
+                let [a, b] = [w[0], w[1]];
+                let mid = [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0];
+                // The lot is empty, so a path across it is either old or on the wrong side of its edge.
+                if ![a, b, mid].iter().any(|p| p[0].abs() > half - 5.0 || p[1].abs() > half - 5.0) && !inside(mid, &self.map.plot) {
+                    self.strip(&mut kit, stuff, w, wide, up, tint);
+                }
+            }
+        }
+        // The streets on the city's list and those on the map were not drawn by the same people, so
+        // the end of the driveway may be a few steps away from the road.
+        let gate = lot.way_in();
+        let main = |r: &&Road| !matches!(r.kind.as_str(), "service" | "footway" | "pedestrian" | "cycleway" | "path" | "sidewalk" | "steps" | "track");
+        let away = |p: Point| (p[0] - gate[0]).hypot(p[1] - gate[1]);
+        let road = self.map.roads.iter().filter(main).flat_map(|r| r.line.windows(2)).map(|w| nearest(gate, &[w[0], w[1]])).min_by(|a, b| away(*a).total_cmp(&away(*b)));
+        if let Some(p) = road.filter(|p| (0.5..30.0).contains(&away(*p))) {
+            self.strip(&mut kit, Mat::Asphalt, &[gate, p], layout::ROAD, 0.08, GRAY);
         }
         let ring: Vec<Point> = self.map.plot.iter().chain(self.map.plot.first()).copied().collect();
-        self.strip(&mut kit, Mat::Plain, &ring, 0.5, 0.12, WHITE);
+        self.strip(&mut kit, Mat::Plain, &ring, 0.5, 0.15, WHITE);
         kit
+    }
+
+    fn water(&self, kit: &mut Kit, ring: &[Point]) {
+        let ids: Vec<u32> = ring.iter().map(|&p| kit.of(Mat::Water).vertex(at(p, RIVER), Vec3::Y, p.map(|v| v / 9.0), Vec3::X, [1.0; 3])).collect();
+        for t in triangulate(ring) {
+            kit.of(Mat::Water).triangle(ids[t[0]], ids[t[1]], ids[t[2]]);
+        }
     }
 
     fn ground(&self) -> Kit {
@@ -225,10 +295,7 @@ impl Land {
             }
         }
         for w in &self.map.water {
-            let ids: Vec<u32> = w.iter().map(|&p| kit.of(Mat::Water).vertex(at(p, RIVER), Vec3::Y, p.map(|v| v / 9.0), Vec3::X, [1.0; 3])).collect();
-            for t in triangulate(w) {
-                kit.of(Mat::Water).triangle(ids[t[0]], ids[t[1]], ids[t[2]]);
-            }
+            self.water(&mut kit, w);
         }
         // The country beyond the photo.
         let far = 14_000.0;
@@ -288,7 +355,15 @@ impl Land {
         // Roofs wear their own photograph.
         let near = c[0].abs() < self.map.near - 25.0 && c[1].abs() < self.map.near - 25.0;
         let (photo, reach) = if near { (Mat::Near, self.map.near) } else { (Mat::Wide, self.map.half) };
-        let uv = |p: Point| [0.5 + p[0] / (2.0 * reach), 0.5 - p[1] / (2.0 * reach)];
+        // Without a photo they have shingles or a pale flat cover.
+        const SHINGLES: [Tint; 5] = [[0.45, 0.42, 0.40], [0.55, 0.50, 0.45], [0.38, 0.40, 0.43], [0.60, 0.46, 0.38], [0.50, 0.52, 0.52]];
+        let plain = self.lot.is_some();
+        let (photo, roof) = match (plain, homely) {
+            (false, _) => (photo, [1.0; 3]),
+            (true, true) => (Mat::Shingle, SHINGLES[(r.next() * 4.99) as usize]),
+            (true, false) => (Mat::Plain, [[0.80, 0.79, 0.76], [0.68, 0.68, 0.68], [0.88, 0.87, 0.84]][(r.next() * 2.99) as usize]),
+        };
+        let uv = |p: Point| if plain { p.map(|v| v / photo.size()) } else { [0.5 + p[0] / (2.0 * reach), 0.5 - p[1] / (2.0 * reach)] };
         let rise = b.ridge - b.eaves;
         let long = (0..ring.len()).map(|k| (ring[k], ring[(k + 1) % ring.len()])).max_by(|a, b| {
             let l = |e: &(Point, Point)| (e.1[0] - e.0[0]).hypot(e.1[1] - e.0[1]);
@@ -314,7 +389,7 @@ impl Land {
             // Some roofs slope at the ends too.
             let hip = if r.next() < 0.4 { v.min(u * 0.8) } else { 0.0 };
             let p = |a: f32, b: f32| lot.point(a, b);
-            let put = |kit: &mut Kit, q: [(Point, f32); 4]| kit.of(photo).quad(q.map(|(p, y)| at(p, y)), q.map(|(p, _)| uv(p)), [1.0; 3]);
+            let put = |kit: &mut Kit, q: [(Point, f32); 4]| kit.of(photo).quad(q.map(|(p, y)| at(p, y)), q.map(|(p, _)| uv(p)), roof);
             let (hi, ru) = (top + rise, if hip > 0.0 { u - hip } else { uo });
             put(kit, [(p(-uo, -vo), low), (p(uo, -vo), low), (p(ru, 0.0), hi), (p(-ru, 0.0), hi)]);
             put(kit, [(p(uo, vo), low), (p(-uo, vo), low), (p(-ru, 0.0), hi), (p(ru, 0.0), hi)]);
@@ -328,7 +403,7 @@ impl Land {
             }
         } else {
             let lip = if homely { 0.0 } else { 0.6 };
-            let ids: Vec<u32> = ring.iter().map(|&p| kit.of(photo).vertex(at(p, top), Vec3::Y, uv(p), Vec3::X, [1.0; 3])).collect();
+            let ids: Vec<u32> = ring.iter().map(|&p| kit.of(photo).vertex(at(p, top), Vec3::Y, uv(p), Vec3::X, roof)).collect();
             for t in triangulate(ring) {
                 kit.of(photo).triangle(ids[t[0]], ids[t[1]], ids[t[2]]);
             }
