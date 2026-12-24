@@ -22,6 +22,7 @@ pub struct Opening {
 pub enum Sure {
     SellUp,
     StartOver,
+    Leave,
 }
 
 enum Go {
@@ -29,6 +30,7 @@ enum Go {
     Open(Place),
     SellUp,
     StartOver,
+    Leave,
 }
 
 fn trades(p: &Place) -> String {
@@ -114,6 +116,10 @@ pub fn show(ui: &mut egui::Ui, game: &mut Game) {
         }
     });
 
+    if sure(ui, &mut game.sure, Sure::Leave, "Back to the menu", "Leave this career. It is not saved") {
+        go = Some(Go::Leave);
+    }
+
     match go {
         Some(Go::To(k)) => game.travel(k),
         Some(Go::Open(place)) => game.open_in(place),
@@ -121,6 +127,7 @@ pub fn show(ui: &mut egui::Ui, game: &mut Game) {
             let cash = game.world.sell_up();
             game.report(Ok(format!("Sold everything here. You have {}.", compact(credits(cash)))));
         }
+        Some(Go::Leave) => game.leaving = true,
         Some(Go::StartOver) => game.start_career(SimConfig::default(), game.new_seed, 0),
         None => {}
     }

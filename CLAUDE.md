@@ -20,6 +20,7 @@ A property-developer game on top of a simulated economy, in Rust with Bevy and e
 - After opening day the player can add shop buildings and rows of homes, one at a time. The first building loan has to be paid off or swapped for a long-term one first, the new building gets a loan of its own, and owners are paid nothing until that loan is gone.
 - The empty lot next to the school is a second place to build (`config/sites/corner-lot.toml`, laid over `deep-creek.toml`).
 - The view stays clear. Information sits behind the dock in `src/gui/real/dock.rs`, one panel at a time.
+- The menus are in `src/gui/real/menus.rs` and their pictures in `assets/menus/`. Every choice on them must do something. There are no saved games yet, so say so before a game is lost.
 
 ### Cities
 
@@ -82,7 +83,7 @@ If you changed anything on screen, take a picture and look at it:
 cargo run --release -- --until loan --seed 5 --screenshot target/loan.png
 ```
 
-`--map FOLDER` looks around in another place from `assets/sites/`. `--city` opens the city map, and `--lot ID` buys an empty lot from the list and looks at it. Together they pick the lot on the map without buying it. `--until` also takes `building`, `open`, `settled` (ready to build more) and `trouble`. `--art` leaves out the panels and turns the light up, for menu art. `--open TAB`, `--color rent` and `--place` open parts of the dock. Pictures need a graphics card or a software renderer, so they may not work on a cloud machine. If you could not look, say so.
+`--map FOLDER` looks around in another place from `assets/sites/`. `--city` opens the city map, and `--lot ID` buys an empty lot from the list and looks at it. Together they pick the lot on the map without buying it. `--until` also takes `building`, `open`, `settled` (ready to build more) and `trouble`. `--menu SCREEN` opens `title`, `place`, `company`, `plan`, `settings` or `paused`. `--art` leaves out the panels and turns the light up, for menu art. `--open TAB`, `--color rent` and `--place` open parts of the dock. Pictures need a graphics card or a software renderer, so they may not work on a cloud machine. If you could not look, say so.
 
 ## Words on screen
 
