@@ -94,7 +94,7 @@ fn a_bank_that_takes_one_project_cannot_reach_the_other() {
     let (cash, other) = (here.venture.balance(Account::Holding), (h.projects(&here)[0].venture.loan.owed, h.projects(&here)[0].venture.value()));
     // Nobody pays rent any more, and the player does nothing about it.
     here.venture.trouble = Some(life_towers::site::venture::Trouble { since: here.venture.day, until: here.venture.day, loan_due: true });
-    here.venture.give_up().unwrap();
+    here.give_up().unwrap();
     assert_eq!(here.venture.stage, Stage::Lost);
     assert!(here.venture.balance(Account::Holding) >= cash, "the holding company loses nothing more");
     let first = h.projects(&here)[0];

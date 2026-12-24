@@ -65,12 +65,12 @@ If you changed the city engine or Deep Creek's money, loans or slumps, run `carg
 
 | Player | Projects lost |
 |---|---|
-| Never reacts to trouble | 227 of 768 |
-| Borrows the most, but reacts | 32 of 768 |
+| Never reacts to trouble | 241 of 768 |
+| Borrows the most, but reacts | 31 of 768 |
 | Borrows 55% of the cost and puts 3% aside | 0 of 768 |
 | The same, and keeps building after opening day | 0 of 768 |
 
-Keep that order. Careful play should almost never lose, and a deep slump 1 to 2 years into building should be the most dangerous time (about 1 in 5 or 6 lost, even when the player reacts).
+Keep that order. Careful play should almost never lose, and a deep slump 1 to 2 years into building should be the most dangerous time (about 1 in 5 or 6 lost, even when the player reacts). On 2026-12-24 it was 13 of 74.
 
 If you changed how projects share money, also run `cargo run --release --example two_projects -- 96`. Two projects should usually earn more than one, and careful play should still lose neither.
 

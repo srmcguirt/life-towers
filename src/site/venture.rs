@@ -750,7 +750,7 @@ impl Venture {
     }
 
     /// Rents rise by 2.5% a year from the day the game begins.
-    fn rent_level(&self) -> f64 {
+    pub fn rent_level(&self) -> f64 {
         (1.0 + INFLATION).powf(self.day as f64 / 365.0)
     }
 
@@ -1279,6 +1279,13 @@ impl Venture {
         if self.behind() > 0 {
             self.catch_up();
         }
+        if self.stage == Stage::Open && self.debt() == 0 && self.behind[Account::Bank as usize] == 0 {
+            // A bank that is owed nothing has nothing to take. Late bills are paid as rent comes in.
+            if self.trouble.take().is_some() {
+                self.tell("The bank has been paid back in full, so it cannot take the village any more.");
+            }
+            return;
+        }
         let behind = self.behind();
         match self.trouble {
             None if behind > 0 => {
@@ -1679,7 +1686,9 @@ impl Venture {
         let s = self.site;
         let empty = (self.shops.bays - self.shops.let_bays) as f64 * s.shops.bay * s.site.tax_per_empty_shop / 12.0;
         let rents = self.shops_net + self.flats_net;
-        self.pay(Account::Customers, Account::Project, rents);
+        self.pay(Account::Customers, Account::Project, rents.max(0));
+        // In a bad month the shops cost more than they bring in.
+        self.bill((-rents).max(0), Account::Bills);
         let fee = part(rents.max(0), s.player.management_fee);
         self.bill(fee, Account::Management);
         self.bill(usd(empty), Account::Bills);
@@ -1704,6 +1713,10 @@ impl Venture {
         }
         if self.loan.owed == 0 && !self.loan.permanent {
             self.loan = Loan::default();
+            // Nothing has to be put aside once there is no other loan.
+            if self.works.owed == 0 {
+                self.reserve = 0;
+            }
         }
         self.works_interest();
         // Owners wait for their money while something is being built or its loan is open.
