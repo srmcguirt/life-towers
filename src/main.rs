@@ -1,6 +1,7 @@
 //! Life Towers desktop app.
 //!
-//!   cargo run --release                           (the old school site in Deep Creek, Virginia)
+//!   cargo run --release                           (the title screen)
+//!   cargo run --release -- --seed 5               (straight to the old school site in Deep Creek, Virginia)
 //!   cargo run --release -- --until open           (the same, some years later)
 //!   cargo run --release -- --start 1              (office towers: a career from the first kind of place)
 //!   cargo run --release -- --free                 (one city, no career)
@@ -16,6 +17,9 @@ fn main() {
     let mut site = gui::real::Options::default();
     // Anything that only means something among the office towers goes there.
     let mut towers = false;
+    if std::env::args().len() == 1 {
+        site.page = Some(gui::real::Page::Title);
+    }
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         let mut value = |name: &str| {
@@ -32,6 +36,14 @@ fn main() {
             "--second" => site.second = true,
             "--open" => site.tab = gui::real::Tab::from_name(&value("--open")),
             "--color" => site.layer = gui::real::Layer::from_name(&value("--color")),
+            "--menu" => {
+                let name = value("--menu");
+                site.page = gui::real::Page::from_name(&name);
+                if site.page.is_none() {
+                    eprintln!("unknown screen {name:?}; try one of: title, place, company, plan, settings, paused");
+                    std::process::exit(2);
+                }
+            }
             "--place" => site.place = true,
             "--city" => site.city = true,
             "--lot" => site.lot = Some(value("--lot")),
@@ -81,7 +93,7 @@ fn main() {
                 }
             }
             "-h" | "--help" => {
-                println!("life-towers [--seed N] [--until loan|building|open|settled|trouble] [--second] [--keep-school] [--finished] [--open TAB] [--color rent|empty|homes|paths] [--place] [--city] [--map FOLDER] [--lot ID] [--view EAST,NORTH,TURN,TILT,DISTANCE] [--warmup DAYS] [--art] [--screenshot FILE.png]\nlife-towers [--start 1-4] [--seed N] [--free] [--config FILE] [--sprites DIR] [--warmup TICKS] [--layer NAME] [--zoom POINTS] [--time HH:MM] [--speed MINUTES_PER_SECOND] [--buy TOWER,FLOOR] [--select TOWER,FLOOR,SUITE] [--paused] [--screenshot FILE.png]");
+                println!("life-towers [--seed N] [--until loan|building|open|settled|trouble] [--second] [--keep-school] [--finished] [--open TAB] [--color rent|empty|homes|paths] [--place] [--menu SCREEN] [--city] [--map FOLDER] [--lot ID] [--view EAST,NORTH,TURN,TILT,DISTANCE] [--warmup DAYS] [--art] [--screenshot FILE.png]\nlife-towers [--start 1-4] [--seed N] [--free] [--config FILE] [--sprites DIR] [--warmup TICKS] [--layer NAME] [--zoom POINTS] [--time HH:MM] [--speed MINUTES_PER_SECOND] [--buy TOWER,FLOOR] [--select TOWER,FLOOR,SUITE] [--paused] [--screenshot FILE.png]");
                 return;
             }
             other => {

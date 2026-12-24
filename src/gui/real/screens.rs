@@ -14,6 +14,7 @@ use life_towers::{Answer, Sector, business_name};
 use super::super::office::{in_words, years};
 use super::super::theme;
 use super::dock::{BAR, GREEN, GREY, INK, LIME, RED, Tab, WARN, head, main, months, tick};
+use super::settings::Names;
 use super::{Eye, Layer, Real, kit, projects};
 
 pub const SPEEDS: [(&str, f32); 4] = [("1 day", 1.0), ("1 week", 7.0), ("1 month", 30.0), ("3 months", 91.0)];
@@ -31,6 +32,18 @@ pub fn grey(ui: &mut egui::Ui, text: impl Into<String>) {
 
 pub fn note(ui: &mut egui::Ui, text: impl Into<String>) {
     ui.label(RichText::new(text).color(GREY).small());
+}
+
+/// Say whether the player wants the notes that only explain.
+pub fn show_notes(ctx: &egui::Context, on: bool) {
+    ctx.data_mut(|d| d.insert_temp(egui::Id::new("notes"), on));
+}
+
+/// Something that only explains. Players who know how it works can turn these off.
+pub fn explain(ui: &mut egui::Ui, text: impl Into<String>) {
+    if ui.data(|d| d.get_temp(egui::Id::new("notes"))).unwrap_or(true) {
+        note(ui, text);
+    }
 }
 
 pub fn title(ui: &mut egui::Ui, text: &str) {
@@ -117,11 +130,11 @@ impl Real {
                         Stage::Closing => "Lawyers for you, the investors and the bank are agreeing the loan.",
                         _ => "Machines are getting the site ready.",
                     };
-                    ui.label(what);
+                    explain(ui, what);
                     grey(ui, format!("{} days to go", v.left));
                 }
                 Stage::Rezoning => {
-                    ui.label("Most of the land is zoned for houses only. The council has to vote on your plan, and listens to the neighbors.");
+                    explain(ui, "Most of the land is zoned for houses only. The council has to vote on your plan, and listens to the neighbors.");
                     ui.label(format!("Chance of a yes: {:.0}%", 100.0 * v.vote_odds()));
                     grey(ui, format!("The vote is in {} days", v.left));
                 }
@@ -327,7 +340,7 @@ impl Real {
         why.extend([("many homes", homes), ("asking the city for money", asks), ("what you did since", v.goodwill), ("local partners", v.voice())]);
         why.retain(|w| w.1.abs() >= 0.5);
         note(ui, format!("Out of 50: {}.", why.iter().map(|(what, by)| format!("{what} {by:+.0}")).collect::<Vec<_>>().join(", ")));
-        note(ui, "It sways the council's vote, how fast homes sell and how many customers the shops get.");
+        explain(ui, "It sways the council's vote, how fast homes sell and how many customers the shops get.");
     }
 
     fn planning(&self) -> bool {
@@ -421,7 +434,7 @@ impl Real {
                 ui.add(egui::Slider::new(&mut rows, least..=most.div_ceil(row)).custom_formatter(|n, _| (n as u32 * row).min(most).to_string()).custom_parser(|t| t.parse::<f64>().ok().map(|n| (n / row as f64).ceil())));
             });
             p.townhomes = (rows * row).min(most);
-            grey(ui, "Selling homes pays down the building loan. Too many of them worry the neighbors.");
+            explain(ui, "Selling homes pays down the building loan. Too many of them worry the neighbors.");
             return self.whole_plan(ui);
         }
         if self.village.venture.stage != Stage::Open {
@@ -467,7 +480,7 @@ impl Real {
             let p = &mut self.plan;
             ui.checkbox(&mut p.city_park, "Ask the city to pay for the plaza and park");
             ui.checkbox(&mut p.free_land, "Ask the city for the land for $1");
-            grey(ui, "Asking the city for money costs support. Fewer buildings and homes leave more open space.");
+            explain(ui, "Asking the city for money costs support. Fewer buildings and homes leave more open space.");
             return self.whole_plan(ui);
         }
         if self.village.venture.stage != Stage::Open {
@@ -673,7 +686,7 @@ impl Real {
                     said = Some(w.refuse_renewal(r.uid).map(|()| format!("{name} will leave when the lease is up.")));
                 }
             });
-            note(ui, "Without an answer they stay from month to month.");
+            explain(ui, "Without an answer they stay from month to month.");
         }
         if let Some(r) = said {
             self.status = r.unwrap_or_else(|e| format!("Not done: {e}."));
@@ -831,7 +844,7 @@ impl Real {
         let o = &self.slump;
         title(ui, "If a slump like 2008 hits");
         let when = if self.village.venture.stage < Stage::Building { "around the building work" } else { "in the coming year" };
-        note(ui, format!("A hundred tries at a slump that begins {when}, some milder than 2008 and some worse. You ask the bank for time and put in more money while you can."));
+        explain(ui, format!("A hundred tries at a slump that begins {when}, some milder than 2008 and some worse. You ask the bank for time and put in more money while you can."));
         let color = if o.lost >= 15 { RED } else if o.lost >= 4 { theme::WARNING } else { GREEN };
         meter(ui, o.lost as f64 / 100.0, color, format!("the bank takes it {} times in 100", o.lost));
         table(ui, "slump", [
@@ -840,7 +853,7 @@ impl Real {
             ("In the worst ten", format!("{}{} or less", if o.bad > 0 { "+" } else { "" }, money(o.bad))),
         ]);
         if o.lost >= 4 && self.village.venture.stage <= Stage::Ready {
-            note(ui, "Borrowing less and putting cash aside before you sign lowers the danger.");
+            explain(ui, "Borrowing less and putting cash aside before you sign lowers the danger.");
         }
     }
 
@@ -869,7 +882,7 @@ impl Real {
                 }
                 p.line(Line::new(lines[0].0, points(&v.months)).color(lines[0].1).width(2.0));
             });
-        note(ui, "It dips for years before it rises: first your own money, then the bank's, then tenants, and only then you.");
+        explain(ui, "It dips for years before it rises: first your own money, then the bank's, then tenants, and only then you.");
     }
 
     fn companies(&self, ui: &mut egui::Ui) {
@@ -884,7 +897,7 @@ impl Real {
             .response
             .on_hover_text(tip);
         };
-        line(ui, 0.0, "Your holding company", v.balance(Account::Holding), "Owns the others. Lenders to a project cannot reach it.");
+        line(ui, 0.0, self.company(), v.balance(Account::Holding), "Owns the others. Lenders to a project cannot reach it.");
         line(ui, 1.0, "Development company", v.balance(Account::Development), "Earns a fee for getting the project built. More than half of it goes to staff.");
         line(ui, 1.0, "Management company", v.balance(Account::Management), "Earns a share of the rents for running the place.");
         line(ui, 1.0, &format!("{} LLC", self.site.name), v.balance(Account::Project), "Owns the land and the buildings and owes the bank. If it fails, only it fails.");
@@ -893,7 +906,7 @@ impl Real {
             let joined = v.stage >= Stage::Design && v.stage != Stage::Lost;
             note(ui, if v.investors.paid_in > 0 { format!("owned {:.0}% by you, {:.0}% by investors who put in {}", 100.0 * v.owned(), 100.0 - 100.0 * v.owned(), money(v.investors.paid_in)) } else if joined { "your investors are in, but have not paid yet".to_owned() } else { "all yours until investors join after the vote".to_owned() });
         });
-        note(ui, format!("Money the project pays out goes in this order: {:.0}% a year on everyone's capital, then the capital itself, then {:.0}% of the rest to you for running it and the remainder by share.", 100.0 * self.site.player.preferred, 100.0 * self.site.player.promote));
+        explain(ui, format!("Money the project pays out goes in this order: {:.0}% a year on everyone's capital, then the capital itself, then {:.0}% of the rest to you for running it and the remainder by share.", 100.0 * self.site.player.preferred, 100.0 * self.site.player.promote));
     }
 
     // ---- the picture ----------------------------------------------------------
@@ -909,7 +922,7 @@ impl Real {
         if r.hovered() {
             self.goal.zoom(scroll + 400.0 * (pinch - 1.0));
         }
-        if self.labels {
+        if self.settings.names != Names::Never {
             self.signs(ui, area);
         }
         if self.tour.is_none() {
@@ -920,10 +933,12 @@ impl Real {
     /// Names over the real places nearby, and over the village's own shops.
     fn signs(&self, ui: &egui::Ui, area: egui::Rect) {
         let painter = ui.painter_at(area);
+        let pointer = ui.input(|i| i.pointer.latest_pos());
         let mut taken: Vec<egui::Rect> = Vec::new();
         let mut put = |at: bevy::math::Vec3, text: &str, reach: f32, color: Color32| {
             let Some((p, far)) = self.eye.project(at, self.screen) else { return };
-            if far > reach || !area.contains(p) {
+            let pointed = || pointer.is_some_and(|q| q.distance(p) < 80.0);
+            if far > reach || !area.contains(p) || self.settings.names == Names::Pointed && !pointed() {
                 return;
             }
             let g = painter.layout_no_wrap(text.to_owned(), egui::FontId::proportional(13.0), INK);

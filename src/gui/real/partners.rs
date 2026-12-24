@@ -10,7 +10,7 @@ use life_towers::site::{Deal, Stage, Who, usd};
 use super::super::office::{in_words, years};
 use super::super::theme;
 use super::dock::{GREEN, RED, WARN, main};
-use super::screens::{grey, meter, money, note, title};
+use super::screens::{explain, grey, meter, money, note, title};
 use super::Real;
 
 /// Days before a date from which the player is reminded on screen.
@@ -64,7 +64,7 @@ impl Real {
             return;
         }
         ui.heading("Local partners");
-        note(ui, "Each brings something and wants a promise kept by a date. Break one and all of them trust you less, in every project in this city.");
+        explain(ui, "Each brings something and wants a promise kept by a date. Break one and all of them trust you less, in every project in this city.");
         let mut said = None;
         let mut classes = false;
         // Promises come first.

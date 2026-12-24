@@ -23,9 +23,10 @@ The first build takes several minutes. Run the game from the project folder, bec
 
 So far it has only been built and played on a Mac.
 
-Other ways to start:
+That opens the title screen. Anything after the `--` goes straight to the game:
 
 ```bash
+cargo run --release -- --seed 5                     # Deep Creek from the first day, with the same luck every time
 cargo run --release -- --until open                 # Deep Creek, a year after opening
 cargo run --release -- --until settled              # Deep Creek, ready for a third building
 cargo run --release -- --until open --second        # the same, with shops on the lot next door
@@ -36,6 +37,10 @@ cargo test --release                                # all tests
 ```
 
 ## Playing Deep Creek
+
+**New game** has three steps: the place, your company and what happens to the old school. The figures beside each plan come from the game you are about to play. The first step also leads to the office towers in made-up cities and to a look around New Lynn.
+
+The menu button at the top right, or Esc when nothing is open, pauses the game. Games are not saved yet, so quitting or starting another one ends yours, and the game asks before it does that. Settings are kept in `config/settings.toml`. Delete the file to go back to the usual ones.
 
 The dock along the bottom has three groups. One panel is open at a time, and Esc shuts it.
 
@@ -93,6 +98,7 @@ When you start planning on a lot, the game downloads the real land around it: bu
 - Streets, buildings, water and shops: © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright). `assets/sites/deep-creek/map.json` contains data from OpenStreetMap, available under the [Open Database License](https://opendatacommons.org/licenses/odbl/).
 - Aerial photo, used to place the trees: USGS and USDA, The National Map.
 - Heights of ground, buildings and trees: USGS 3D Elevation Program.
+- Outline of the United States on the menus: U.S. Census Bureau, by way of [us-atlas](https://github.com/topojson/us-atlas) (ISC license).
 - People, homes, incomes and jobs: U.S. Census Bureau (American Community Survey and LEHD).
 - Cars a day on main roads: Federal Highway Administration (HPMS).
 - Land around the empty lots: © OpenStreetMap contributors, [Overture Maps Foundation](https://overturemaps.org). Woods, crops and wetland: © ESA WorldCover project, contains modified Copernicus Sentinel data processed by the ESA WorldCover consortium (CC BY 4.0). The game downloads this itself, and none of it is in this repository.

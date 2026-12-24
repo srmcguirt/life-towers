@@ -6,7 +6,8 @@ use life_towers::history::Phase;
 use life_towers::site::map::{Lot, Point};
 use life_towers::site::{Account, Plan, Stage, usd};
 
-use super::screens::{grey, money, title};
+use super::screens::{grey, money, show_notes, title};
+use super::settings::Names;
 use super::{Eye, FOV, Real, kit, layout, partners, scene};
 
 pub const INK: Color32 = Color32::from_rgb(0x14, 0x14, 0x14);
@@ -329,7 +330,11 @@ impl Real {
             ctx.request_repaint();
             return;
         }
+        show_notes(&ctx, self.settings.notes);
         self.advance(&ctx);
+        if self.draw_menus(ui) {
+            return;
+        }
         if let Some(tour) = &self.tour {
             let text = [format!("{}: only the map so far. The yellow line is an empty lot of {:.1} acres.", tour.name, tour.plot / 4046.86), tour.credit.clone()];
             let screen = ui.max_rect();
@@ -340,6 +345,9 @@ impl Real {
                     ui.set_max_width(620.0);
                     ui.label(&text[0]);
                     ui.label(RichText::new(&text[1]).size(12.0));
+                    if ui.button("Back to the menu").clicked() {
+                        self.leave = Some(Vec::new());
+                    }
                 });
             });
             return;
@@ -406,7 +414,10 @@ impl Real {
             }
         }
         if pressed(Key::Escape) {
-            (self.tab, self.layer, self.placing, self.menu, self.listing) = (None, None, None, false, false);
+            if self.tab.is_none() && self.layer.is_none() && self.placing.is_none() && !self.listing && !self.town.open {
+                self.pause();
+            }
+            (self.tab, self.layer, self.placing, self.listing) = (None, None, None, false);
             self.town.open = false;
         }
         for (k, by) in [(Key::Q, 90.0), (Key::E, -90.0)] {
@@ -479,31 +490,9 @@ impl Real {
                     fact(ui, "Economy", phase.name().to_owned(), if phase == Phase::Recession { WARN } else { INK });
                     ui.add_space(4.0);
                     if picture(ui, vec2(40.0, 44.0), Icon::Menu, "Menu").clicked() {
-                        self.menu = !self.menu;
+                        self.pause();
                     }
                 });
-            });
-        });
-        if !self.menu {
-            return;
-        }
-        float(ctx, "menu", pos2(screen.right() - 20.0, TOP), Align2::RIGHT_TOP, |ui| {
-            card().show(ui, |ui| {
-                ui.set_width(230.0);
-                let wide = |ui: &mut egui::Ui, text: &str| ui.add_sized(vec2(230.0, 36.0), egui::Button::new(text));
-                if wide(ui, "Start over").on_hover_text("The same site with different luck.").clicked() {
-                    let first = self.holding.projects(&self.village)[0].venture.plan;
-                    let plan = if self.village.number == 0 { self.plan } else { first };
-                    let away = self.site.lot.is_some();
-                    let (eye, screen, places, home) = (self.eye, self.screen, std::mem::take(&mut self.places), self.home.take());
-                    *self = Real::new(super::Options { seed: Some(self.seed + 1), plan: Some(plan), ..Default::default() });
-                    let eye = if away { Eye::SITE } else { eye };
-                    (self.eye, self.goal, self.screen, self.places, self.land, self.home, self.dressed) = (eye, eye, screen, places, home.clone(), home, true);
-                }
-                if wide(ui, "Office towers").on_hover_text("Leave for the career in made-up cities. This project is not saved.").clicked() {
-                    self.leave = Some(vec!["--start".into(), "1".into()]);
-                }
-                grey(ui, "Keys: 1 to 0 for the dock, Q and E to turn, Space to pause.");
             });
         });
     }
@@ -758,7 +747,11 @@ impl Real {
                     self.layer = if on { None } else { Some(layer) };
                 }
             }
-            ui.checkbox(&mut self.labels, "Names");
+            let mut on = self.settings.names != Names::Never;
+            if ui.checkbox(&mut on, "Names").changed() {
+                self.settings.names = if on { Names::Always } else { Names::Never };
+                self.settings.save();
+            }
         });
         ui.horizontal_wrapped(|ui| match self.layer {
             Some(Layer::Rent) => self.rent_key(ui),
