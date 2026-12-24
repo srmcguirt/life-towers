@@ -1,0 +1,52 @@
+# The empty lot between the Deep Creek school and the 7-Eleven, 136 George Washington Hwy N.
+#
+# Only what differs from deep-creek.toml, which it is laid over: the same builders, banks, customers
+# and recessions. "est." marks a judgement made for the game. This is not an appraisal or an offer.
+
+id = "corner-lot"
+name = "Deep Creek Corner"
+address = "136 George Washington Hwy N, Chesapeake, VA"
+story = "An empty lot on the highway, between the old school and the 7-Eleven. It is already zoned for business, so there is no vote to win. There is room for one row of small shops."
+
+[land]
+acres = 0.6                   # listing on commercialsearch.com, seen December 2026
+price = 530_000               # asking price, same listing
+ready = true                  # a private seller, zoned B-3 (same listing). That shops need no vote there is est.
+old_floor_area = 0
+
+[shops]
+most = 1
+building = 5_200              # as much as 26 parking spaces allow (src/site/layout.rs)
+bay = 650                     # one small shop unit, sq ft, est.
+rent = 40.0                   # est.; small units on a highway cost more per sq ft than the region's 35 for new space
+
+[school]
+most = 1
+floor_area = 0
+
+[flats]
+per_building = 0              # no parking left for them
+
+[townhomes]
+most = 0
+
+[site]
+works = 150_000               # est.; the highway already has water, power and drains
+streets = 1_500               # sq ft of driveway besides the parking
+park = 40_000                 # a small patio, est.
+
+[days]
+selection = 30                # agreeing a price with the seller, est.
+diligence = 60                # est.
+design = 150                  # est.
+clearing = 14                 # est.
+
+[pursuit]
+bid = 10_000                  # lawyers for the purchase contract, est.
+diligence = 30_000            # est.
+rezoning = 0
+meeting = 5_000               # est.
+early_plaza = 15_000          # est.
+
+[economy]
+credit = 9.9                  # 20 dollars for a shop unit of 1,500 sq ft at 35 is this much for one of 650 at 40

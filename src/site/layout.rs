@@ -59,7 +59,7 @@ pub const POND: [Point; 16] = [
     [-51.2, 146.2], [-56.9, 153.5], [-62.4, 158.4], [-67.2, 160.9], [-71.6, 160.5], [-75.3, 156.8], [-80.4, 141.4], [-79.3, 125.2],
 ];
 
-/// The lot between the school and the 7-Eleven. It belongs to somebody else.
+/// The lot between the school and the 7-Eleven. It belongs to somebody else, until the player buys it.
 pub const EMPTY_LOT: [Point; 5] = [[-27.82, -104.19], [-13.1, -133.65], [-13.17, -136.52], [68.74, -155.85], [77.15, -130.01]];
 
 /// The loop around the homes.
@@ -109,6 +109,22 @@ impl Layout {
         l.streets(homes);
         l.parking(keep, plan.buildings, stalls);
         l.sidewalks(keep, homes, plan.buildings);
+        l
+    }
+
+    /// One row of shops on the empty lot, end on to the highway, with parking beside and behind it.
+    /// The parking is a dead end with room to turn at the back.
+    pub fn corner() -> Layout {
+        let shops = vec![Lot { at: spot(-5.9, 33.7), long: 45.6, deep: 10.6, turn: TURN + 90.0 }];
+        let plaza = Lot { at: spot(-5.9, 63.5), long: 11.0, deep: 10.0, turn: TURN + 90.0 };
+        let mut l = Layout { shops, rows: Vec::new(), plaza, roads: Vec::new(), walks: Vec::new(), stalls: Vec::new() };
+        l.road(ROAD, false, &[spot(-22.25, -9.0), spot(-22.25, 79.6)]);
+        l.road(ROAD, false, &[spot(-22.25, 76.0), spot(-2.0, 76.0)]);
+        l.bays(spot(-22.25, 6.0), spot(-22.25, 72.0), [false, true]);
+        l.bays(spot(-14.2, 76.0), spot(-3.0, 76.0), [true, false]);
+        // It carries on the school's sidewalk along the highway.
+        l.walks.push(vec![spot(1.0, 4.5), spot(-26.4, 4.5)]);
+        l.walks.push(vec![spot(-12.2, 4.5), spot(-12.2, 70.0)]);
         l
     }
 

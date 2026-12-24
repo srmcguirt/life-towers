@@ -156,7 +156,7 @@ impl Land {
         }
         for (k, t) in self.map.trees.iter().enumerate() {
             let p = [t[0], t[1]];
-            if self.wet(p) || inside(p, &self.map.plot) {
+            if self.wet(p) || inside(p, &self.map.plot) || inside(p, &layout::EMPTY_LOT) {
                 continue;
             }
             let far = p[0].hypot(p[1]);
@@ -841,7 +841,8 @@ impl Land {
         }
     }
 
-    fn finish_grounds(&self, kit: &mut Kit, ground: &Layout, look: &Look) {
+    /// Lines and cars on the parking spaces, and crossings, on the plot inside `ring`.
+    fn marks(&self, kit: &mut Kit, ground: &Layout, look: &Look, ring: &[Point]) {
         let busy = look.shops.iter().filter(|s| s.is_some()).count() as f32 / look.shops.len().max(1) as f32;
         let mut r = Dice(5);
         for (k, l) in ground.stalls.iter().enumerate() {
@@ -858,11 +859,62 @@ impl Land {
             let line = Lot { at: w[0], long: 0.6, deep: 2.6, turn: dy.atan2(dx).to_degrees() };
             for k in 0..(dx.hypot(dy) / 1.2) as usize {
                 let p = line.point(0.6 + 1.2 * k as f32, 0.0);
-                if ground.to_road(p) < -0.4 && inside(p, &self.map.plot) {
+                if ground.to_road(p) < -0.4 && inside(p, ring) {
                     self.patch(kit, Mat::Plain, &Lot { at: p, ..line }, 0.25, WHITE);
                 }
             }
         }
+    }
+
+    /// The lot between the school and the 7-Eleven, with the player's shops on it if there are any.
+    pub fn corner(&self, site: &Site, look: &Look) -> Kit {
+        let mut kit = Kit::default();
+        let ground = look.plan.layout(site);
+        let (p, before) = (look.progress(), look.phase == Phase::Before);
+        for (k, t) in self.map.trees.iter().enumerate() {
+            let q = [t[0], t[1]];
+            if inside(q, &layout::EMPTY_LOT) && (before || ground.free(q, 1.5)) {
+                kit.tree(at(q, self.surface(q)), t[2].clamp(3.0, 26.0), 40, k as u32 + 1);
+            }
+        }
+        if before {
+            return kit;
+        }
+        let hard = p >= 0.55;
+        let (stuff, tint) = if hard { (Mat::Asphalt, [0.38, 0.38, 0.39]) } else { (Mat::Earth, [0.95; 3]) };
+        for r in &ground.roads {
+            self.strip(&mut kit, stuff, &r.line, r.wide, 0.22, tint);
+        }
+        for l in &ground.stalls {
+            self.patch(&mut kit, stuff, l, 0.20, tint);
+        }
+        if hard {
+            for w in &ground.walks {
+                self.strip(&mut kit, Mat::Paving, w, WALK, 0.17, CONCRETE);
+            }
+            self.patch(&mut kit, Mat::Paving, &ground.plaza, 0.20, [0.86, 0.78, 0.68]);
+        }
+        let lot = &ground.shops[0];
+        if p < 0.88 {
+            self.shell(&mut kit, lot, p / 0.88, &[GROUND], 8);
+        } else {
+            // Not the market hall: that one has a lantern on its roof.
+            let tenants = Look { shops: [vec![None; 8], look.shops.clone()].concat(), plan: Plan { keep_school: false, ..look.plan }, ..look.clone() };
+            self.shops(&mut kit, 1, lot, false, &tenants);
+        }
+        if look.phase == Phase::Done {
+            self.marks(&mut kit, &ground, look, &layout::EMPTY_LOT);
+            for u in [-3.5, 3.5] {
+                let q = ground.plaza.point(u, 2.5);
+                kit.tree(at(q, self.surface(q) + 0.2), 5.5, 30, 7 + u as i32 as u32 % 5);
+            }
+        }
+        kit
+    }
+
+    fn finish_grounds(&self, kit: &mut Kit, ground: &Layout, look: &Look) {
+        self.marks(kit, ground, look, &self.map.plot);
+        let mut r = Dice(5);
         let ids: Vec<u32> = layout::POND.iter().map(|&p| kit.of(Mat::Water).vertex(at(p, self.surface(p) + 0.15), Vec3::Y, p.map(|v| v / 9.0), Vec3::X, [1.0; 3])).collect();
         for t in triangulate(&layout::POND) {
             kit.of(Mat::Water).triangle(ids[t[0]], ids[t[1]], ids[t[2]]);
@@ -1001,6 +1053,16 @@ mod tests {
     }
 
     /// Every state of every plan can be drawn, and the finished village is more than a lawn.
+    #[test]
+    fn the_corner_lot_can_be_drawn_at_every_stage() {
+        let (land, site) = (land(), Site::corner_lot());
+        for phase in [Phase::Before, Phase::Building(3), Phase::Building(12), Phase::Building(19), Phase::Done] {
+            let look = Look { plan: Plan::default().sensible(site), phase, shops: vec![Some([0.5; 3]); 8], sold: 0, plaza: false };
+            let kit = land.corner(site, &look);
+            assert!(kit.shapes.into_values().all(|s| s.mesh().count_vertices() > 0));
+        }
+    }
+
     #[test]
     fn the_plot_can_be_drawn_at_every_stage() {
         let land = land();

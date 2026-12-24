@@ -20,6 +20,8 @@ const FLOORS: usize = 2;
 const FLOAT: f64 = 500_000.0;
 
 pub struct Village {
+    /// Which of the player's projects this is, from 0 in the order they began.
+    pub number: u32,
     pub venture: Venture,
     pub world: TowerWorld,
     /// Demand per trade at ordinary local support.
@@ -32,12 +34,19 @@ pub struct Village {
 
 impl Village {
     pub fn new(site: &'static Site, seed: u64) -> Self {
-        let cfg = settings(site, seed);
+        Village::among(0, Venture::new(site, seed), seed)
+    }
+
+    /// The player's project of this number. `economy` is the seed of the national economy, which
+    /// all of them share.
+    pub(super) fn among(number: u32, venture: Venture, economy: u64) -> Self {
+        let mut cfg = settings(venture.site, venture.seed);
+        cfg.macro_cycle.seed = Some(economy & 0x7fff_ffff);
         let demand = cfg.sectors.external_demand;
-        let mut world = TowerWorld::settled(cfg, 900);
+        let mut world = TowerWorld::settled_by(cfg, 900, venture.begun as u64);
         world.set_player_cash(cents(FLOAT));
         world.letting_agent = true;
-        Village { venture: Venture::new(site, seed), phase: world.cycle.phase, world, demand, moving_in: None }
+        Village { number, venture, phase: world.cycle.phase, world, demand, moving_in: None }
     }
 
     /// Dollars in one of the simulation's credits, in cents.

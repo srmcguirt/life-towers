@@ -2,6 +2,7 @@
 //! Bevy draws the neighborhood ([`scene`]); egui lays the panels over it ([`screens`]).
 
 mod kit;
+mod projects;
 mod scene;
 mod screens;
 
@@ -21,7 +22,7 @@ use bevy::window::WindowResizeConstraints;
 use bevy::winit::{UpdateMode, WinitSettings};
 use bevy_egui::{EguiContexts, EguiGlobalSettings, EguiPlugin, EguiPrimaryContextPass, PrimaryEguiContext, egui};
 use life_towers::site::map::{Lot, SiteMap};
-use life_towers::site::{Outlook, SlumpOdds, Plan, Site, Stage, Village};
+use life_towers::site::{Holding, Outlook, SlumpOdds, Plan, Site, Stage, Village};
 use life_towers::{Sector, business_name};
 
 use super::theme;
@@ -38,6 +39,8 @@ pub struct Options {
     pub warmup: u32,
     /// Play until this stage instead: "building" or "open".
     pub until: Option<String>,
+    /// Buy the corner lot too, once building has begun.
+    pub second: bool,
     pub plan: Option<Plan>,
     pub preview: bool,
     /// Where to look from: east, north, turn and tilt in degrees, distance in metres.
@@ -59,6 +62,13 @@ impl Eye {
     const SITE: Eye = Eye { focus: Vec3::new(0.0, 2.0, 10.0), turn: -28.0, tilt: 33.0, far: 400.0 };
     const PLAZA: Eye = Eye { focus: Vec3::new(15.0, 2.0, 75.0), turn: 75.0, tilt: 17.0, far: 98.0 };
     const AREA: Eye = Eye { focus: Vec3::new(0.0, 0.0, 0.0), turn: -20.0, tilt: 38.0, far: 1500.0 };
+
+    const CORNER: Eye = Eye { focus: Vec3::new(33.0, 2.0, 133.0), turn: -48.0, tilt: 27.0, far: 125.0 };
+
+    /// Where to see a whole plot from.
+    fn over(site: &Site) -> Eye {
+        if site.id == "corner-lot" { Eye::CORNER } else { Eye::SITE }
+    }
 
     fn new(l: [f32; 5]) -> Eye {
         Eye { focus: Vec3::new(l[0], 2.0, -l[1]), turn: l[2], tilt: l[3], far: l[4] }
@@ -98,7 +108,9 @@ impl Eye {
 #[derive(Resource)]
 pub struct Real {
     site: &'static Site,
+    /// The project on screen, and the company that owns it and the others.
     village: Village,
+    holding: Holding,
     /// The plan being drawn up, and what it would lead to.
     plan: Plan,
     outlook: Outlook,
@@ -136,7 +148,7 @@ impl Real {
         let site = Site::deep_creek();
         let clock = || std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |t| t.as_millis() as u64);
         let seed = o.seed.unwrap_or_else(clock) & 0x7fff_ffff;
-        let mut village = Village::new(site, seed);
+        let (mut holding, mut village) = Holding::begin(site, seed);
         let plan = o.plan.unwrap_or_default().sensible(site);
         village.venture.revise(plan).expect("a new project can have any plan");
         let mut days = o.warmup;
@@ -152,16 +164,18 @@ impl Real {
             if there || stage >= Stage::Sold {
                 break;
             }
-            match stage {
-                Stage::Planning | Stage::Refused => drop(village.venture.submit()),
-                Stage::Ready => drop(village.venture.close_loan()),
-                Stage::Open => drop(village.venture.refinance()),
-                _ => {}
+            let count = holding.projects(&village).len() as u32;
+            for number in 0..count {
+                holding.go(&mut village, number);
+                obvious(&mut village);
             }
-            if village.venture.trouble.is_some() && village.venture.ask_for_time().is_err() {
-                let _ = village.venture.rescue();
+            holding.go(&mut village, 0);
+            if o.second && count == 1 && stage >= Stage::Building {
+                let lot = holding.offers(&village).remove(0);
+                holding.start(&mut village, lot);
+                holding.go(&mut village, 0);
             }
-            village.step();
+            holding.step(&mut village);
             days = days.saturating_sub(1);
         }
         let eye = o.look.map_or(Eye::SITE, Eye::new);
@@ -174,6 +188,7 @@ impl Real {
             slump,
             plan,
             village,
+            holding,
             running: false,
             speed: 30.0,
             passed: 0.0,
@@ -193,7 +208,7 @@ impl Real {
 
     fn step_once(&mut self) {
         let (was, told, fine) = (self.village.venture.stage, self.village.venture.news.len(), self.village.venture.trouble.is_none());
-        self.village.step();
+        let words = self.holding.step(&mut self.village);
         let v = &self.village.venture;
         if v.news.len() > told
             && let Some((_, text)) = v.news.last()
@@ -202,6 +217,11 @@ impl Real {
         }
         let asks = matches!(v.stage, Stage::Planning | Stage::Refused | Stage::Ready | Stage::Open | Stage::Lost);
         if v.stage != was && asks || fine && v.trouble.is_some() {
+            self.running = false;
+        }
+        // Time also stops when another project needs the player.
+        if let Some(word) = words.last() {
+            self.status = word.text.clone();
             self.running = false;
         }
     }
@@ -244,9 +264,9 @@ impl Real {
     }
 
     /// Sector and name of the business in every shop, in the order the scene wants them.
-    fn tenants(&self) -> Vec<Option<(Sector, String)>> {
-        let w = &self.village.world;
-        let plan = self.village.venture.plan;
+    fn tenants(village: &Village) -> Vec<Option<(Sector, String)>> {
+        let w = &village.world;
+        let plan = village.venture.plan;
         let mut out = Vec::new();
         for b in 0..plan.buildings as usize {
             for f in 0..plan.letting_floors(b as u32) as usize {
@@ -259,24 +279,46 @@ impl Real {
         out
     }
 
-    fn look(&self) -> Look {
-        let v = &self.village.venture;
+    /// How every plot looks, whoever owns it.
+    fn looks(&self) -> [Look; 2] {
+        Site::all().map(|site| {
+            let mine = self.holding.projects(&self.village).into_iter().find(|v| v.venture.site.id == site.id);
+            mine.map_or(Look { plan: Plan::default().sensible(site), phase: Phase::Before, shops: Vec::new(), sold: 0, plaza: false }, |v| self.look(v))
+        })
+    }
+
+    fn look(&self, village: &Village) -> Look {
+        let v = &village.venture;
         let full = |plan: Plan| {
             let n = 8 * (0..plan.buildings).map(|b| plan.letting_floors(b)).sum::<u32>() as usize;
             (0..n).map(|k| Some(tint(theme::SECTOR_COLORS[[0, 3, 5, 3, 7, 0, 2, 6][k % 8]]))).collect()
         };
         let show = |plan, phase, shops, sold| Look { plan, phase, shops, sold, plaza: v.early_plaza };
-        if self.preview && v.stage < Stage::Open {
+        if self.preview && village.number == self.village.number && v.stage < Stage::Open {
             return show(self.plan, Phase::Done, full(self.plan), self.plan.townhomes);
         }
         match v.stage {
             Stage::Building => show(v.plan, Phase::Building((20.0 * v.progress()) as u32), Vec::new(), 0),
             s if v.opened.is_some() || s > Stage::Building => {
-                let shops = self.tenants().into_iter().map(|t| t.map(|(s, _)| tint(theme::SECTOR_COLORS[s.idx()]))).collect();
+                let shops = Real::tenants(village).into_iter().map(|t| t.map(|(s, _)| tint(theme::SECTOR_COLORS[s.idx()]))).collect();
                 show(v.plan, Phase::Done, shops, v.homes_sold as u32)
             }
             _ => show(v.plan, Phase::Before, Vec::new(), 0),
         }
+    }
+}
+
+/// Do what most players would, for warming up.
+fn obvious(village: &mut Village) {
+    let v = &mut village.venture;
+    match v.stage {
+        Stage::Planning | Stage::Refused => drop(v.submit()),
+        Stage::Ready => drop(v.close_loan()),
+        Stage::Open => drop(v.refinance()),
+        _ => {}
+    }
+    if v.trouble.is_some() && v.ask_for_time().is_err() {
+        let _ = v.rescue();
     }
 }
 
@@ -413,22 +455,25 @@ fn set_up(
 }
 
 /// Draw the plot again whenever it should look different.
-fn build(mut commands: Commands, real: Res<Real>, land: Res<Ground>, mats: Res<Materials>, mut meshes: ResMut<Assets<Mesh>>, old: Query<Entity, With<Project>>, mut shown: Local<Option<Look>>) {
-    let look = real.look();
-    if shown.as_ref() == Some(&look) {
+fn build(mut commands: Commands, real: Res<Real>, land: Res<Ground>, mats: Res<Materials>, mut meshes: ResMut<Assets<Mesh>>, old: Query<Entity, With<Project>>, mut shown: Local<Option<[Look; 2]>>) {
+    let looks = real.looks();
+    if shown.as_ref() == Some(&looks) {
         return;
     }
     for e in &old {
         commands.entity(e).despawn();
     }
-    land.0.project(real.site, &look).spawn(&mut commands, &mut meshes, &mats, Project);
+    let [look, corner] = &looks;
+    let [school, lot] = Site::all();
+    land.0.project(school, look).spawn(&mut commands, &mut meshes, &mats, Project);
+    land.0.corner(lot, corner).spawn(&mut commands, &mut meshes, &mats, Project);
     let let_shops = look.shops.iter().filter(|s| s.is_some()).count();
     let crowd = match look.phase {
-        Phase::Done => let_shops as f32 * 2.4 * real.village.venture.warmth() as f32,
+        Phase::Done => let_shops as f32 * 2.4 * real.holding.projects(&real.village)[0].venture.warmth() as f32,
         _ if look.plaza => 24.0,
         _ => 0.0,
     };
-    let ground = look.plan.layout(real.site);
+    let ground = look.plan.layout(school);
     let mut r = kit::Dice(99);
     for k in 0..crowd as u32 {
         let mut kit = Kit::default();
@@ -446,7 +491,7 @@ fn build(mut commands: Commands, real: Res<Real>, land: Res<Ground>, mats: Res<M
             commands.spawn((Mesh3d(meshes.add(shape.mesh())), MeshMaterial3d(mats.of(m)), Transform::default(), Walker { from, to, at: r.next(), speed: 0.9 + 0.6 * r.next() }, Project));
         }
     }
-    *shown = Some(look);
+    *shown = Some(looks);
 }
 
 fn drive(real: Res<Real>, land: Res<Ground>, time: Res<Time>, mut cars: Query<(&mut Car, &mut Transform)>) {

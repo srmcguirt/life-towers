@@ -11,18 +11,18 @@ use life_towers::world::Money;
 
 use super::super::office::note;
 use super::super::theme;
-use super::{Eye, Real, kit};
+use super::{Eye, Real, kit, projects};
 
 const SPEEDS: [(&str, f32); 4] = [("1 day", 1.0), ("1 week", 7.0), ("1 month", 30.0), ("3 months", 91.0)];
 
-fn money(m: Money) -> String {
+pub(super) fn money(m: Money) -> String {
     let d = dollars(m);
     let sign = if d < -0.5 { "-" } else { "" };
     let a = d.abs();
     if a >= 1e6 { format!("{sign}${:.2}M", a / 1e6) } else if a >= 1e4 { format!("{sign}${:.0}k", a / 1e3) } else { format!("{sign}${a:.0}") }
 }
 
-fn grey(ui: &mut egui::Ui, text: impl Into<String>) {
+pub(super) fn grey(ui: &mut egui::Ui, text: impl Into<String>) {
     ui.label(RichText::new(text).color(theme::TEXT_SECONDARY));
 }
 
@@ -79,7 +79,7 @@ impl Real {
             ui.heading(&self.site.name);
             grey(ui, &self.site.address);
             ui.separator();
-            let over = self.village.venture.stage >= Stage::Sold;
+            let over = self.holding.projects(&self.village).iter().all(|v| v.venture.stage >= Stage::Sold);
             if ui.add_enabled(!over, egui::Button::new(if self.running { "Pause" } else { "Run" })).clicked() {
                 self.running = !self.running;
             }
@@ -112,7 +112,7 @@ impl Real {
                 ui.add_space(12.0);
             };
             tile(ui, "Date", v.date().to_string(), "");
-            tile(ui, "Stage", v.stage.name().to_owned(), "");
+            tile(ui, "Stage", projects::stage_name(v, v.stage).to_owned(), "");
             tile(ui, "Your cash", money(v.balance(Account::Holding)), "In your holding company, out of reach of the project's bank.");
             tile(ui, "You have put in", money(v.you.paid_in), "Your own capital in the project so far.");
             tile(ui, "You have got back", money(v.you.received), "Payments from the project to you as an owner. Your fees come on top.");
@@ -130,6 +130,8 @@ impl Real {
 
     fn project_panel(&mut self, ui: &mut egui::Ui) {
         ui.add_space(6.0);
+        self.projects_list(ui);
+        ui.add_space(8.0);
         self.next_step(ui);
         ui.add_space(8.0);
         self.support(ui);
@@ -168,7 +170,7 @@ impl Real {
             ui.set_min_width(ui.available_width());
             let v = &self.village.venture;
             let stage = v.stage;
-            ui.label(RichText::new(stage.name()).size(16.0).strong());
+            ui.label(RichText::new(projects::stage_name(v, stage)).size(16.0).strong());
             let main = |text: &str| egui::Button::new(RichText::new(text).color(theme::GLYPH_INK)).fill(theme::MINE);
             if v.trouble.is_some() {
                 self.trouble(ui);
@@ -177,19 +179,28 @@ impl Real {
             match stage {
                 Stage::Planning => {
                     ui.label(&self.site.story);
-                    ui.label(format!("Chance that the city picks this proposal: {:.0}%", 100.0 * v.selection_odds()));
-                    if ui.add(main(&format!("Send the proposal for {}", money(life_towers::site::usd(self.site.pursuit.bid))))).clicked() {
+                    let fee = money(life_towers::site::usd(self.site.pursuit.bid));
+                    let send = if self.site.land.ready {
+                        grey(ui, format!("The seller asks {} for the land. You pay it when the loan is signed.", money(life_towers::site::usd(self.site.land.price))));
+                        format!("Make an offer, {fee} for lawyers")
+                    } else {
+                        ui.label(format!("Chance that the city picks this proposal: {:.0}%", 100.0 * v.selection_odds()));
+                        format!("Send the proposal for {fee}")
+                    };
+                    if ui.add(main(&send)).clicked() {
                         let r = self.village.venture.submit();
                         self.act(r, true);
                     }
                 }
                 Stage::Selection | Stage::Diligence | Stage::Design | Stage::Closing | Stage::Clearing => {
                     let what = match stage {
+                        Stage::Selection if self.site.land.ready => "Lawyers are writing the contract for the land.",
                         Stage::Selection => "The city is comparing proposals. Everything you spend now is lost if it picks somebody else.",
-                        Stage::Diligence => "Engineers test the soil and look for asbestos, and lawyers check who owns what.",
+                        Stage::Diligence if self.site.land.old_floor_area > 0.0 => "Engineers test the soil and look for asbestos, and lawyers check who owns what.",
+                        Stage::Diligence => "Engineers test the soil, and lawyers check who owns what.",
                         Stage::Design => "Architects draw the plans and the city checks them. Shops can already sign up.",
                         Stage::Closing => "Lawyers for you, the investors and the bank are agreeing the loan.",
-                        _ => "Machines are clearing the site.",
+                        _ => "Machines are getting the site ready.",
                     };
                     ui.label(what);
                     grey(ui, format!("{} days to go", v.left));
@@ -253,7 +264,7 @@ impl Real {
                     ui.label(format!("Sold for {}. You put in {} and got back {}, besides your fees.", money(v.sale.unwrap_or(0)), money(v.you.paid_in), money(v.you.received)));
                 }
                 Stage::Lost => {
-                    ui.label("The bank owns the village now. Your holding company still has its other money.");
+                    ui.label("The bank owns this project now. Your holding company still has its other money.");
                 }
             }
             if stage <= Stage::Building && ui.button(format!("Hold a community meeting: {}", money(life_towers::site::usd(self.site.pursuit.meeting)))).on_hover_text("Listening to people wins support. The first meetings do the most.").clicked() {
@@ -302,7 +313,7 @@ impl Real {
         let v = &self.village.venture;
         let left = v.sale_proceeds();
         if !self.sure {
-            let sell = ui.add_enabled(left >= 0, egui::Button::new(format!("Sell the village for about {}", money(v.value()))));
+            let sell = ui.add_enabled(left >= 0, egui::Button::new(format!("Sell this project for about {}", money(v.value()))));
             if sell.on_disabled_hover_text(format!("That would not cover its debts: {} is missing.", money(-left))).clicked() {
                 self.sure = true;
             }
@@ -360,7 +371,7 @@ impl Real {
         meter(ui, v.support / 100.0, color, format!("{:.0}, {word}", v.support));
         let plan = if v.stage <= Stage::Ready { self.plan } else { v.plan };
         let mut why = vec![
-            (if plan.keep_school { "keeping the old school" } else { "tearing the old school down" }, if plan.keep_school { 14.0 } else { -8.0 }),
+            (if plan.keep_school { "keeping the old school" } else { "tearing the old school down" }, if self.site.school.floor_area == 0.0 { 0.0 } else if plan.keep_school { 14.0 } else { -8.0 }),
             ("open space", 24.0 * (plan.open_space(self.site) - 0.5).clamp(-0.4, 0.4)),
             (if plan.local_first { "local shops first" } else { "chains first" }, if plan.local_first { 7.0 } else { -3.0 }),
         ];
@@ -376,8 +387,10 @@ impl Real {
         let s = self.site;
         ui.strong("Your plan");
         let p = &mut self.plan;
-        ui.radio_value(&mut p.keep_school, false, "Clear the site and build new");
-        ui.radio_value(&mut p.keep_school, true, "Restore the main school building").on_hover_text("It becomes the market hall, with shops below and offices above. State and federal tax credits for old buildings pay for part of it.");
+        if s.school.floor_area > 0.0 {
+            ui.radio_value(&mut p.keep_school, false, "Clear the site and build new");
+            ui.radio_value(&mut p.keep_school, true, "Restore the main school building").on_hover_text("It becomes the market hall, with shops below and offices above. State and federal tax credits for old buildings pay for part of it.");
+        }
         egui::Grid::new("plan").num_columns(2).spacing([8.0, 5.0]).show(ui, |ui| {
             grey(ui, "Buildings with shops");
             let most = p.most_buildings(s);
@@ -391,14 +404,20 @@ impl Real {
             p.townhomes = (rows * row).min(most);
             ui.end_row();
         });
-        ui.checkbox(&mut p.flats, "Flats above the new shops");
+        if s.flats.per_building > 0 {
+            ui.checkbox(&mut p.flats, "Flats above the new shops");
+        }
         ui.checkbox(&mut p.local_first, "Local businesses first").on_hover_text("Popular, but they take longer to sign up than chains.");
-        ui.checkbox(&mut p.free_land, "Ask the city for the land for $1");
-        ui.checkbox(&mut p.city_park, "Ask the city to pay for the plaza and park");
+        if !s.land.ready {
+            ui.checkbox(&mut p.free_land, "Ask the city for the land for $1");
+            ui.checkbox(&mut p.city_park, "Ask the city to pay for the plaza and park");
+        }
         *p = p.sensible(s);
         let plan = *p;
         grey(ui, format!("{:.0}% of the {:.1} acres stays open. {} homes, {:.0} sq ft of shops and offices, {:.0} parking spaces.", 100.0 * plan.open_space(s), s.land.acres, plan.homes(s), plan.floor_space(s), plan.stalls(s)));
-        meter(ui, plan.fit(s) / 100.0, theme::SERIES_A, format!("{:.0}, fits the city's plan", plan.fit(s)));
+        if !s.land.ready {
+            meter(ui, plan.fit(s) / 100.0, theme::SERIES_A, format!("{:.0}, fits the city's plan", plan.fit(s)));
+        }
         if self.village.venture.stage >= Stage::Design && plan != self.village.venture.plan {
             ui.label(RichText::new("The council approved a different plan. Going back on it costs support.").color(theme::WARNING));
             ui.horizontal(|ui| {
@@ -455,12 +474,15 @@ impl Real {
         let v = &self.village.venture;
         let now = if v.stage == Stage::Refused { Stage::Rezoning } else { v.stage };
         for s in [Stage::Planning, Stage::Selection, Stage::Diligence, Stage::Rezoning, Stage::Design, Stage::Ready, Stage::Clearing, Stage::Building, Stage::Open] {
+            if s == Stage::Rezoning && self.site.land.ready {
+                continue;
+            }
             let here = s == now || (s == Stage::Ready && now == Stage::Closing);
             let (mark, color) = if here { (">", theme::MINE) } else if s < now { ("+", theme::TEXT_SECONDARY) } else { ("-", theme::OTHER) };
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.y = 0.0;
                 ui.label(RichText::new(mark).monospace().color(color));
-                ui.label(RichText::new(s.name()).color(if here { Color32::WHITE } else { theme::TEXT_SECONDARY }));
+                ui.label(RichText::new(projects::stage_name(v, s)).color(if here { Color32::WHITE } else { theme::TEXT_SECONDARY }));
             });
         }
     }
@@ -566,7 +588,7 @@ impl Real {
                 note(ui, name);
             }
         });
-        let points = |months: &[Month]| -> PlotPoints<'static> { months.iter().map(|m| [decimal_year(self.site.start.0, m.day as u64), dollars(m.player)]).collect() };
+        let points = |months: &[Month]| -> PlotPoints<'static> { months.iter().map(|m| [decimal_year(self.site.start.0, (v.begun + m.day) as u64), dollars(m.player)]).collect() };
         Plot::new("money").height(170.0).allow_drag(false).allow_zoom(false).allow_scroll(false).allow_boxed_zoom(false).allow_double_click_reset(false).include_y(0.0).show_grid([false, true]).y_axis_min_width(44.0)
             .x_axis_formatter(|mark, _| if mark.value.fract().abs() < 1e-6 { format!("{:.0}", mark.value) } else { String::new() })
             .y_axis_formatter(|mark, _| money(life_towers::site::usd(mark.value)))
@@ -598,7 +620,7 @@ impl Real {
         line(ui, 0.0, "Your holding company", v.balance(Account::Holding), "Owns the others. Lenders to a project cannot reach it.");
         line(ui, 1.0, "Development company", v.balance(Account::Development), "Earns a fee for getting the project built. More than half of it goes to staff.");
         line(ui, 1.0, "Management company", v.balance(Account::Management), "Earns a share of the rents for running the village.");
-        line(ui, 1.0, "Deep Creek Village LLC", v.balance(Account::Project), "Owns the land and the buildings and owes the bank. If it fails, only it fails.");
+        line(ui, 1.0, &format!("{} LLC", self.site.name), v.balance(Account::Project), "Owns the land and the buildings and owes the bank. If it fails, only it fails.");
         ui.horizontal(|ui| {
             ui.add_space(32.0);
             let joined = v.stage >= Stage::Design && v.stage != Stage::Lost;
@@ -632,7 +654,7 @@ impl Real {
                         ui.selectable_value(&mut self.preview, true, "Finished").on_hover_text("The village as this plan would build it.");
                         ui.separator();
                     }
-                    for (name, eye) in [("Site", Eye::SITE), ("Plaza", Eye::PLAZA), ("Neighborhood", Eye::AREA)] {
+                    for (name, eye) in [("Site", Eye::over(self.site)), ("Plaza", Eye::PLAZA), ("Neighborhood", Eye::AREA)] {
                         if ui.button(name).clicked() {
                             self.goal = eye;
                         }
@@ -668,7 +690,7 @@ impl Real {
             let plan = v.plan;
             let ground = plan.layout(self.site);
             let mut k = 0;
-            let all = self.tenants();
+            let all = Real::tenants(&self.village);
             for b in 0..plan.buildings as usize {
                 for f in 0..plan.letting_floors(b as u32) as usize {
                     let l = ground.shops[b];
@@ -690,10 +712,13 @@ impl Real {
                 }
             }
         }
-        if v.stage < Stage::Clearing && !self.preview {
+        if v.stage < Stage::Clearing && !self.preview && self.site.school.floor_area > 0.0 {
             put(kit::at(layout::SCHOOL.at, 19.0), "Old Deep Creek school", 900.0, theme::MINE);
         } else if self.eye.far > 170.0 {
-            put(kit::at(self.look().plan.layout(self.site).plaza.at, 22.0), &self.site.name, 1600.0, theme::MINE);
+            put(kit::at(self.look(&self.village).plan.layout(self.site).plaza.at, 22.0), &self.site.name, 1600.0, theme::MINE);
+        }
+        for other in self.holding.projects(&self.village).into_iter().map(|v| &v.venture).filter(|o| o.site.id != self.site.id) {
+            put(kit::at(other.plan.layout(other.site).shops[0].at, 16.0), &other.site.name, 1600.0, theme::MINE);
         }
         for (name, p) in &self.places {
             put(kit::at(*p, 11.0), name, 1000.0, theme::OTHER);
@@ -792,7 +817,7 @@ mod tests {
             press(&mut h, "Take a long-term loan");
         }
         assert!(h.state().village.venture.loan.permanent, "{}", h.state().status);
-        press(&mut h, "Sell the village");
+        press(&mut h, "Sell this project");
         assert_eq!(h.state().village.venture.stage, Stage::Open, "it asks first");
         press(&mut h, "Sell it");
         assert_eq!(h.state().village.venture.stage, Stage::Sold);
