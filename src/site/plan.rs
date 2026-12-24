@@ -4,7 +4,8 @@ use std::sync::OnceLock;
 
 use serde::Deserialize;
 
-use super::usd;
+use super::lots::Ground;
+use super::{Layout, usd};
 use crate::config::NS;
 use crate::world::Money;
 
@@ -16,13 +17,13 @@ macro_rules! table {
     };
 }
 
-table!(Land { acres: f64, price: f64, old_floor_area: f64, clear_cost: f64 });
+table!(Land { acres: f64, price: f64, ready: bool, old_floor_area: f64, clear_cost: f64 });
 table!(Player { cash: f64, share: f64, preferred: f64, promote: f64, standby: f64, developer_fee: f64, management_fee: f64, tax_rate: f64, gains_tax: f64 });
-table!(Shops { building: f64, bay: f64, rent: f64, upstairs: f64, cost: f64, fit_out: f64, cap_rate: f64, stalls: f64 });
-table!(School { floor_area: f64, cost: f64, eligible: f64, credit: f64, credit_price: f64, extra_days: u32 });
+table!(Shops { most: u32, building: f64, bay: f64, rent: f64, upstairs: f64, cost: f64, fit_out: f64, cap_rate: f64, stalls: f64 });
+table!(School { most: u32, floor_area: f64, cost: f64, eligible: f64, credit: f64, credit_price: f64, extra_days: u32 });
 table!(Flats { per_building: u32, size: f64, cost: f64, rent: f64, vacancy: f64, running: f64, cap_rate: f64, stalls: f64, per_month: f64 });
 table!(Townhomes { row: u32, most: u32, size: f64, cost: f64, price: f64, selling: f64, per_month: f64, land_each: f64 });
-table!(Works { stall: f64, works: f64, park: f64, soft: f64, contingency: f64, property_tax: f64, tax_per_empty_shop: f64 });
+table!(Works { stall: f64, works: f64, streets: f64, park: f64, soft: f64, contingency: f64, property_tax: f64, tax_per_empty_shop: f64 });
 table!(LoanTerms {
     rate: f64, fee: f64, to_cost: f64, to_cost_let: f64, months: u32, extension_months: u32, extension_fee: f64, extension_to_value: f64,
     permanent_rate: f64, permanent_to_value: f64, permanent_cover: f64, permanent_years: u32,
@@ -34,14 +35,20 @@ table!(Swings {
 });
 table!(Days { selection: u32, diligence: u32, rezoning: u32, refusal: u32, design: u32, closing: u32, clearing: u32, months_by_value: Vec<[f64; 2]> });
 table!(Pursuit { bid: f64, diligence: f64, rezoning: f64, meeting: f64, early_plaza: f64 });
+table!(More { permits: u32, noise: f64, trees: f64, trees_support: f64, market: f64, market_support: f64, market_days: u32 });
 table!(Economy { credit: f64, rent: f32, scarcity: f32, demand: f32, viewings: f32, local: [f32; NS] });
 
 /// Everything known or assumed about a real plot (`config/sites/`).
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Site {
+    /// Never shown. Tells the sites apart.
+    pub id: String,
     pub name: String,
     pub address: String,
+    /// The city's file in `data/cities/`, and the plot's latitude and longitude.
+    pub city: String,
+    pub at: [f64; 2],
     pub story: String,
     /// Year and month the game begins.
     pub start: (i32, u32),
@@ -57,7 +64,12 @@ pub struct Site {
     pub swings: Swings,
     pub days: Days,
     pub pursuit: Pursuit,
+    /// Building and improving after opening day.
+    pub more: More,
     pub economy: Economy,
+    /// The ground itself, for a lot from the city map. The other sites have theirs drawn by hand.
+    #[serde(skip)]
+    pub lot: Option<Ground>,
 }
 
 impl Site {
@@ -68,7 +80,56 @@ impl Site {
 
     pub fn deep_creek() -> &'static Site {
         static SITE: OnceLock<Site> = OnceLock::new();
-        SITE.get_or_init(|| toml::from_str(include_str!("../../config/sites/deep-creek.toml")).expect("config/sites/deep-creek.toml is valid"))
+        SITE.get_or_init(|| toml::from_str(DEEP_CREEK).expect("config/sites/deep-creek.toml is valid"))
+    }
+
+    /// The empty lot next to the school: the same settings, but for what its own file changes.
+    pub fn corner_lot() -> &'static Site {
+        static SITE: OnceLock<Site> = OnceLock::new();
+        SITE.get_or_init(|| {
+            let read = |text| toml::from_str::<toml::Table>(text).expect("config/sites/ holds valid files");
+            let mut all = read(DEEP_CREEK);
+            lay_over(&mut all, read(include_str!("../../config/sites/corner-lot.toml")));
+            all.try_into().expect("config/sites/corner-lot.toml is valid")
+        })
+    }
+
+    /// Every plot whose layout is drawn by hand.
+    pub fn all() -> [&'static Site; 2] {
+        [Site::deep_creek(), Site::corner_lot()]
+    }
+
+    /// The same plot when everything costs and earns `level` times as much.
+    pub fn at_prices(&self, level: f64) -> Site {
+        let mut s = self.clone();
+        for price in [
+            &mut s.land.price, &mut s.land.clear_cost,
+            &mut s.shops.rent, &mut s.shops.upstairs, &mut s.shops.cost, &mut s.shops.fit_out,
+            &mut s.school.cost,
+            &mut s.flats.cost, &mut s.flats.rent,
+            &mut s.townhomes.cost, &mut s.townhomes.price,
+            &mut s.site.stall, &mut s.site.works, &mut s.site.park, &mut s.site.tax_per_empty_shop,
+            &mut s.pursuit.bid, &mut s.pursuit.diligence, &mut s.pursuit.rezoning, &mut s.pursuit.meeting, &mut s.pursuit.early_plaza,
+            &mut s.economy.credit,
+        ] {
+            *price *= level;
+        }
+        // How long work takes goes by what it cost when the table was made.
+        for step in &mut s.days.months_by_value {
+            step[0] *= level;
+        }
+        s
+    }
+}
+
+const DEEP_CREEK: &str = include_str!("../../config/sites/deep-creek.toml");
+
+fn lay_over(under: &mut toml::Table, over: toml::Table) {
+    for (key, value) in over {
+        match (under.get_mut(&key), value) {
+            (Some(toml::Value::Table(a)), toml::Value::Table(b)) => lay_over(a, b),
+            (_, value) => drop(under.insert(key, value)),
+        }
     }
 }
 
@@ -83,7 +144,7 @@ pub struct Plan {
     pub buildings: u32,
     /// Flats above the new shops.
     pub flats: bool,
-    /// Homes to sell, in rows of six.
+    /// Homes to sell, in rows of six. The last row has five.
     pub townhomes: u32,
     /// Ask the city for the land for a dollar.
     pub free_land: bool,
@@ -91,11 +152,14 @@ pub struct Plan {
     pub city_park: bool,
     /// Promise the first shops to local businesses rather than chains.
     pub local_first: bool,
+    /// Buildings that do it the other way from `flats`, one bit each. Only buildings added after
+    /// opening day can.
+    pub odd: u32,
 }
 
 impl Default for Plan {
     fn default() -> Self {
-        Plan { keep_school: false, buildings: 2, flats: true, townhomes: 30, free_land: false, city_park: false, local_first: true }
+        Plan { keep_school: false, buildings: 2, flats: true, townhomes: 30, free_land: false, city_park: false, local_first: true, odd: 0 }
     }
 }
 
@@ -122,6 +186,34 @@ pub struct Budget {
 }
 
 impl Budget {
+    /// Every line of this one put together with the same line of another.
+    fn with(&self, o: &Budget, f: fn(Money, Money) -> Money) -> Budget {
+        Budget {
+            land: f(self.land, o.land),
+            clearing: f(self.clearing, o.clearing),
+            school: f(self.school, o.school),
+            shops: f(self.shops, o.shops),
+            flats: f(self.flats, o.flats),
+            townhomes: f(self.townhomes, o.townhomes),
+            ground: f(self.ground, o.ground),
+            park: f(self.park, o.park),
+            contingency: f(self.contingency, o.contingency),
+            soft: f(self.soft, o.soft),
+            developer_fee: f(self.developer_fee, o.developer_fee),
+            finance: f(self.finance, o.finance),
+            city: f(self.city, o.city),
+            credits: f(self.credits, o.credits),
+        }
+    }
+
+    pub fn plus(&self, o: &Budget) -> Budget {
+        self.with(o, |a, b| a + b)
+    }
+
+    pub fn minus(&self, o: &Budget) -> Budget {
+        self.with(o, |a, b| a - b)
+    }
+
     /// What builders are paid, before anything goes wrong.
     pub fn building(&self) -> Money {
         self.clearing + self.school + self.shops + self.flats + self.townhomes + self.ground + self.park
@@ -157,9 +249,33 @@ impl Budget {
 impl Plan {
     /// The nearest plan that can be built.
     pub fn sensible(mut self, s: &Site) -> Plan {
-        self.buildings = self.buildings.clamp(1, 3);
-        self.townhomes = (self.townhomes.min(s.townhomes.most) / s.townhomes.row) * s.townhomes.row;
+        self.keep_school &= s.school.floor_area > 0.0;
+        self.flats &= s.flats.per_building > 0;
+        // The city only helps with its own land.
+        self.free_land &= !s.land.ready;
+        self.city_park &= !s.land.ready;
+        // A place for homes only has no shops at all.
+        self.buildings = self.buildings.clamp(self.most_buildings(s).min(1), self.most_buildings(s));
+        self.odd &= (1 << self.buildings) - 1;
+        // Whole rows, but the last one is shorter. Where there are only homes, there is at least one row.
+        if self.most_buildings(s) == 0 {
+            self.townhomes = self.townhomes.max(s.townhomes.row);
+        }
+        self.townhomes = if self.townhomes >= s.townhomes.most { s.townhomes.most } else { self.townhomes / s.townhomes.row * s.townhomes.row };
         self
+    }
+
+    /// Buildings with shops that the plot has parking for.
+    pub fn most_buildings(&self, s: &Site) -> u32 {
+        if self.keep_school { s.school.most } else { s.shops.most }
+    }
+
+    /// Where it all goes.
+    pub fn layout(&self, s: &Site) -> Layout {
+        if let Some(lot) = &s.lot {
+            return lot.layout(self);
+        }
+        if s.id == "corner-lot" { Layout::corner() } else { Layout::new(self, self.stalls(s) as usize) }
     }
 
     fn new_buildings(&self) -> u32 {
@@ -167,7 +283,28 @@ impl Plan {
     }
 
     pub fn flat_count(&self, s: &Site) -> u32 {
-        if self.flats { self.new_buildings() * s.flats.per_building } else { 0 }
+        (0..self.buildings).filter(|&b| self.flats_over(b)).count() as u32 * s.flats.per_building
+    }
+
+    /// Are there flats above the shops of this building? The school never has any.
+    pub fn flats_over(&self, building: u32) -> bool {
+        let school = building == 0 && self.keep_school;
+        building < self.buildings && !school && self.flats != (self.odd >> building & 1 == 1)
+    }
+
+    /// This plan with one more building, with or without flats above its shops.
+    pub fn with_building(mut self, flats: bool) -> Plan {
+        if flats != self.flats {
+            self.odd |= 1 << self.buildings;
+        }
+        self.buildings += 1;
+        self
+    }
+
+    /// This plan with one more row of homes. The last row is shorter.
+    pub fn with_row(mut self, s: &Site) -> Plan {
+        self.townhomes = (self.townhomes + s.townhomes.row).min(s.townhomes.most);
+        self
     }
 
     pub fn homes(&self, s: &Site) -> u32 {
@@ -188,9 +325,9 @@ impl Plan {
         (self.floor_space(s) / 1000.0 * s.shops.stalls + self.flat_count(s) as f64 * s.flats.stalls).ceil()
     }
 
-    /// Share of the plot left as plaza, green and woodland.
+    /// Share of the plot left as plaza, green and woodland. The homes' own streets are in `land_each`.
     pub fn open_space(&self, s: &Site) -> f64 {
-        let used = self.buildings as f64 * (s.shops.building + 4000.0) + self.stalls(s) * 330.0 + self.townhomes as f64 * s.townhomes.land_each + 20_000.0;
+        let used = self.buildings as f64 * (s.shops.building + 4000.0) + self.stalls(s) * 330.0 + self.townhomes as f64 * s.townhomes.land_each + s.site.streets;
         1.0 - used / (s.land.acres * ACRE)
     }
 
@@ -200,7 +337,7 @@ impl Plan {
         let homes = self.homes(s) as f64;
         let score = 10.0
             + 30.0 * ((self.open_space(s) - 0.3) / 0.3).clamp(0.0, 1.0)
-            + if self.keep_school { 12.0 } else { -12.0 }
+            + if self.keep_school { 12.0 } else if s.school.floor_area > 0.0 { -12.0 } else { 0.0 }
             + if self.buildings > 1 { 12.0 } else { 7.0 }
             + if homes > 0.0 { 8.0 } else { 0.0 }
             - ((homes - 60.0) / 4.0).max(0.0)
@@ -213,10 +350,15 @@ impl Plan {
     /// Where the neighbors' support would settle, from 0 to 100, if nothing else happened.
     pub fn welcome(&self, s: &Site) -> f64 {
         let ask = |b: bool| if b { 3.0 } else { 0.0 };
-        50.0 + if self.keep_school { 14.0 } else { -8.0 } + 24.0 * (self.open_space(s) - 0.5).clamp(-0.4, 0.4) + if self.local_first { 7.0 } else { -3.0 }
+        50.0 + if self.keep_school { 14.0 } else if s.school.floor_area > 0.0 { -8.0 } else { 0.0 } + 24.0 * (self.open_space(s) - 0.5).clamp(-0.4, 0.4) + self.local_shops()
             - ask(self.free_land)
             - ask(self.city_park)
             - (0.3 * (self.homes(s) as f64 - 45.0)).max(0.0)
+    }
+
+    /// What neighbors think of who gets the shops, if there are any.
+    pub fn local_shops(&self) -> f64 {
+        if self.buildings == 0 { 0.0 } else if self.local_first { 7.0 } else { -3.0 }
     }
 
     /// Months of building work, going by what is being spent.

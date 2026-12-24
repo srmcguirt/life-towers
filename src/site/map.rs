@@ -3,11 +3,11 @@
 
 use std::path::Path;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 pub type Point = [f32; 2];
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct Building {
     /// Counter-clockwise, without repeating the first corner.
     pub outline: Vec<Point>,
@@ -19,7 +19,7 @@ pub struct Building {
     pub scanned: bool,
 }
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct Road {
     pub line: Vec<Point>,
     pub kind: String,
@@ -27,14 +27,14 @@ pub struct Road {
     pub lanes: Option<u32>,
 }
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct Shop {
     pub name: String,
     pub what: String,
     pub at: Point,
 }
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct Ground {
     pub step: f32,
     pub cells: usize,
@@ -42,8 +42,17 @@ pub struct Ground {
     pub height: Vec<f32>,
 }
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct SiteMap {
+    /// What to call the place. Deep Creek has this in its settings.
+    #[serde(default)]
+    pub name: String,
+    /// Latitude and longitude of the middle.
+    #[serde(default)]
+    pub middle: Option<[f64; 2]>,
+    /// Do cars keep to the left here?
+    #[serde(default)]
+    pub drive_left: bool,
     /// Half the width of the whole map, and of the sharp photo in its middle.
     pub half: f32,
     pub near: f32,
@@ -51,10 +60,101 @@ pub struct SiteMap {
     pub buildings: Vec<Building>,
     pub roads: Vec<Road>,
     pub water: Vec<Vec<Point>>,
+    /// Height of each water in `water`. Where it is missing, the water is a river at sea level.
+    #[serde(default)]
+    pub water_level: Vec<f32>,
     pub places: Vec<Shop>,
     /// East, north, height.
     pub trees: Vec<[f32; 3]>,
     pub ground: Ground,
+    /// Whom to thank for the map, where the site's settings do not say.
+    #[serde(default)]
+    pub credit: String,
+    /// Date of the map data, for a place that was downloaded.
+    #[serde(default)]
+    pub release: String,
+    /// What covers the ground, for a place without an aerial photo.
+    #[serde(default)]
+    pub cover: Option<Cover>,
+}
+
+/// What covers the ground, in squares, row by row from the south-west corner. The letters are `f`
+/// for woods, `p` for parks and playing fields, `c` for crops, `w` for wetland, `s` for sand and bare
+/// ground, `b` for land with shops, offices or works on it, and a dot for everything else.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct Cover {
+    pub step: f32,
+    pub cells: usize,
+    #[serde(with = "letters")]
+    pub kinds: Vec<u8>,
+}
+
+mod letters {
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    pub fn serialize<S: Serializer>(v: &[u8], s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(&String::from_utf8_lossy(v))
+    }
+
+    pub fn deserialize<'a, D: Deserializer<'a>>(d: D) -> Result<Vec<u8>, D::Error> {
+        String::deserialize(d).map(String::into_bytes)
+    }
+}
+
+impl Cover {
+    /// The letter for a kind of land, as the map makers call it.
+    pub fn kind(name: &str) -> Option<u8> {
+        Some(match name {
+            "forest" | "wood" | "mangrove" => b'f',
+            "park" | "pitch" | "golf_course" | "playground" | "recreation_ground" | "cemetery" | "garden" | "dog_park" => b'p',
+            "crop" | "farmland" | "orchard" => b'c',
+            "wetland" => b'w',
+            "barren" | "sand" | "beach" => b's',
+            "commercial" | "retail" | "industrial" => b'b',
+            _ => return None,
+        })
+    }
+
+    fn cell(&self, p: Point) -> Option<usize> {
+        let half = self.step * self.cells as f32 / 2.0;
+        let [i, j] = p.map(|v| ((v + half) / self.step).floor());
+        let n = self.cells as f32;
+        (i >= 0.0 && j >= 0.0 && i < n && j < n).then(|| j as usize * self.cells + i as usize)
+    }
+
+    pub fn at(&self, p: Point) -> u8 {
+        self.cell(p).and_then(|k| self.kinds.get(k)).copied().unwrap_or(b'.')
+    }
+
+    pub fn set(&mut self, p: Point, kind: u8) {
+        if let Some(k) = self.cell(p) {
+            self.kinds[k] = kind;
+        }
+    }
+
+    /// Fill an area, given by outlines of which the inner ones are holes.
+    pub fn paint(&mut self, kind: u8, rings: &[Vec<Point>]) {
+        let half = self.step * self.cells as f32 / 2.0;
+        let mut crossed: Vec<Vec<f32>> = vec![Vec::new(); self.cells];
+        let row = |y: f32| (y + half) / self.step - 0.5;
+        for ring in rings {
+            for k in 0..ring.len() {
+                let (a, b) = (ring[k], ring[(k + 1) % ring.len()]);
+                let (low, high) = (row(a[1].min(b[1])).ceil().max(0.0), row(a[1].max(b[1])).ceil().min(self.cells as f32));
+                for j in low as usize..high.max(0.0) as usize {
+                    let y = (j as f32 + 0.5) * self.step - half;
+                    crossed[j].push(a[0] + (y - a[1]) / (b[1] - a[1]) * (b[0] - a[0]));
+                }
+            }
+        }
+        for (j, mut xs) in crossed.into_iter().enumerate() {
+            xs.sort_by(f32::total_cmp);
+            for w in xs.chunks_exact(2) {
+                let [from, to] = [w[0], w[1]].map(|x| ((x + half) / self.step - 0.5).ceil().clamp(0.0, self.cells as f32) as usize);
+                self.kinds[j * self.cells + from..j * self.cells + to.max(from)].fill(kind);
+            }
+        }
+    }
 }
 
 impl SiteMap {
@@ -62,6 +162,11 @@ impl SiteMap {
         let path = dir.join("map.json");
         let text = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
         serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))
+    }
+
+    /// Is it south of the equator, where the midday sun stands in the north?
+    pub fn southern(&self) -> bool {
+        self.middle.is_some_and(|m| m[0] < 0.0)
     }
 }
 
@@ -112,30 +217,4 @@ impl Lot {
         let (u, v) = (self.long / 2.0, self.deep / 2.0);
         [self.point(-u, -v), self.point(u, -v), self.point(u, v), self.point(-u, v)]
     }
-}
-
-/// Where things go on the school site, laid out by hand over the photo.
-pub mod layout {
-    use super::Lot;
-
-    /// The two wings of the old school.
-    pub const SCHOOL: Lot = Lot::new(37.5, -100.3, 65.8, 20.0, -12.8);
-    pub const ANNEX: Lot = Lot::new(53.2, -71.9, 46.0, 21.5, -13.0);
-    /// The market hall stands where the main wing is; the others frame a plaza with it.
-    pub const SHOPS: [Lot; 3] = [Lot::new(37.5, -100.3, 62.0, 18.0, -12.8), Lot::new(83.0, -28.0, 62.0, 18.0, 77.3), Lot::new(24.0, -59.0, 62.0, 18.0, -12.8)];
-    pub const PLAZA: Lot = Lot::new(31.0, -79.8, 58.0, 18.0, -12.8);
-    pub const PARKING: [Lot; 3] = [Lot::new(36.0, -18.0, 58.0, 36.0, -3.0), Lot::new(-31.0, -80.0, 28.0, 44.0, 0.0), Lot::new(20.0, -156.0, 76.0, 14.0, -12.0)];
-    /// Rows of six, in the order they get built.
-    pub const ROWS: [Lot; 10] = [
-        Lot::new(16.0, 40.0, 39.0, 11.0, 0.0),
-        Lot::new(-26.0, 40.0, 39.0, 11.0, 0.0),
-        Lot::new(-68.0, 40.0, 39.0, 11.0, 0.0),
-        Lot::new(6.0, 66.0, 39.0, 11.0, 0.0),
-        Lot::new(-36.0, 66.0, 39.0, 11.0, 0.0),
-        Lot::new(-78.0, 66.0, 39.0, 11.0, 0.0),
-        Lot::new(-58.0, 12.0, 39.0, 11.0, 0.0),
-        Lot::new(-37.0, 98.0, 39.0, 11.0, 0.0),
-        Lot::new(-79.0, 98.0, 39.0, 11.0, 0.0),
-        Lot::new(-58.0, 126.0, 39.0, 11.0, 0.0),
-    ];
 }

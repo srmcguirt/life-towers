@@ -3,7 +3,7 @@
 //!
 //!   cargo run --release --example deep_creek -- [runs]
 
-use life_towers::site::{Plan, Site, Stage, Venture, Village, dollars};
+use life_towers::site::{Holding, Plan, Site, Stage, Venture, dollars};
 
 fn main() {
     let runs: u64 = std::env::args().nth(1).and_then(|a| a.parse().ok()).unwrap_or(12);
@@ -12,13 +12,13 @@ fn main() {
     let plans = [
         ("Clear it, 2 buildings, 30 homes", base),
         ("  the same, land for $1 and park paid", Plan { free_land: true, city_park: true, ..base }),
-        ("  the same, 60 homes", Plan { townhomes: 60, ..base }),
-        ("  60 homes, 3 buildings, no flats", Plan { townhomes: 60, buildings: 3, flats: false, ..base }),
+        ("  the same, 41 homes", Plan { townhomes: 41, ..base }),
+        ("  41 homes, 3 buildings, no flats", Plan { townhomes: 41, buildings: 3, flats: false, ..base }),
         ("Keep the school, 2 buildings, 30 homes", Plan { keep_school: true, ..base }),
         ("  the same, no flats", Plan { keep_school: true, flats: false, ..base }),
         ("  school alone, 30 homes", Plan { keep_school: true, buildings: 1, ..base }),
-        ("  school alone, 60 homes, $1, park paid", Plan { keep_school: true, buildings: 1, townhomes: 60, free_land: true, city_park: true, ..base }),
-        ("  the same with chains", Plan { keep_school: true, buildings: 1, townhomes: 60, free_land: true, city_park: true, local_first: false, ..base }),
+        ("  school alone, 41 homes, $1, park paid", Plan { keep_school: true, buildings: 1, townhomes: 41, free_land: true, city_park: true, ..base }),
+        ("  the same with chains", Plan { keep_school: true, buildings: 1, townhomes: 41, free_land: true, city_park: true, local_first: false, ..base }),
     ];
     let m = |x: i64| dollars(x) / 1e6;
     let years = |d: Option<u32>| d.map_or("  - ".into(), |d| format!("{:4.1}", d as f64 / 365.0));
@@ -51,7 +51,7 @@ fn main() {
     for (name, p) in plans {
         let (mut lost, mut sold, mut refused, mut gain, mut let_share, mut rent, mut n, mut never) = (0, 0, 0, Vec::new(), 0.0, 0.0, 0.0, 0);
         for seed in 0..runs {
-            let mut g = Village::new(site, 100 + seed);
+            let (mut h, mut g) = Holding::begin(site, 100 + seed);
             g.venture.revise(p).unwrap();
             for _ in 0..3 {
                 let _ = g.venture.meet();
@@ -76,7 +76,7 @@ fn main() {
                     Stage::Sold | Stage::Lost => break,
                     _ => {}
                 }
-                g.step();
+                h.step(&mut g);
                 assert_eq!(g.venture.imbalance(), 0);
             }
             refused += g.venture.news.iter().filter(|n| n.1.contains("voted no")).count();
@@ -88,6 +88,6 @@ fn main() {
             gain.push(m(g.venture.months.last().unwrap().player));
         }
         gain.sort_by(f64::total_cmp);
-        println!("{name:40} sold {sold:2}  lost {lost:2}  stuck {never:2}  refused {refused:2}  shops {:3.0}% let at ${:4.1}/sq ft  you gain {:+5.2} ({:+5.2} to {:+5.2})", 100.0 * let_share / n, rent / n, gain[gain.len() / 2], gain[0], gain[gain.len() - 1]);
+        println!("{name:40} sold {sold:2}  lost {lost:2}  stuck {never:2}  refused {refused:2}  shops {:3.0}% let at ${:4.1}/sq ft in first-day prices  you gain {:+5.2} ({:+5.2} to {:+5.2})", 100.0 * let_share / n, rent / n, gain[gain.len() / 2], gain[0], gain[gain.len() - 1]);
     }
 }

@@ -32,6 +32,8 @@ HALF, NEAR = 1500.0, 380.0  # half the width of the map, and of the sharp photo 
 PARCEL = "0341003000130"
 LIDAR = "https://s3-us-west-2.amazonaws.com/usgs-lidar-public/USGS_LPC_VA_Norfolk_2013_LAS_2015"
 PHOTO = "https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPPlus/ImageServer/exportImage"
+# OpenStreetMap still has a house on the empty lot by the 7-Eleven. The aerial photo shows only trees.
+GONE = [(66, -135)]
 CITY = "https://gis.cityofchesapeake.net/mapping/rest/services/OpenData/OpenData/MapServer"
 
 R = 6378137.0
@@ -50,12 +52,12 @@ def local(lat, lon):
     return (x - MX) / K, (y - MY) / K
 
 
-def fetch(url, data=None):
+def fetch(url, data=None, tries=5):
     CACHE.mkdir(parents=True, exist_ok=True)
     f = CACHE / hashlib.sha256((url + (data or "")).encode()).hexdigest()[:24]
     if not f.exists():
         req = urllib.request.Request(url, data.encode() if data else None, {"User-Agent": "life-towers-game/0.1"})
-        for wait in (2, 5, 15, 40, None):
+        for wait in (2, 5, 15, 40, None)[-tries:]:
             try:
                 f.write_bytes(urllib.request.urlopen(req, timeout=300).read())
                 break
@@ -144,7 +146,7 @@ def outline(points):
     return p if area(p) > 0 else p[::-1]
 
 
-def rivers(shores):
+def rivers(shores, local=local):
     """Rivers are mapped as many stretches of shore. Join them up, cut out the islands, and
     return plain outlines without holes."""
     def one(river):
@@ -224,6 +226,8 @@ def main():
         if "building" in t:
             for ring in rings:
                 p = outline(ring) if len(ring) > 3 else []
+                if p and any(abs(np.mean([a for a, _ in p]) - x) < 4 and abs(np.mean([b for _, b in p]) - y) < 4 for x, y in GONE):
+                    continue
                 if len(p) < 3 or max(abs(v) for a in p for v in a) > HALF or area(p) < 12:
                     continue
                 mask = Image.new("L", (n, n))
@@ -286,4 +290,5 @@ def main():
             print("near the school:", round(mx), round(my), round(area(b["outline"]) * 10.764), "sq ft", b["eaves"], b["ridge"], b["kind"], b["name"])
 
 
-main()
+if __name__ == "__main__":
+    main()

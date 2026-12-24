@@ -28,6 +28,8 @@ use crate::world::Money;
 pub const MONTH: u32 = 30;
 /// Days the bank and the builders wait for money they are owed.
 pub const PATIENCE: u32 = 90;
+/// How fast rents and prices rise, a year.
+pub const INFLATION: f64 = 0.025;
 
 /// Everybody whose money moves. What one account loses another gains.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -123,6 +125,53 @@ pub struct Trouble {
     pub loan_due: bool,
 }
 
+/// Something being built after opening day. The rest of the village stays open meanwhile.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Addition {
+    /// The whole village once this is finished.
+    pub plan: Plan,
+    /// What it adds to every line of the budget.
+    pub budget: Budget,
+    /// Days of permits left, then days of work done out of all of them.
+    pub permits: u32,
+    pub done: u32,
+    pub days: u32,
+    spent: Money,
+    /// The owners' money for it that has not been spent yet.
+    cash: Money,
+    /// Share of its shops let before they are built.
+    pub prelet: f64,
+}
+
+impl Addition {
+    pub fn progress(&self) -> f64 {
+        self.done as f64 / self.days.max(1) as f64
+    }
+
+    pub fn days_left(&self) -> u32 {
+        self.permits + self.days - self.done
+    }
+}
+
+/// What it would take to build something more.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Quote {
+    pub budget: Budget,
+    pub cost: Money,
+    /// The most the bank lends for it. The owners bring the rest.
+    pub loan: Money,
+    /// The player's part of what the owners bring, and the investors'.
+    pub you: Money,
+    pub investors: Money,
+    /// Days until it opens, permits included.
+    pub days: u32,
+    /// Yearly rent when all of it is let, and what all its homes would sell for, after costs.
+    pub rent: Money,
+    pub sales: Money,
+    /// Change in local support once it is finished.
+    pub support: f64,
+}
+
 /// What somebody has put into the project and is still owed.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Stake {
@@ -169,6 +218,13 @@ pub enum Refusal {
     /// The project is worth too little for the bank to wait.
     BankSaysNo { worth: Money, owed: Money },
     Already,
+    /// The first building loan has to be gone before a bank lends for more building.
+    FirstLoan,
+    /// The builders are still here.
+    Works,
+    NoRoom,
+    /// Not while bills are late.
+    Trouble,
 }
 
 impl std::fmt::Display for Refusal {
@@ -180,6 +236,10 @@ impl std::fmt::Display for Refusal {
             Refusal::NotEnoughIncome { short } => write!(f, "a long-term loan would fall {} short of paying off the loan", money(*short)),
             Refusal::BankSaysNo { worth, owed } => write!(f, "the bank will not wait: it is owed {} on a project worth {}", money(*owed), money(*worth)),
             Refusal::Already => write!(f, "that has been done"),
+            Refusal::FirstLoan => write!(f, "pay off the building loan or swap it for a long-term one first"),
+            Refusal::Works => write!(f, "the builders have to finish first"),
+            Refusal::NoRoom => write!(f, "there is no room left"),
+            Refusal::Trouble => write!(f, "the late bills come first"),
         }
     }
 }
@@ -191,6 +251,8 @@ pub struct Venture {
     pub site: &'static Site,
     pub seed: u64,
     pub day: u32,
+    /// Days the game had been going when this project began.
+    pub begun: u32,
     pub stage: Stage,
     /// Days until the stage is over, where that is known.
     pub left: u32,
@@ -200,10 +262,19 @@ pub struct Venture {
     pub you: Stake,
     pub investors: Stake,
     pub loan: Loan,
+    /// What is being built after opening day, and the loan for it, which stays until the village
+    /// takes a new long-term loan that covers both.
+    pub addition: Option<Addition>,
+    pub works: Loan,
+    pub trees: bool,
+    /// Day the weekly market on the plaza ends.
+    pub market: u32,
     /// Neighbors' support for the project, 0 to 100.
     pub support: f64,
     /// What the player has done for it, or to it, beyond the plan itself.
     pub goodwill: f64,
+    /// Points of support lost to the traffic and full schools the project causes.
+    pub nuisance: f64,
     pub meetings: u32,
     pub early_plaza: bool,
     /// Share of the shops let before they are built.
@@ -223,7 +294,7 @@ pub struct Venture {
     flats_net: Money,
     pub shops: ShopDay,
     /// The player's taxable profit this year, and losses carried forward if negative.
-    taxable: f64,
+    pub(super) taxable: f64,
     pub tax_due: Money,
     pub months: Vec<Month>,
     /// What happened, newest last.
@@ -272,11 +343,17 @@ fn part(m: Money, share: f64) -> Money {
 
 impl Venture {
     pub fn new(site: &'static Site, seed: u64) -> Self {
-        let plan = Plan::default();
+        Venture::founded(site, seed, 0, usd(site.player.cash))
+    }
+
+    /// A project that begins later in the game, with `cash` in the holding company.
+    pub fn founded(site: &'static Site, seed: u64, begun: u32, cash: Money) -> Self {
+        let plan = Plan::default().sensible(site);
         let mut v = Venture {
             site,
             seed,
             day: 0,
+            begun,
             stage: Stage::Planning,
             left: 0,
             plan,
@@ -285,8 +362,13 @@ impl Venture {
             you: Stake::default(),
             investors: Stake::default(),
             loan: Loan::default(),
+            addition: None,
+            works: Loan::default(),
+            trees: false,
+            market: 0,
             support: 50.0,
             goodwill: 0.0,
+            nuisance: 0.0,
             meetings: 0,
             early_plaza: false,
             prelet: 0.0,
@@ -326,7 +408,7 @@ impl Venture {
             certain: false,
             rough: 0.0,
         };
-        v.pay(Account::Outside, Account::Holding, usd(site.player.cash));
+        v.wire(cash);
         v.record();
         v
     }
@@ -342,6 +424,32 @@ impl Venture {
         self.accounts[to as usize] += amount;
     }
 
+    /// Bring money into the holding company from the player's other projects, or send it there.
+    pub(super) fn wire(&mut self, amount: Money) {
+        self.pay(Account::Outside, Account::Holding, amount);
+    }
+
+    /// What this project has made the player, or cost them. Money that came from outside or from
+    /// other projects does not count.
+    fn gain(&self) -> Money {
+        self.balance(Account::Holding) + self.balance(Account::Outside) - self.tax_due
+    }
+
+    /// How much more of the player's money it may still ask for: their part of the building work,
+    /// or of what the owners promised.
+    pub fn claim(&self) -> Money {
+        match self.stage {
+            Stage::Planning | Stage::Refused | Stage::Sold | Stage::Lost => 0,
+            s if s <= Stage::Closing => self.still_to_pay(),
+            _ => part(self.still_promised(), self.site.player.share),
+        }
+    }
+
+    /// Is nothing going to happen until the player decides something?
+    pub fn asks(&self) -> bool {
+        self.trouble.is_some() || matches!(self.stage, Stage::Planning | Stage::Refused | Stage::Ready)
+    }
+
     /// Money is only ever moved, so this is always zero.
     pub fn imbalance(&self) -> Money {
         self.accounts.iter().sum()
@@ -352,7 +460,7 @@ impl Venture {
     }
 
     pub fn date_on(&self, day: u32) -> Date {
-        Date::after(self.site.start.0, day as u64)
+        Date::after(self.site.start.0, (self.begun + day) as u64)
     }
 
     pub(super) fn tell(&mut self, text: impl Into<String>) {
@@ -400,7 +508,12 @@ impl Venture {
 
     /// Cash in the project's account that has not been put aside.
     fn free(&self) -> Money {
-        (self.balance(Account::Project) - self.reserve).max(0)
+        (self.balance(Account::Project) - self.reserve - self.addition.map_or(0, |a| a.cash)).max(0)
+    }
+
+    /// Everything the project owes the bank.
+    pub fn debt(&self) -> Money {
+        self.loan.owed + self.works.owed
     }
 
     /// Make sure the project can pay this much: from its cash, then what was put aside, then its
@@ -490,7 +603,7 @@ impl Venture {
                 self.holding_can_pay(cost)?;
                 self.pursue(cost);
                 self.enter(Stage::Selection, self.site.days.selection);
-                self.tell("Your proposal is with the city.");
+                self.tell(if self.site.land.ready { "Your offer is with the seller." } else { "Your proposal is with the city." });
                 Ok(())
             }
             Stage::Refused => {
@@ -637,8 +750,8 @@ impl Venture {
     }
 
     /// Rents rise by 2.5% a year from the day the game begins.
-    fn rent_level(&self) -> f64 {
-        1.025f64.powf(self.day as f64 / 365.0)
+    pub fn rent_level(&self) -> f64 {
+        (1.0 + INFLATION).powf(self.day as f64 / 365.0)
     }
 
     /// Monthly rent of a flat.
@@ -663,7 +776,8 @@ impl Venture {
             Stage::Open => {
                 let (shops, flats) = self.income();
                 let feel = (s.swings.values * self.swing).exp();
-                usd((shops.max(0.0) / s.shops.cap_rate + flats / s.flats.cap_rate) * feel + self.unsold_homes())
+                let rising = self.addition.map_or(0, |a| part(a.spent, 0.8) + a.cash);
+                usd((shops.max(0.0) / s.shops.cap_rate + flats / s.flats.cap_rate) * feel + self.unsold_homes()) + rising
             }
             Stage::Sold | Stage::Lost => 0,
             // Until then it is worth what has gone into it, at best.
@@ -683,7 +797,10 @@ impl Venture {
 
     /// Swap the building loan for a long-term one. What is left over goes to the owners.
     pub fn refinance(&mut self) -> Outcome {
-        if self.stage != Stage::Open || self.loan.permanent || self.loan.owed == 0 {
+        if self.addition.is_some() {
+            return Err(Refusal::Works);
+        }
+        if !self.can_refinance() {
             return Err(Refusal::NotNow);
         }
         let short = self.short_of_new_loan();
@@ -694,11 +811,16 @@ impl Venture {
         Ok(())
     }
 
+    /// Is there a building loan that a long-term one could take the place of?
+    pub fn can_refinance(&self) -> bool {
+        self.stage == Stage::Open && self.addition.is_none() && (self.works.owed > 0 || self.loan.owed > 0 && !self.loan.permanent)
+    }
+
     /// How far a new long-term loan and the project's own cash would fall short of paying off
     /// the loan and any bills.
     pub fn short_of_new_loan(&self) -> Money {
         let offer = self.permanent_offer();
-        (self.loan.owed + part(offer, self.site.loan.fee) + self.behind() - offer - self.reserve - self.spare()).max(0)
+        (self.debt() + part(offer, self.site.loan.fee) + self.behind() - offer - self.reserve - self.spare()).max(0)
     }
 
     fn take_permanent(&mut self) {
@@ -707,7 +829,8 @@ impl Venture {
         // Nothing has to be put aside any more.
         self.reserve = 0;
         self.pay(Account::Bank, Account::Project, offer);
-        self.pay(Account::Project, Account::Bank, self.loan.owed + fee);
+        self.pay(Account::Project, Account::Bank, self.debt() + fee);
+        self.works = Loan::default();
         let l = &self.site.loan;
         self.loan = Loan {
             limit: offer,
@@ -732,12 +855,15 @@ impl Venture {
 
     /// What the owners would share after a sale: price less costs and the loan.
     pub fn sale_proceeds(&self) -> Money {
-        part(self.value(), 0.98) - self.loan.owed - self.behind() + self.balance(Account::Project)
+        part(self.value(), 0.98) - self.debt() - self.behind() + self.balance(Account::Project)
     }
 
     pub fn sell(&mut self) -> Outcome {
         if self.stage != Stage::Open {
             return Err(Refusal::NotNow);
+        }
+        if self.addition.is_some() {
+            return Err(Refusal::Works);
         }
         let price = self.value();
         if self.sale_proceeds() < 0 {
@@ -745,8 +871,8 @@ impl Venture {
         }
         self.pay(Account::Customers, Account::Project, price);
         self.pay(Account::Project, Account::Bills, part(price, 0.02));
-        self.pay(Account::Project, Account::Bank, self.loan.owed);
-        self.loan = Loan::default();
+        self.pay(Account::Project, Account::Bank, self.debt());
+        (self.loan, self.works) = (Loan::default(), Loan::default());
         self.reserve = 0;
         self.catch_up();
         self.trouble = None;
@@ -760,6 +886,258 @@ impl Venture {
         self.enter(Stage::Sold, 0);
         self.tell(format!("Sold for ${:.1} million.", dollars(price) / 1e6));
         self.record();
+        Ok(())
+    }
+
+    /// Every home is sold: the owners share what is left, and the project's company closes.
+    fn wind_up(&mut self) {
+        self.staff_costs();
+        self.reserve = 0;
+        self.trouble = None;
+        let all = self.balance(Account::Project);
+        self.share_out(all);
+        self.sale = Some(0);
+        self.enter(Stage::Sold, 0);
+        self.tell("Every home is sold and the loan is paid off. The owners have shared what was left, and the project is finished.");
+        self.record();
+    }
+
+    // ---- building more after opening day ------------------------------------
+
+    /// How the owners would split a call for this much: the player first, then the investors.
+    fn split(&self, amount: Money) -> (Money, Money) {
+        let all = self.you.paid_in + self.investors.paid_in + amount;
+        let mine = (part(all, self.site.player.share) - self.you.paid_in).clamp(0, amount);
+        (mine, amount - mine)
+    }
+
+    /// Have the owners put in money on top of what they promised. The player's part has to be there.
+    fn add_capital(&mut self, amount: Money) -> Outcome {
+        self.holding_can_pay(self.split(amount).0)?;
+        self.promised = self.promised.map(|p| p.max(self.you.paid_in + self.investors.paid_in) + amount);
+        self.call(amount);
+        Ok(())
+    }
+
+    /// What it would cost to turn the village into `plan`, and who pays.
+    pub fn quote(&self, plan: Plan) -> Quote {
+        let s = self.site;
+        let mut b = plan.budget(s).minus(&self.plan.budget(s));
+        b.finance = 0;
+        let days = (plan.build_months(s, b.building()) * MONTH as f64) as u32;
+        let share = (s.loan.to_cost - self.caution()).min(self.borrow_share);
+        // The loan pays its own interest, so its size and its cost depend on each other.
+        for _ in 0..4 {
+            let years = (days + s.more.permits) as f64 / 365.0;
+            b.finance = part(b.to_fund(), share * (s.loan.fee + 0.45 * years * self.building_rate()));
+        }
+        let cost = b.to_fund();
+        let loan = part(cost, share);
+        let (you, investors) = self.split(cost - loan);
+        let flats = (plan.flat_count(s) - self.plan.flat_count(s)) as f64;
+        let rent = (plan.floor_space(s) - self.plan.floor_space(s)) * s.shops.rent * self.rent_level() + flats * self.flat_rent() * 12.0;
+        let homes = (plan.townhomes - self.plan.townhomes) as f64;
+        Quote {
+            budget: b,
+            cost,
+            loan,
+            you,
+            investors,
+            days: days + s.more.permits,
+            rent: usd(rent),
+            sales: usd(homes * self.home_price() * (1.0 - s.townhomes.selling)),
+            support: plan.welcome(s) - self.plan.welcome(s),
+        }
+    }
+
+    /// May this be added to the village today? The money is a separate question.
+    pub fn can_add(&self, plan: Plan) -> Outcome {
+        if self.stage != Stage::Open {
+            return Err(Refusal::NotNow);
+        }
+        if plan.sensible(self.site) != plan || plan == self.plan {
+            return Err(Refusal::NoRoom);
+        }
+        if self.trouble.is_some() || self.behind() > 0 {
+            return Err(Refusal::Trouble);
+        }
+        if self.addition.is_some() {
+            return Err(Refusal::Works);
+        }
+        if self.works.owed > 0 || self.loan.owed > 0 && !self.loan.permanent {
+            return Err(Refusal::FirstLoan);
+        }
+        Ok(())
+    }
+
+    /// Build one more building or row of homes. The owners pay their part now, and the bank lends
+    /// the rest as the work gets done.
+    pub fn add(&mut self, plan: Plan) -> Outcome {
+        self.can_add(plan)?;
+        let s = self.site;
+        let q = self.quote(plan);
+        let equity = q.cost - q.loan;
+        self.add_capital(equity)?;
+        // As for the first loan, the owners also promise a little more in case it is needed.
+        self.promised = self.promised.map(|p| p + part(equity, s.player.standby));
+        self.works = Loan { limit: q.loan, rate: self.building_rate(), due: self.day + s.loan.months * MONTH, ..Loan::default() };
+        self.addition = Some(Addition { plan, budget: q.budget, permits: s.more.permits, done: 0, days: q.days - s.more.permits, spent: 0, cash: equity, prelet: 0.0 });
+        self.works_bill(part(q.loan, s.loan.fee), Account::Bank);
+        self.tell(format!("You are building more. Your part was {}, and the bank lends up to {}.", money(q.you), money(q.loan)));
+        Ok(())
+    }
+
+    fn borrow_for_works(&mut self, amount: Money) {
+        self.pay(Account::Bank, Account::Project, amount);
+        self.works.owed += amount;
+    }
+
+    /// Pay for the new building: the owners' money first, then the bank's, then like any bill.
+    fn works_bill(&mut self, amount: Money, to: Account) {
+        let mut left = amount;
+        if let Some(a) = &mut self.addition {
+            let own = left.min(a.cash);
+            a.cash -= own;
+            left -= own;
+            self.pay(Account::Project, to, own);
+        }
+        let lent = left.min(self.works.limit - self.works.owed).max(0);
+        self.borrow_for_works(lent);
+        self.pay(Account::Project, to, lent);
+        self.bill(left - lent, to);
+    }
+
+    /// Interest on the loan for the new building, borrowed from the loan itself while there is room.
+    fn works_interest(&mut self) {
+        if self.works.owed == 0 {
+            if self.addition.is_none() {
+                self.works = Loan::default();
+            }
+            return;
+        }
+        self.works.rate = self.building_rate();
+        let due = part(self.works.owed, self.works.rate * MONTH as f64 / 365.0);
+        if self.day < self.works.grace {
+            let short = (due - self.free()).max(0);
+            self.borrow_for_works(short);
+        }
+        self.works_bill(due, Account::Bank);
+        self.taxable -= if self.addition.is_none() { dollars(due) * self.owned() } else { 0.0 };
+    }
+
+    /// What finishing the new building takes beyond what has been set aside and lent for it.
+    fn addition_to_finish(&self) -> Money {
+        let Some(a) = &self.addition else { return 0 };
+        let left = 1.0 - curve(a.progress());
+        let work = part(a.budget.building() + a.budget.developer_fee + a.budget.soft, left);
+        let interest = part(self.works.owed + work / 2, self.works.rate * a.days_left() as f64 / 365.0);
+        (work + interest - a.cash - (self.works.limit - self.works.owed)).max(0)
+    }
+
+    /// A day's work on the new building.
+    fn build_more(&mut self) {
+        let Some(mut a) = self.addition else { return };
+        if self.behind() > 0 {
+            // Nobody works for nothing.
+            return;
+        }
+        let b = a.budget;
+        if self.day % MONTH == 0 {
+            a.prelet = self.sign_up(a.prelet);
+            self.addition = Some(a);
+        }
+        if a.permits > 0 {
+            a.permits -= 1;
+            self.addition = Some(a);
+            self.works_bill(part(b.soft, 0.6 / self.site.more.permits as f64), Account::Bills);
+            return;
+        }
+        let before = curve(a.progress());
+        a.done += 1;
+        let share = curve(a.progress()) - before;
+        a.spent += part(b.building(), share);
+        self.addition = Some(a);
+        self.works_bill(part(b.building(), share), Account::Builders);
+        self.works_bill(part(b.soft, 0.4 * share), Account::Bills);
+        self.works_bill(part(b.developer_fee, share), Account::Development);
+        if self.certain {
+            self.works_bill(part(b.contingency, self.rough * share), Account::Builders);
+        } else if self.day % MONTH == 0 && self.dice(7) < 0.16 {
+            let extra = part(b.building(), 0.004 + 0.012 * self.dice(8));
+            self.works_bill(extra, Account::Builders);
+            self.tell(format!("The builders hit a problem: {} extra.", money(extra)));
+        }
+        if a.done >= a.days {
+            // Nothing is ever left of the owners' money, because it goes first.
+            self.addition = None;
+            self.plan = a.plan;
+            self.budget = self.budget.plus(&b);
+            self.prelet = a.prelet;
+            self.tell("The new building is finished. Now it has to fill.");
+        }
+    }
+
+    /// The loan for the new building has to be paid back.
+    fn works_loan_is_due(&mut self) {
+        let l = &self.site.loan;
+        if self.short_of_new_loan() == 0 {
+            self.take_permanent();
+        } else if !self.works.extended && self.debt() <= part(self.value(), l.extension_to_value) {
+            self.works.extended = true;
+            self.works.due = self.day + l.extension_months * MONTH;
+            self.trouble = self.trouble.filter(|t| !t.loan_due);
+            self.bill(part(self.works.owed, l.extension_fee), Account::Bank);
+            self.tell("The loan for the new building has run out. The bank still trusts the project and gives you one more year.");
+        } else if !self.trouble.is_some_and(|t| t.loan_due) {
+            let since = self.trouble.map_or(self.day, |t| t.since);
+            self.trouble = Some(Trouble { since, until: self.day + PATIENCE, loan_due: true });
+            self.tell(format!("The loan for the new building is due, and a new one would fall {} short. The bank takes the village in {PATIENCE} days unless you find a way out.", money(self.short_of_new_loan())));
+        }
+    }
+
+    // ---- improving the village ----------------------------------------------
+
+    /// Make sure the project can pay for an improvement. The owners add what is missing.
+    pub fn afford(&mut self, cost: Money) -> Outcome {
+        if self.stage != Stage::Open {
+            return Err(Refusal::NotNow);
+        }
+        if self.trouble.is_some() || self.behind() > 0 {
+            return Err(Refusal::Trouble);
+        }
+        let missing = (cost - self.free()).max(0);
+        self.add_capital(missing)
+    }
+
+    /// What an improvement would take out of the player's own pocket today.
+    pub fn own_part(&self, cost: Money) -> Money {
+        self.split((cost - self.free()).max(0)).0
+    }
+
+    /// Shade trees and benches along the sidewalks.
+    pub fn plant_trees(&mut self) -> Outcome {
+        if self.trees {
+            return Err(Refusal::Already);
+        }
+        let cost = usd(self.site.more.trees);
+        self.afford(cost)?;
+        self.bill(cost, Account::Builders);
+        self.trees = true;
+        self.goodwill += self.site.more.trees_support;
+        self.tell("New shade trees and benches line the sidewalks.");
+        Ok(())
+    }
+
+    /// A year of weekly markets on the plaza.
+    pub fn hold_market(&mut self) -> Outcome {
+        if self.day < self.market {
+            return Err(Refusal::Already);
+        }
+        let cost = usd(self.site.more.market);
+        self.afford(cost)?;
+        self.bill(cost, Account::Bills);
+        self.market = self.day + self.site.more.market_days;
+        self.tell("There is a market on the plaza every week for a year.");
         Ok(())
     }
 
@@ -781,11 +1159,13 @@ impl Venture {
 
     /// Money the project is short of each month as things stand.
     pub fn monthly_gap(&self) -> Money {
-        if self.loan.owed == 0 {
+        if self.debt() == 0 {
             return 0;
         }
         let (shops, flats) = self.income();
         let cost = if self.loan.permanent { self.loan.payment } else { part(self.loan.owed, self.loan.rate / 12.0) };
+        // While the builders are here, the loan for the new building pays its own interest.
+        let cost = cost + if self.addition.is_some() { 0 } else { part(self.works.owed, self.works.rate / 12.0) };
         (cost - usd((shops + flats) / 12.0)).max(0)
     }
 
@@ -807,10 +1187,10 @@ impl Venture {
         let need = if t.loan_due {
             self.short_of_new_loan()
         } else {
-            self.behind() + if self.stage == Stage::Open { 6 * self.monthly_gap() } else { self.to_finish() + usd(50_000.0) }
+            self.behind() + if self.stage == Stage::Open { 6 * self.monthly_gap() + self.addition_to_finish() } else { self.to_finish() + usd(50_000.0) }
         };
         // Investors who have kept their promise only add to it while there is something to save.
-        let theirs = if self.value() > self.loan.owed + self.behind() { need / 2 } else { 0 };
+        let theirs = if self.value() > self.debt() + self.behind() { need / 2 } else { 0 };
         (need - theirs, theirs)
     }
 
@@ -828,7 +1208,7 @@ impl Venture {
         // It comes on top of the promise, so it does not use the promise up.
         self.promised = self.promised.map(|p| p + mine + theirs);
         self.rescued += mine;
-        self.tell(format!("You put in another {} to keep the village{}.", money(mine), if theirs > 0 { format!(", and your investors {}", money(theirs)) } else { ". Your investors would not".to_owned() }));
+        self.tell(format!("You put in another {} to keep the project{}.", money(mine), if theirs > 0 { format!(", and your investors {}", money(theirs)) } else { ". Your investors would not".to_owned() }));
         if t.loan_due {
             self.take_permanent();
         } else {
@@ -842,7 +1222,12 @@ impl Venture {
 
     /// Would the bank rather wait than take the project?
     pub fn bank_would_wait(&self) -> bool {
-        !self.loan.eased && self.value() >= part(self.loan.owed, self.site.loan.patience)
+        !self.eased() && self.value() >= part(self.debt(), self.site.loan.patience)
+    }
+
+    /// Has the bank given time once already?
+    pub fn eased(&self) -> bool {
+        self.loan.eased || self.works.eased
     }
 
     /// Ask the bank for a year. What the project cannot pay is added to the loan.
@@ -850,19 +1235,25 @@ impl Venture {
         if self.trouble.is_none() {
             return Err(Refusal::NotNow);
         }
-        if self.loan.eased {
+        if self.eased() {
             return Err(Refusal::Already);
         }
         if !self.bank_would_wait() {
-            return Err(Refusal::BankSaysNo { worth: self.value(), owed: self.loan.owed });
+            return Err(Refusal::BankSaysNo { worth: self.value(), owed: self.debt() });
         }
         let year = self.site.loan.extension_months * MONTH;
-        let late = std::mem::take(&mut self.behind[Account::Bank as usize]) + part(self.loan.owed, self.site.loan.extension_fee);
-        self.borrow(late);
+        let late = std::mem::take(&mut self.behind[Account::Bank as usize]) + part(self.debt(), self.site.loan.extension_fee);
+        if self.works.owed > 0 {
+            self.borrow_for_works(late);
+        } else {
+            self.borrow(late);
+        }
         self.pay(Account::Project, Account::Bank, late);
-        self.loan.eased = true;
-        self.loan.grace = self.day + year;
-        self.loan.due = self.loan.due.max(self.day + year);
+        for l in [&mut self.loan, &mut self.works].into_iter().filter(|l| l.owed > 0) {
+            l.eased = true;
+            l.grace = self.day + year;
+            l.due = l.due.max(self.day + year);
+        }
         self.tell("The bank gives you a year. Interest you cannot pay is added to the loan.");
         // Builders and others still want their money.
         self.trouble = self.trouble.filter(|_| self.behind() > 0).map(|t| Trouble { loan_due: false, ..t });
@@ -888,6 +1279,13 @@ impl Venture {
         if self.behind() > 0 {
             self.catch_up();
         }
+        if self.stage == Stage::Open && self.debt() == 0 && self.behind[Account::Bank as usize] == 0 {
+            // A bank that is owed nothing has nothing to take. Late bills are paid as rent comes in.
+            if self.trouble.take().is_some() {
+                self.tell("The bank has been paid back in full, so it cannot take the village any more.");
+            }
+            return;
+        }
         let behind = self.behind();
         match self.trouble {
             None if behind > 0 => {
@@ -897,6 +1295,11 @@ impl Venture {
             Some(t) if behind == 0 && !t.loan_due => {
                 self.trouble = None;
                 self.tell("The project has caught up with its bills.");
+            }
+            // Homes that were sold in time have paid the loan that was due.
+            Some(t) if behind == 0 && t.loan_due && [self.loan, self.works].iter().all(|l| l.owed == 0 || self.day < l.due) => {
+                self.trouble = None;
+                self.tell("The loan that was due has been paid off.");
             }
             Some(t) if self.day >= t.until => self.lose(),
             _ => {}
@@ -909,11 +1312,12 @@ impl Venture {
         let price = part(self.value(), self.site.loan.auction);
         self.pay(Account::Customers, Account::Project, price);
         self.reserve = 0;
-        let owed = self.loan.owed.min(self.free());
+        self.addition = None;
+        let owed = self.debt().min(self.free());
         self.pay(Account::Project, Account::Bank, owed);
         self.catch_up();
         self.behind = [0; ACCOUNTS];
-        self.loan = Loan::default();
+        (self.loan, self.works) = (Loan::default(), Loan::default());
         self.trouble = None;
         let left = self.free();
         self.share_out(left);
@@ -921,9 +1325,9 @@ impl Venture {
         self.taxable -= dollars(self.you.capital);
         self.enter(Stage::Lost, 0);
         self.tell(if left > 0 {
-            format!("The bank has taken the village and auctioned it for {}. After the debts, its owners share {}.", money(price), money(left))
+            format!("The bank has taken the project and auctioned it for {}. After the debts, its owners share {}.", money(price), money(left))
         } else {
-            "The bank has taken the village. Your holding company and its other money are safe, but what you put in is gone.".to_owned()
+            "The bank has taken the project. Your holding company and its other money are safe, but what you put in is gone.".to_owned()
         });
         self.record();
     }
@@ -932,6 +1336,10 @@ impl Venture {
 
     /// Chance that the city picks this proposal.
     pub fn selection_odds(&self) -> f64 {
+        // A private seller takes the asking price.
+        if self.site.land.ready {
+            return 1.0;
+        }
         logistic((self.plan.fit(self.site) - 45.0) / 10.0 + (self.support - 50.0) / 15.0 + 0.5)
     }
 
@@ -952,6 +1360,11 @@ impl Venture {
 
     pub fn bays(&self) -> u32 {
         (self.plan.floor_space(self.site) / self.site.shops.bay).round() as u32
+    }
+
+    /// Homes that find a buyer in a month, while there are any left.
+    pub fn home_pace(&self) -> f64 {
+        self.site.townhomes.per_month * self.warmth() * (self.site.swings.home_sales * self.swing + 8.0 * self.home_cut).exp()
     }
 
     // ---- a day ------------------------------------------------------------
@@ -989,10 +1402,7 @@ impl Venture {
         }
         if matches!(self.stage, Stage::Design | Stage::Ready | Stage::Closing | Stage::Clearing | Stage::Building) && self.day % MONTH == 0 {
             // Chains sign early and in bulk; local shops take longer to make up their minds.
-            let (pace, most) = if self.plan.local_first { (0.020, 0.45) } else { (0.035, 0.65) };
-            self.prelet += pace * self.warmth() * (w.signing * self.swing).exp() * (1.0 - self.prelet / most).max(0.0) * 1.5;
-            // In bad times some who signed go under or change their minds before they move in.
-            self.prelet *= 1.0 - w.walk_away * (-self.swing).max(0.0);
+            self.prelet = self.sign_up(self.prelet);
             self.signed = self.signed.max(self.prelet);
             if self.signed - self.prelet > 0.05 {
                 self.signed = self.prelet;
@@ -1008,6 +1418,18 @@ impl Venture {
         }
     }
 
+    /// The share of unbuilt shops that has been let, a month later.
+    fn sign_up(&self, mut prelet: f64) -> f64 {
+        if self.site.shops.most == 0 {
+            return 0.0;
+        }
+        let w = &self.site.swings;
+        let (pace, most) = if self.plan.local_first { (0.020, 0.45) } else { (0.035, 0.65) };
+        prelet += pace * self.warmth() * (w.signing * self.swing).exp() * (1.0 - prelet / most).max(0.0) * 1.5;
+        // In bad times some who signed go under or change their minds before they move in.
+        prelet * (1.0 - w.walk_away * (-self.swing).max(0.0))
+    }
+
     fn design_days(&self) -> u32 {
         self.site.days.design + if self.plan.keep_school { self.site.school.extra_days } else { 0 }
     }
@@ -1019,8 +1441,10 @@ impl Venture {
             Stage::Clearing | Stage::Building => aim -= if self.early_plaza { 2.0 } else { 6.0 },
             Stage::Open => {
                 // A lively village is popular; empty shopfronts are not.
-                let empty = 1.0 - self.shops.let_bays as f64 / self.shops.bays.max(1) as f64;
-                aim += 8.0 - 25.0 * (empty - 0.15).max(0.0);
+                let empty = if self.shops.bays == 0 { 0.0 } else { 1.0 - self.shops.let_bays as f64 / self.shops.bays as f64 };
+                aim += 8.0 - 25.0 * (empty - 0.15).max(0.0) - self.nuisance;
+                aim -= if self.addition.is_some() { self.site.more.noise } else { 0.0 };
+                aim += if self.day < self.market { self.site.more.market_support } else { 0.0 };
             }
             _ => {}
         }
@@ -1046,11 +1470,16 @@ impl Venture {
                 if self.certain || self.dice(1) < self.selection_odds() {
                     self.pursue(usd(self.site.pursuit.diligence));
                     self.enter(Stage::Diligence, days.diligence);
-                    self.tell("The city has picked you. Next come the soil, title and environmental checks.");
+                    let who = if self.site.land.ready { "The seller has agreed" } else { "The city has picked you" };
+                    self.tell(format!("{who}. Next come the soil, title and environmental checks."));
                 } else {
                     self.enter(Stage::Planning, 0);
                     self.tell("The city picked somebody else, but their deal fell through. You can bid again.");
                 }
+            }
+            Stage::Diligence if self.site.land.ready => {
+                self.enter(Stage::Design, self.design_days());
+                self.tell("The site checks out, and what you plan is allowed here, so there is no vote. Your investors are in, and the architects have started.");
             }
             Stage::Diligence => {
                 self.pursue(usd(self.site.pursuit.rezoning));
@@ -1088,7 +1517,7 @@ impl Venture {
             Stage::Clearing => {
                 self.build_clearing();
                 self.enter(Stage::Building, 0);
-                self.tell(if self.plan.keep_school { "The back wing is down. Restoration of the old school has begun." } else { "The old school has been cleared. Foundations are going in." });
+                self.tell(if self.plan.keep_school { "The back wing is down. Restoration of the old school has begun." } else if self.site.school.floor_area > 0.0 { "The old school has been cleared. Foundations are going in." } else { "The ground is ready. Foundations are going in." });
             }
             _ => {}
         }
@@ -1151,7 +1580,12 @@ impl Venture {
             self.opened = Some(self.day);
             self.enter(Stage::Open, 0);
             self.goodwill += 4.0;
-            self.tell("Deep Creek Village is open. The shops and homes now have to fill.");
+            let next = match (self.plan.buildings > 0, self.plan.homes(self.site) > 0) {
+                (true, true) => "The shops and homes now have to fill.",
+                (true, false) => "The shops now have to fill.",
+                _ => "The homes now have to find buyers.",
+            };
+            self.tell(format!("{} is open. {next}", self.site.name));
         }
     }
 
@@ -1220,7 +1654,7 @@ impl Venture {
         self.flats_net += usd(self.flats_let * self.flat_rent() * 12.0 / 365.0 * (1.0 - s.flats.running));
         // Homes sell faster when neighbors speak well of the place and when times are good.
         let before = self.homes_sold.floor();
-        let rate = s.townhomes.per_month * pace * (w.home_sales * self.swing + 8.0 * self.home_cut).exp();
+        let rate = self.home_pace();
         self.homes_sold = (self.homes_sold + rate / MONTH as f64).min(self.plan.townhomes as f64);
         let sold = self.homes_sold.floor() - before;
         if sold > 0.0 {
@@ -1228,14 +1662,23 @@ impl Venture {
             let costs = part(price, s.townhomes.selling);
             self.pay(Account::Customers, Account::Project, price);
             self.pay(Account::Project, Account::Bills, costs);
-            let to_bank = if self.loan.permanent { 0 } else { (price - costs).min(self.loan.owed) };
+            // The newest loan is the first to be paid off.
+            let to_works = (price - costs).min(self.works.owed);
+            self.pay(Account::Project, Account::Bank, to_works);
+            self.works.owed -= to_works;
+            let to_bank = if self.loan.permanent { 0 } else { (price - costs - to_works).min(self.loan.owed) };
             self.pay(Account::Project, Account::Bank, to_bank);
             self.loan.owed -= to_bank;
             let made = sold * (s.townhomes.size * s.townhomes.cost * (1.0 + s.site.soft + s.site.contingency + s.player.developer_fee));
             self.taxable += (dollars(price - costs) - made) * self.owned();
         }
+        self.build_more();
         if self.day % MONTH == 0 {
             self.month_end();
+        }
+        // Where there are only homes, nothing is left to own once they are sold.
+        if self.plan.buildings == 0 && self.homes_sold >= self.plan.townhomes as f64 && self.addition.is_none() && self.debt() == 0 && self.behind() == 0 {
+            self.wind_up();
         }
     }
 
@@ -1243,7 +1686,9 @@ impl Venture {
         let s = self.site;
         let empty = (self.shops.bays - self.shops.let_bays) as f64 * s.shops.bay * s.site.tax_per_empty_shop / 12.0;
         let rents = self.shops_net + self.flats_net;
-        self.pay(Account::Customers, Account::Project, rents);
+        self.pay(Account::Customers, Account::Project, rents.max(0));
+        // In a bad month the shops cost more than they bring in.
+        self.bill((-rents).max(0), Account::Bills);
         let fee = part(rents.max(0), s.player.management_fee);
         self.bill(fee, Account::Management);
         self.bill(usd(empty), Account::Bills);
@@ -1268,8 +1713,14 @@ impl Venture {
         }
         if self.loan.owed == 0 && !self.loan.permanent {
             self.loan = Loan::default();
+            // Nothing has to be put aside once there is no other loan.
+            if self.works.owed == 0 {
+                self.reserve = 0;
+            }
         }
-        if self.loan.permanent || self.loan.owed == 0 {
+        self.works_interest();
+        // Owners wait for their money while something is being built or its loan is open.
+        if (self.loan.permanent || self.loan.owed == 0) && self.addition.is_none() && self.works.owed == 0 {
             if self.day % (3 * MONTH) == 0 && self.behind() == 0 {
                 let spare = self.spare();
                 self.share_out(spare);
@@ -1277,6 +1728,8 @@ impl Venture {
         }
         if self.loan.owed > 0 && self.day >= self.loan.due {
             self.loan_is_due();
+        } else if self.works.owed > 0 && self.day >= self.works.due && self.addition.is_none() {
+            self.works_loan_is_due();
         }
     }
 
@@ -1291,12 +1744,17 @@ impl Venture {
             // It counts as an answer to a loan that was already due.
             self.trouble = self.trouble.filter(|t| !t.loan_due);
             self.bill(part(self.loan.owed, l.extension_fee), Account::Bank);
-            self.tell("The building loan has run out before the village earns enough for a long-term one. The bank still trusts the project and gives you one more year.");
+            self.tell("The building loan has run out before the project earns enough for a long-term one. The bank still trusts the project and gives you one more year.");
         } else if !self.trouble.is_some_and(|t| t.loan_due) {
             let since = self.trouble.map_or(self.day, |t| t.since);
             self.trouble = Some(Trouble { since, until: self.day + PATIENCE, loan_due: true });
-            self.tell(format!("The loan is due, and a new one would fall {} short. The bank takes the village in {PATIENCE} days unless you find a way out.", money(self.short_of_new_loan())));
+            self.tell(format!("The loan is due, and a new one would fall {} short. The bank takes the project in {PATIENCE} days unless you find a way out.", money(self.short_of_new_loan())));
         }
+    }
+
+    /// Does the tax year end tonight?
+    pub(super) fn year_ends(&self) -> bool {
+        self.date_on(self.day + 1).year != self.date().year
     }
 
     fn settle_taxes(&mut self) {
@@ -1311,12 +1769,11 @@ impl Venture {
     }
 
     fn record(&mut self) {
-        let start = usd(self.site.player.cash);
         self.months.push(Month {
             day: self.day,
-            player: self.balance(Account::Holding) - start - self.tax_due,
+            player: self.gain(),
             investors: self.investors.received - self.investors.paid_in,
-            loan: self.loan.owed,
+            loan: self.debt(),
             value: self.value(),
             holding: self.balance(Account::Holding),
             support: self.support as f32,
@@ -1400,7 +1857,7 @@ impl Venture {
             v.budget = v.plan.budget(v.site);
         }
         v.refused = None;
-        let bays = v.bays();
+        let mut bays = v.bays();
         let mut worth = 0;
         let limit = v.day + 25 * 365;
         let mut began = None;
@@ -1431,6 +1888,11 @@ impl Venture {
                 Some(day) => {
                     let most = 0.92 + w.shops_let * v.swing.min(0.0) - slump.map_or(0.0, |s| s.empty);
                     let now = share.get_or_insert(v.prelet);
+                    if v.bays() != bays {
+                        // A new building has opened, and the tenants it had already signed move in.
+                        *now = (*now * bays as f64 + v.prelet * (v.bays() - bays) as f64) / v.bays() as f64;
+                        bays = v.bays();
+                    }
                     let pace = 0.07 * slump.map_or(1.0, |s| s.pace) / MONTH as f64;
                     *now += (most - *now).clamp(-pace, pace * v.warmth() * (w.signing * v.swing).exp());
                     v.ordinary_shops(day, bays, *now)
@@ -1442,7 +1904,7 @@ impl Venture {
                 let _ = v.rescue();
             }
             if let Some(day) = v.opened {
-                if v.day % MONTH == 0 && !v.loan.permanent {
+                if v.day % MONTH == 0 && v.can_refinance() {
                     let _ = v.refinance();
                 }
                 if v.day == day + 3 * 365 {
@@ -1454,13 +1916,19 @@ impl Venture {
                 }
             }
         }
+        if v.stage == Stage::Sold && v.tax_due > 0 {
+            v.step(ShopDay::default());
+        }
+        if worth == 0 && v.stage == Stage::Sold {
+            worth = usd(v.homes_sold * v.home_price() * (1.0 - v.site.townhomes.selling));
+        }
         v.record();
         let flow = |pick: fn(&Month) -> Money| v.months.windows(2).map(|w| dollars(pick(&w[1]) - pick(&w[0]))).collect::<Vec<_>>();
         Outlook {
             cost: v.budget.total(),
             worth,
             player_in: v.you.paid_in,
-            player_out: v.balance(Account::Holding) - usd(v.site.player.cash) + v.you.paid_in,
+            player_out: v.balance(Account::Holding) + v.balance(Account::Outside) + v.you.paid_in,
             opened: v.opened,
             first_rent: v.first_rent,
             first_payout: v.first_payout,

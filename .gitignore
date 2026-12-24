@@ -4,3 +4,11 @@ config/user.toml
 .codemap/
 .claude/settings.local.json
 .env*
+
+# Made by tools/make_city.py from city maps that may not be shared.
+assets/cities/*/lots.csv
+
+# The land around lots, downloaded by the game the first time somebody plans to build there.
+assets/cities/*/around/
+
+__pycache__/

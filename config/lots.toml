@@ -1,0 +1,39 @@
+# What it takes to build on an empty lot, wherever it is. Everything the lot does not decide comes from
+# the site file named in `like`, whose figures are for the same city. Sizes on the ground are in metres.
+#
+# Everything marked "est." is a judgement made for the game. The lots, their size, their outline and
+# their streets are real, but nobody has said that they are for sale. Prices are guesses, not appraisals.
+
+[chesapeake-va]
+like = "deep-creek"
+credit = "City of Chesapeake, U.S. Census Bureau"   # whom to thank for the lots and streets
+seller = "corner-lot"         # the site whose private seller, waiting times and costs before building are used
+
+[chesapeake-va.size]
+most = 8.0                    # hectares (20 acres), est.; anything larger is more than one project
+side = 3.0                    # left free along the edge, est.; the ordinance asks 15 ft (4.6 m) only beside rows of homes
+curb = 30.0                   # the farthest a lot's edge may be from the middle of its street, est.
+
+[chesapeake-va.shops]
+least = 4_000                 # square feet in the smallest building worth putting up, est.
+small = 0.16                  # how rent per square foot rises as shops get smaller, est.: 40 at 650 sq ft next to 35 at 1,500
+
+[chesapeake-va.homes]
+per_hectare = 25              # about 10 an acre, est.
+most = 48                     # in one project, est.
+
+[chesapeake-va.land]
+shops = 100                   # dollars per square foot of shops that fit, est.: 136 George Washington Hwy N asks 530,000 for room for 5,200
+homes = 0.15                  # share of what the homes will sell for, est.
+spare = 40_000                # dollars per acre that nothing fits on, est.
+
+[chesapeake-va.place]         # how rents and prices differ within a city, next to the site named in `like`
+rent = 0.5                    # power of the customers each shop worker can reach there, est.
+rents = [0.75, 1.35]          # the least and the most that makes of it, est.
+income = 0.5                  # power of what the neighbors earn, for the price of homes, est.
+prices = [0.7, 1.6]           # est.
+
+[chesapeake-va.work]
+per_acre = 200_000            # driveways, water, power and drains, est.
+least = 60_000                # est.
+patio = 20_000                # est.

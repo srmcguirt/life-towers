@@ -27,25 +27,68 @@ Other ways to start:
 
 ```bash
 cargo run --release -- --until open                 # Deep Creek, a year after opening
+cargo run --release -- --until settled              # Deep Creek, ready for a third building
+cargo run --release -- --until open --second        # the same, with shops on the lot next door
 cargo run --release -- --until trouble --seed 52    # the loan comes due in a slump
 cargo run --release -- --start 1                    # office towers, starting in a small town
+cargo run --release -- --map auckland-new-lynn      # look around New Lynn, Auckland (map only, nothing to build yet)
 cargo test --release                                # all tests
 ```
+
+## Playing Deep Creek
+
+The dock along the bottom has three groups. One panel is open at a time, and Esc shuts it.
+
+| Group | Buttons | Keys |
+|---|---|---|
+| Build | Shops, Homes, Outdoors, Improve | 1 to 4 |
+| Manage | Tenants, Money, Neighbors | 5 to 7 |
+| Look | Map, City, Results | 8, 9, 0 |
+
+Drag the map to move, right-drag or press Q and E to turn it, and scroll to zoom. Space runs and pauses the game. The round pieces on the map open the panel they stand for.
+
+Press the project's name at the top left for your other projects and land for sale. All projects share your cash, the calendar and the economy, but each has its own company and loan. The empty lot next to the school is the second place to build.
 
 ## Where things are
 
 - `src/`: the simulation. `src/site/` is the real-place project, and `src/gui/` is everything on screen.
-- `config/`: every number the game uses. `config/sites/deep-creek.toml` names the source of each figure or marks it as an estimate.
-- `data/`: US employment, business survival and trade figures.
+- `src/gui/real/`: Deep Creek, painted from the real layout. `ink.wesl` does the light and color, and `lines.wesl` the brush marks and thin dark lines.
+- `config/`: every number the game uses. `config/sites/` names the source of each figure or marks it as an estimate.
+- `src/city/`: the city around the projects: people, homes, jobs, roads, services, zoning and empty lots.
+- `data/`: US employment, business survival and trade figures. `data/cities/` holds one file for each city.
 - `examples/`: experiments that play many games and print the results.
-- `tools/make_site.py`: builds the map of a real place from public data.
+- `tools/make_site.py`: builds the map of a real place from public data. `tools/make_site_nz.py` does the same for a place in Auckland, New Zealand, and also lists every lot with its zone.
+- `tools/make_city.py`: builds a city file for any US county from public data.
+
+## Empty lots
+
+You can build on the real empty lots of Chesapeake. Press **City**, then **City map**, and click a dot to see what fits there and what it might cost. The lots, their outlines and their streets are real, but the prices are guesses, and nobody has said that a lot is for sale.
+
+The city shares its parcel map under [CC BY-NC-ND 4.0](https://catalog.data.gov/dataset/parcels-627cf), so the list is not part of this repository. Make your own copy with:
+
+```bash
+python3 tools/make_city.py chesapeake-va --lots
+```
+
+When you start planning on a lot, the game downloads the real land around it: buildings, roads, water, woods and shops in a square of 3 km. That needs the web and takes a few seconds, and happens once for each lot. The copy stays in `assets/cities/chesapeake-va/around/` and is not updated, so a place does not change while you build there. Delete a lot's file there to fetch it again. The ground is drawn level, and trees stand where satellites saw woods, not each in its real place. Buildings without a known height get a usual one for their size.
 
 ## Map data and credits
 
 - Streets, buildings, water and shops: © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright). `assets/sites/deep-creek/map.json` contains data from OpenStreetMap, available under the [Open Database License](https://opendatacommons.org/licenses/odbl/).
-- Aerial photo: USGS and USDA, The National Map.
+- Aerial photo, used to place the trees: USGS and USDA, The National Map.
 - Heights of ground, buildings and trees: USGS 3D Elevation Program.
+- People, homes, incomes and jobs: U.S. Census Bureau (American Community Survey and LEHD).
+- Cars a day on main roads: Federal Highway Administration (HPMS).
+- Land around the empty lots: © OpenStreetMap contributors, [Overture Maps Foundation](https://overturemaps.org). Woods, crops and wetland: © ESA WorldCover project, contains modified Copernicus Sentinel data processed by the ESA WorldCover consortium (CC BY 4.0). The game downloads this itself, and none of it is in this repository.
+- Streets beside the empty lots: U.S. Census Bureau (TIGERweb).
 - Outline of the plot: City of Chesapeake open data.
+- Fonts: Barlow and Barlow Condensed by Jeremy Tribby, under the SIL Open Font License (`assets/fonts/OFL.txt`).
+- New Lynn, Auckland (`assets/sites/auckland-new-lynn/`), changed to fit the game:
+  - Lots and building outlines: © Toitū Te Whenua Land Information New Zealand, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+  - Zones: Auckland Council, Auckland Unitary Plan, CC BY 4.0. The council calls them indicative only.
+  - Heights: Auckland LiDAR 2024 by Woolpert for Auckland Council and Regional Software Holdings, by way of Land Information New Zealand, CC BY 4.0.
+  - Aerial photo: Auckland 0.075 m photos 2024-2025 by Aerial Surveys for Auckland Council, by way of Land Information New Zealand, CC BY 4.0.
+  - Streets, water and places: © OpenStreetMap contributors, Open Database License.
 - Pixel art for the office towers: made with PixelLab.
 
-This is a game about a real place, not an appraisal, investment advice or a proposal to the city. It is not connected to the City of Chesapeake.
+This is a game about a real place, not an appraisal, investment advice or a proposal to the city. It is not connected to the City of Chesapeake or Auckland Council.

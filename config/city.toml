@@ -1,0 +1,48 @@
+# How a city works, for every city. The figures of one real city are in data/cities/, made by
+# tools/make_city.py from US government counts. "est." marks a judgement made for the game.
+
+[travel]
+detour = 1.3                  # road distance next to the straight line, est.
+speed = 45.0                  # km an hour on local main roads without a queue, est.
+start = 3.0                   # minutes to get in the car, park and walk, on any trip, est.
+reach = 25.0                  # km; nobody goes further for the shops counted here, est.
+household_trips = 3.46        # car trips a day per household (National Household Travel Survey 2022, table 2-8)
+job_trips = 2.0               # car trips a day that end or start at a job, est.
+shop_trips = 40.0             # car trips a day per 1,000 sq ft of shops, est.
+nearby = 4.0                  # km over which trips fill the same roads, est.
+per_lane = 9_000.0            # cars a day a lane carries before it is full, est.
+queue = 0.15                  # Bureau of Public Roads: time = free time x (1 + 0.15 x (cars / room)^4)
+queue_power = 4.0             # same
+
+[shopping]
+# Minutes that make somebody about a third as likely to go. The game's eight trades: shops,
+# tech, finance, cafes and restaurants, freight offices, clinics, consulting, property. est.
+patience = [6.0, 25.0, 12.0, 6.0, 25.0, 12.0, 25.0, 15.0]
+at_work = 0.15                # share of spending done near work instead of home, est.
+floor_per_job = 500.0         # sq ft of shop per person working there, est.
+
+[homes]
+slump = 14.0                  # building at the bottom of a slump like 2008's is exp(-14 x 0.036) = 60% of normal, est.
+needs_room = 0.02             # empty homes a neighborhood keeps for people moving, est.
+per_km2 = 40.0                # homes that zoning still allows on each square km at the start, est.
+most = 0.3                    # ... but no more than this share of the homes there now: much open land is farm, swamp or park, est.
+appeal_queue = 1.5            # how much a doubling of driving time puts movers off, est.
+appeal_services = 0.5         # same, for services with twice as many people to look after, est.
+
+[services]
+catch_up = 3.0                # years for schools, clinics and city offices to follow the people, est.
+nearby = 6.0                  # km, est.
+
+[zoning]
+tight = 0.03                  # a neighborhood asks for more homes when less than this share is left to build, est.
+grant = 0.08                  # how many more homes a yes allows, as a share of those there, est.
+usual = 0.6                   # chance of a yes where roads and services cope as they do now, est.
+strain = 3.0                  # how fast that chance falls as they get worse, est.
+
+[lots]
+sold = 0.04                   # share of the empty lots that other builders take in a normal year, est.
+
+[project]
+# What a project does to its neighbors' opinion, in points out of 100, est.
+queue = 60.0                  # for each doubling of driving time that it causes
+crowding = 30.0               # for each doubling of people per school, clinic and office
