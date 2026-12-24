@@ -45,7 +45,7 @@ table!(Lender { name: String, shops: f64, days: u32, loan: f64, rate: f64, years
 table!(Street { name: String, markets: u32, days: u32, custom: f64 });
 table!(College { name: String, days: u32, lends: u32, skill: f64 });
 table!(Partners {
-    least: f64, kept: f64, broken: f64, others: f64, recover: f64, lasted: f64, closed: f64, word: f64, opinion: f64, rest: u32, warnings: Vec<u32>,
+    least: f64, kept: f64, broken: f64, others: f64, recover: f64, lasted: f64, closed: f64, word: f64, opinion: f64, rest: u32, cheaper: f64, slower: f64, warnings: Vec<u32>,
     office: Office, center: Center, lender: Lender, street: Street, college: College,
 });
 table!(Economy { credit: f64, rent: f32, scarcity: f32, demand: f32, viewings: f32, local: [f32; NS] });

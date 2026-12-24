@@ -135,7 +135,13 @@ impl Village {
         let mut cfg = self.world.cfg.clone();
         cfg.sectors.output_per_head = self.skill.map(|s| s * trained);
         cfg.sectors.external_demand = std::array::from_fn(|s| self.demand[s] * warmth * custom[s] as f32);
+        cfg.lease.applicant_rate = self.venture.site.economy.viewings * self.venture.haste() as f32;
         self.world.set_config(cfg);
+        // Tenants bargain harder with a landlord who breaks promises.
+        let ask = 1.0 - self.venture.rent_lost() as f32;
+        for shop in self.shops() {
+            let _ = self.world.set_ask(shop, ask);
+        }
     }
 
     /// Fit out, renovate, join or split an empty shop. The project pays, and its owners add what

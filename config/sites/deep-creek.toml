@@ -155,6 +155,8 @@ lasted = 2                    # trust when a business they brought gets through 
 closed = 2                    # and lost when it does not, est.
 word = 1.0                    # local support from each partner who speaks up for you, est.
 opinion = 0.05                # and for every point of trust above or below 50, est.
+cheaper = 0.25                # how much less rent new tenants pay where no partner trusts you at all, est.; less so with more trust
+slower = 0.5                  # and how much slower shops sign up or ask for space there, est.
 rest = 365                    # days between one promise to a partner and the next, est.
 warnings = [180, 60]          # days before the date that you are reminded
 
