@@ -22,16 +22,18 @@ pub const UPPER: f32 = 3.5;
 const WHITE: Tint = [0.93, 0.92, 0.89];
 const DARK: Tint = [0.16, 0.17, 0.18];
 const PANE: Tint = [0.13, 0.17, 0.20];
+/// A window with somebody home.
+const LAMP: Tint = [1.0, 0.74, 0.36];
 const CONCRETE: Tint = [0.72, 0.71, 0.68];
 const PLYWOOD: Tint = [0.70, 0.58, 0.40];
 const BRICK: Tint = [0.60, 0.37, 0.30];
 /// The player's own roofs stand out from the neighbors'.
-const SHOP_ROOF: Tint = [1.0, 0.82, 0.10];
-const HOME_ROOF: Tint = [0.93, 0.18, 0.15];
-const COUNTRY: Tint = [0.66, 0.88, 0.34];
+const SHOP_ROOF: Tint = [0.98, 0.76, 0.30];
+const HOME_ROOF: Tint = [0.92, 0.36, 0.30];
+const COUNTRY: Tint = [0.46, 0.64, 0.32];
 /// Beyond the map.
-const FOREST: Tint = [0.10, 0.50, 0.26];
-const ROAD: Tint = [0.99, 0.94, 0.80];
+const FOREST: Tint = [0.20, 0.38, 0.26];
+const ROAD: Tint = [0.67, 0.63, 0.65];
 
 pub struct Land {
     pub map: SiteMap,
@@ -270,7 +272,7 @@ impl Land {
         let mut r = Dice((c[0] * 7.0 + c[1] * 131.0) as i32 as u32 | 1);
         r.next();
         let homely = size < 420.0 && !matches!(b.kind.as_str(), "commercial" | "retail" | "church" | "school");
-        const ROOFS: [Tint; 6] = [[0.98, 0.95, 0.86], [0.66, 0.84, 0.93], [0.93, 0.84, 0.66], [0.80, 0.80, 0.90], [0.60, 0.78, 0.80], [0.98, 0.98, 0.96]];
+        const ROOFS: [Tint; 6] = [[0.60, 0.50, 0.52], [0.50, 0.50, 0.60], [0.68, 0.57, 0.50], [0.57, 0.55, 0.60], [0.46, 0.50, 0.56], [0.74, 0.67, 0.62]];
         let roof = ROOFS[((c[0] * 3.1 + c[1] * 1.7).abs() as usize) % 6];
         let tint = if homely {
             [[0.93, 0.92, 0.88], [0.88, 0.85, 0.77], [0.74, 0.78, 0.82], [0.80, 0.74, 0.66], [0.70, 0.46, 0.38], [0.79, 0.82, 0.75]][(r.next() * 5.99) as usize]
@@ -281,6 +283,16 @@ impl Land {
         for k in 0..ring.len() {
             let (p, q) = (ring[k], ring[(k + 1) % ring.len()]);
             kit.quad(Mat::Boards, [at(p, foot - 1.0), at(q, foot - 1.0), at(q, top), at(p, top)], tint);
+            // A few windows, some of them lit.
+            let len = (q[0] - p[0]).hypot(q[1] - p[1]);
+            let d = [(q[0] - p[0]) / len, (q[1] - p[1]) / len];
+            for i in 0..(len / 3.6) as usize {
+                let t = (i as f32 + 0.5) * len / (len / 3.6).floor();
+                let on = |s: f32, y: f32| at([p[0] + d[0] * (t + s) + d[1] * 0.05, p[1] + d[1] * (t + s) - d[0] * 0.05], y);
+                let (stuff, shade) = if r.next() < 0.35 { (Mat::Light, LAMP) } else { (Mat::Glass, PANE) };
+                let (low, high) = (foot + 0.9, (foot + 2.2).min(top - 0.1));
+                kit.small(|kit| kit.quad(stuff, [on(-0.6, low), on(0.6, low), on(0.6, high), on(-0.6, high)], shade));
+            }
         }
         let rise = b.ridge - b.eaves;
         let long = (0..ring.len()).map(|k| (ring[k], ring[(k + 1) % ring.len()])).max_by(|a, b| {
@@ -711,11 +723,11 @@ impl Land {
                     let o = Openings { count: 2, width: part / 2.0 - 1.1, sill: 0.45, head: 3.25, panes: (4, 1), frame: DARK };
                     kit.windowed(stuff, a, b, foot, foot + GROUND, tint, o, |w| {
                         let bay = 2 * k + if i == 0 { w } else { 1 - w };
-                        if tenants[bay].is_some() { (Mat::Glass, [0.30, 0.27, 0.21]) } else { (Mat::Plain, [0.80, 0.74, 0.62]) }
+                        if tenants[bay].is_some() { (Mat::Light, LAMP) } else { (Mat::Plain, [0.80, 0.74, 0.62]) }
                     });
                     if flats {
                         let o = Openings { count: 4, width: 1.5, sill: 0.35, head: 2.65, panes: (2, 2), frame: if tint[0] > 0.8 { DARK } else { WHITE } };
-                        kit.windowed(stuff, a, b, foot + GROUND, roof, tint, o, |_| (Mat::Glass, PANE));
+                        kit.windowed(stuff, a, b, foot + GROUND, roof, tint, o, |w| if (w * 5 + k * 3 + i + building) % 7 < 3 { (Mat::Light, LAMP) } else { (Mat::Glass, PANE) });
                     }
                 } else {
                     kit.wall(stuff, a, b, foot, roof, tint);
@@ -744,7 +756,7 @@ impl Land {
             let c = tower.corners();
             let o = Openings { count: 2, width: 1.5, sill: 0.4, head: 2.2, panes: (2, 2), frame: WHITE };
             for i in 0..4 {
-                kit.windowed(Mat::Boards, c[i], c[(i + 1) % 4], y + 3.4, y + 6.2, WHITE, o, |_| (Mat::Glass, PANE));
+                kit.windowed(Mat::Boards, c[i], c[(i + 1) % 4], y + 3.4, y + 6.2, WHITE, o, |_| (Mat::Light, LAMP));
             }
             kit.gable(Mat::Metal, &tower, y + 6.2, y + 8.8, 0.5, HOME_ROOF, (Mat::Boards, WHITE));
         }
@@ -791,7 +803,7 @@ impl Land {
                     let o = Openings { count: 2, width: 1.15, sill: 0.8, head: 2.45, panes: (2, 2), frame: WHITE };
                     for f in 0..2 {
                         let y = foot + floor * f as f32;
-                        kit.windowed(stuff, a, b, y, if f == 0 { y + floor } else { eaves + 0.05 }, tint, o, |_| (Mat::Glass, PANE));
+                        kit.windowed(stuff, a, b, y, if f == 0 { y + floor } else { eaves + 0.05 }, tint, o, |w| if ((before + h) as u32) < look.sold && (w * 3 + f * 2 + h * 5 + i) % 5 < 2 { (Mat::Light, LAMP) } else { (Mat::Glass, PANE) });
                     }
                 }
             }
@@ -923,7 +935,7 @@ impl Land {
     fn lamp(&self, kit: &mut Kit, p: Point) {
         let y = self.surface(p);
         kit.bar(Mat::Metal, at(p, y), at(p, y + 4.2), 0.12, DARK);
-        kit.block(Mat::Plain, &Lot { at: p, long: 0.5, deep: 0.5, turn: 0.0 }, y + 4.2, y + 4.6, WHITE);
+        kit.block(Mat::Light, &Lot { at: p, long: 0.5, deep: 0.5, turn: 0.0 }, y + 4.2, y + 4.6, LAMP);
     }
 
     fn crane(&self, kit: &mut Kit, p: Point, high: f32, turn: f32) {
@@ -980,7 +992,7 @@ pub fn car(kit: &mut Kit, l: &Lot, y: f32, seed: u32) {
 }
 
 fn car_parts(kit: &mut Kit, l: &Lot, y: f32, seed: u32) {
-    let paint: [Tint; 8] = [[0.97, 0.97, 0.95], [0.24, 0.26, 0.32], [0.72, 0.76, 0.82], [0.97, 0.97, 0.95], [0.93, 0.20, 0.16], [0.10, 0.50, 0.90], [0.10, 0.72, 0.66], [1.0, 0.80, 0.12]];
+    let paint: [Tint; 8] = [[0.93, 0.90, 0.88], [0.20, 0.20, 0.26], [0.66, 0.67, 0.72], [0.93, 0.90, 0.88], [0.80, 0.22, 0.24], [0.20, 0.42, 0.62], [0.18, 0.56, 0.56], [0.93, 0.66, 0.24]];
     let tint = paint[(Dice(seed.wrapping_mul(2_654_435_761) | 1).next() * 7.99) as usize];
     let (m, black) = (Mat::Plain, [0.05, 0.05, 0.08]);
     let p = |u: f32, v: f32, h: f32| at(l.point(u, v), y + h);

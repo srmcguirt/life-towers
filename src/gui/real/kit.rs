@@ -1,6 +1,6 @@
-//! Shapes and surfaces for the real places, drawn like a comic: a mesh builder that sorts what it
+//! Shapes and surfaces for the real places, painted like the cover of a game: a mesh builder that sorts what it
 //! is given by material, and the one material that colors them all. `ink.wesl` shades it and
-//! `lines.wesl` draws the outlines.
+//! `lines.wesl` adds the brush and the thin dark lines.
 
 use std::collections::BTreeMap;
 
@@ -30,20 +30,31 @@ pub enum Mat {
     Glass,
     Leaves,
     Water,
+    /// Anything that shines by itself, such as a lit window.
+    Light,
 }
 
 impl Mat {
-    /// What a tint is multiplied by. Comic colors are stronger than real ones.
+    /// What a tint is multiplied by. Painted colors are a little stronger than real ones.
     fn pop(self) -> Tint {
         match self {
-            Mat::Brick => [1.5, 0.85, 0.75],
-            Mat::Paving => [1.15, 1.05, 0.85],
-            Mat::Asphalt => [0.95, 1.05, 1.30],
-            Mat::Grass => [0.52, 0.86, 0.24],
-            Mat::Earth => [0.95, 0.66, 0.32],
-            Mat::Glass => [1.6, 2.4, 3.0],
-            Mat::Water => [0.05, 0.52, 0.88],
+            Mat::Brick => [1.25, 0.90, 0.85],
+            Mat::Paving => [1.05, 0.98, 0.90],
+            Mat::Asphalt => [0.95, 0.92, 1.05],
+            Mat::Grass => [0.50, 0.68, 0.30],
+            Mat::Earth => [0.90, 0.68, 0.46],
+            Mat::Glass => [1.9, 1.9, 2.4],
+            Mat::Water => [0.08, 0.52, 0.60],
             _ => [1.0; 3],
+        }
+    }
+
+    /// Added to a number, for `ink.wesl`: leaves are dappled, and lights need no sun.
+    fn touch(self) -> f32 {
+        match self {
+            Mat::Leaves => 0.375,
+            Mat::Light => 0.625,
+            _ => 0.125,
         }
     }
 
@@ -60,6 +71,9 @@ impl Mat {
         }
     }
 }
+
+/// The number for the sky.
+const SKY: f32 = 7.0;
 
 /// The number for small things, which are outlined but have no lines inside.
 const SMALL: u32 = 63;
@@ -82,6 +96,7 @@ pub struct Shape {
     col: Vec<[f32; 4]>,
     idx: Vec<u32>,
     pop: Tint,
+    touch: f32,
     thing: u32,
     small: bool,
 }
@@ -94,7 +109,7 @@ impl Shape {
         // Tints are given as they look on screen; the renderer works in linear light.
         let c = |k: usize| (tint[k] * self.pop[k]).min(1.0);
         let c = Color::srgb(c(0), c(1), c(2)).to_linear();
-        self.col.push([c.red, c.green, c.blue, number]);
+        self.col.push([c.red, c.green, c.blue, number + self.touch]);
         self.pos.len() as u32 - 1
     }
 
@@ -140,6 +155,15 @@ impl Shape {
         }
     }
 
+    /// The inside of a ball so big that everything else fits in it.
+    pub fn sky() -> Mesh {
+        let mut shape = Shape { pop: [1.0; 3], touch: 0.125, ..default() };
+        let size = Vec3::new(-13_000.0, 13_000.0, 13_000.0);
+        shape.ball(Vec3::ZERO, size, 24, 48, [1.0; 3]);
+        shape.col.iter_mut().for_each(|c| c[3] = SKY + 0.125);
+        shape.mesh()
+    }
+
     pub fn mesh(self) -> Mesh {
         Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
             .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, self.pos)
@@ -170,7 +194,7 @@ pub struct Kit {
 
 impl Kit {
     pub fn of(&mut self, m: Mat) -> &mut Shape {
-        let shape = self.shapes.entry(m).or_insert_with(|| Shape { pop: m.pop(), ..default() });
+        let shape = self.shapes.entry(m).or_insert_with(|| Shape { pop: m.pop(), touch: m.touch(), ..default() });
         (shape.thing, shape.small) = (self.thing, self.small);
         shape
     }
@@ -313,8 +337,8 @@ impl Kit {
         if height < 3.0 && !self.small {
             return self.small(|kit| kit.tree(foot, height, care, seed));
         }
-        const GREENS: [Tint; 4] = [[0.12, 0.60, 0.25], [0.18, 0.68, 0.22], [0.05, 0.50, 0.28], [0.35, 0.74, 0.16]];
-        const AUTUMN: Tint = [0.98, 0.56, 0.10];
+        const GREENS: [Tint; 4] = [[0.16, 0.50, 0.26], [0.27, 0.56, 0.22], [0.12, 0.43, 0.25], [0.42, 0.60, 0.20]];
+        const AUTUMN: Tint = [0.86, 0.45, 0.16];
         self.next();
         let mut r = Dice(seed.wrapping_mul(0x9e37_79b9) | 1);
         let tint = if r.next() < 0.02 { AUTUMN } else { GREENS[(r.next() * 3.99) as usize] };
@@ -328,7 +352,7 @@ impl Kit {
             Care::Far => (4, 8),
         };
         if care != Care::Far {
-            self.bar(Mat::Plain, foot - Vec3::Y * 0.3, middle, (height * 0.045).max(0.16), [0.45, 0.24, 0.12]);
+            self.bar(Mat::Plain, foot - Vec3::Y * 0.3, middle, (height * 0.045).max(0.16), [0.40, 0.27, 0.22]);
         }
         let turn = Quat::from_rotation_y(r.next() * std::f32::consts::TAU);
         let leaves = self.of(Mat::Leaves);
@@ -402,7 +426,11 @@ const LINES: &str = "embedded://life_towers/gui/real/lines.wesl";
 
 /// The material of everything. Colors come with the shapes.
 #[derive(Asset, AsBindGroup, TypePath, Clone, Default)]
-pub struct Ink {}
+pub struct Ink {
+    /// From 0, a clear afternoon, to 1, the full sunset of the key art.
+    #[uniform(0)]
+    pub drama: f32,
+}
 
 impl Material for Ink {
     fn fragment_shader() -> ShaderRef {
@@ -410,7 +438,7 @@ impl Material for Ink {
     }
 }
 
-/// Put on the camera, this draws the outlines.
+/// Put on the camera, this finishes the picture.
 #[derive(Component, ExtractComponent, ShaderType, Clone, Copy)]
 #[extract_app(RenderApp)]
 pub struct Lines {
@@ -420,7 +448,7 @@ pub struct Lines {
 
 impl Default for Lines {
     fn default() -> Self {
-        Lines { wide: 2.2 }
+        Lines { wide: 1.0 }
     }
 }
 

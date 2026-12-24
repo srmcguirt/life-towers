@@ -15,7 +15,7 @@ use bevy::asset::embedded_asset;
 use bevy::camera::{CameraOutputMode, Hdr, ImageRenderTarget, RenderTarget};
 use bevy::core_pipeline::fullscreen_material::FullscreenMaterialPlugin;
 use bevy::core_pipeline::tonemapping::Tonemapping;
-use bevy::light::{CascadeShadowConfigBuilder, DirectionalLightShadowMap, ShadowFilteringMethod};
+use bevy::light::{CascadeShadowConfigBuilder, DirectionalLightShadowMap, NotShadowCaster, ShadowFilteringMethod};
 use bevy::prelude::*;
 use bevy::render::gpu_readback::{Readback, ReadbackComplete};
 use bevy::render::render_resource::{BlendState, TextureFormat, TextureUsages};
@@ -32,6 +32,8 @@ pub use dock::{Layer, Tab};
 use kit::{Ink, Kit, Lines, Tint};
 use scene::{Land, Look, Phase};
 
+/// How much of the sunset the map gets. The key art has all of it, and the map stays clear to play on.
+const DRAMA: f32 = 0.35;
 const DIR: &str = "assets/sites/deep-creek";
 const FOV: f32 = 0.72;
 
@@ -51,6 +53,8 @@ pub struct Options {
     pub tab: Option<Tab>,
     pub layer: Option<Layer>,
     pub place: bool,
+    /// A picture for menus: no panels, and the light at full strength.
+    pub art: bool,
 }
 
 /// The camera, circling a point on the ground.
@@ -123,6 +127,7 @@ pub struct Real {
     eye: Eye,
     goal: Eye,
     labels: bool,
+    art: bool,
     sure: bool,
     status: String,
     seed: u64,
@@ -205,6 +210,7 @@ impl Real {
             eye,
             goal: eye,
             labels: true,
+            art: o.art,
             sure: false,
             status,
             seed,
@@ -370,8 +376,7 @@ pub fn run(options: Options) {
     embedded_asset!(app, "ink.wesl");
     embedded_asset!(app, "lines.wesl");
     app.add_plugins((EguiPlugin::default(), MaterialPlugin::<Ink>::default(), FullscreenMaterialPlugin::<Lines>::default()))
-        // The sky, which counts as very far away.
-        .insert_resource(ClearColor(Color::srgba(0.13, 0.65, 0.88, 0.9)))
+        .insert_resource(ClearColor(Color::srgba(0.45, 0.35, 0.60, 7.9)))
         .insert_resource(DirectionalLightShadowMap { size: 4096 })
         .insert_resource(Ground(land))
         .insert_resource(real)
@@ -391,11 +396,12 @@ fn set_up(
     mut inks: ResMut<Assets<Ink>>,
     mut meshes: ResMut<Assets<Mesh>>,
 ) {
-    let ink = inks.add(Ink {});
-    // Half past ten on an autumn morning.
+    let ink = inks.add(Ink { drama: if real.art { 1.0 } else { DRAMA } });
+    commands.spawn((Mesh3d(meshes.add(kit::Shape::sky())), MeshMaterial3d(ink.clone()), NotShadowCaster));
+    // Late in the day, when the light is warm. Lower for the key art, for longer shadows.
     commands.spawn((
         DirectionalLight { shadow_maps_enabled: true, ..default() },
-        Transform::from_xyz(0.55, 0.88, 0.85).looking_at(Vec3::ZERO, Vec3::Y),
+        Transform::from_xyz(-0.85, if real.art { 0.40 } else { 0.80 }, 0.42).looking_at(Vec3::ZERO, Vec3::Y),
         CascadeShadowConfigBuilder { num_cascades: 4, minimum_distance: 1.0, maximum_distance: 1100.0, first_cascade_far_bound: 70.0, ..default() }.build(),
     ));
     let mut camera = commands.spawn((
@@ -405,7 +411,7 @@ fn set_up(
         // Colors come out as they were picked. The outlines need the finer alpha channel of HDR.
         Hdr,
         Tonemapping::None,
-        Lines::default(),
+        Lines { wide: if real.art { 1.6 } else { 1.0 } },
         ShadowFilteringMethod::Hardware2x2,
         Msaa::Off,
         Smaa::default(),
@@ -523,6 +529,9 @@ fn aim(real: Res<Real>, mut camera: Query<&mut Transform, With<Camera3d>>) {
 }
 
 fn windows(mut contexts: EguiContexts, mut real: ResMut<Real>) -> Result {
+    if real.art {
+        return Ok(());
+    }
     let ctx = contexts.ctx_mut()?;
     real.screen = ctx.viewport_rect().size();
     let mut ui = egui::Ui::new(ctx.clone(), "window".into(), egui::UiBuilder::new().layer_id(egui::LayerId::background()).max_rect(ctx.viewport_rect()));

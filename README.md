@@ -48,7 +48,7 @@ Drag the map to move, right-drag or press Q and E to turn it, and scroll to zoom
 ## Where things are
 
 - `src/`: the simulation. `src/site/` is the real-place project, and `src/gui/` is everything on screen.
-- `src/gui/real/`: Deep Creek, drawn like a comic from the real layout. `ink.wesl` does the flat color and dotted shade, and `lines.wesl` the outlines.
+- `src/gui/real/`: Deep Creek, painted from the real layout. `ink.wesl` does the light and color, and `lines.wesl` the brush marks and thin dark lines.
 - `config/`: every number the game uses. `config/sites/deep-creek.toml` names the source of each figure or marks it as an estimate.
 - `data/`: US employment, business survival and trade figures.
 - `examples/`: experiments that play many games and print the results.
