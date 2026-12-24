@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use life_towers::site::map::{Lot, SiteMap, inside, layout};
-use life_towers::site::venture::{Account, Refusal, ShopDay};
+use life_towers::site::venture::{Account, Refusal, ShopDay, Trouble};
 use life_towers::site::{Plan, Site, Stage, Venture, Village, usd};
 
 fn site() -> &'static Site {
@@ -281,4 +281,94 @@ fn tenants_who_signed_early_move_in() {
     }
     let share = g.venture.shops.let_bays as f64 / g.venture.shops.bays as f64;
     assert!(g.venture.prelet > 0.2 && share > 0.8 * g.venture.prelet, "{share} let, {} signed", g.venture.prelet);
+}
+
+/// A day on which every shop is let at the rent the village was planned with.
+fn full(v: &Venture) -> ShopDay {
+    let rent = usd(v.bays() as f64 * site().shops.bay * site().shops.rent / 365.0);
+    ShopDay { net: rent, rent, let_bays: v.bays(), bays: v.bays() }
+}
+
+#[test]
+fn shop_rents_keep_up_with_other_prices() {
+    let mut g = Village::new(site(), 7);
+    let (rent, home) = (g.to_dollars(1_000_000), g.venture.home_price());
+    g.venture.day = 10 * 365;
+    let (later, home_later) = (g.to_dollars(1_000_000), g.venture.home_price());
+    assert!((later as f64 / rent as f64 - home_later / home).abs() < 1e-6, "{rent} became {later}");
+    assert!(later > rent * 6 / 5);
+}
+
+#[test]
+fn giving_up_hands_over_the_shops() {
+    let mut g = Village::new(site(), 7);
+    for _ in 0..20 * 365 {
+        match g.venture.stage {
+            Stage::Planning | Stage::Refused => drop(g.venture.submit()),
+            Stage::Ready => g.venture.close_loan().unwrap(),
+            _ => {}
+        }
+        if g.venture.trouble.is_some() {
+            g.venture.ask_for_time().or_else(|_| g.venture.rescue()).unwrap();
+        }
+        g.step();
+        if g.venture.opened.is_some_and(|d| g.venture.day > d + 30) {
+            break;
+        }
+    }
+    assert!(g.give_up().is_err(), "only a project in trouble can be given up");
+    g.venture.trouble = Some(Trouble { since: g.venture.day, until: g.venture.day + 90, loan_due: true });
+    assert!(g.world.portfolio().suites > 0);
+    g.give_up().unwrap();
+    assert_eq!((g.venture.stage, g.world.portfolio().suites), (Stage::Lost, 0));
+}
+
+#[test]
+fn a_bank_that_has_been_paid_back_cannot_take_the_village() {
+    let mut v = Venture::new(site(), 5);
+    // Enough homes to pay off the whole loan.
+    v.revise(Plan { buildings: 1, flats: false, townhomes: 36, ..Plan::default() }).unwrap();
+    v.borrow_at_most(0.45).unwrap();
+    v.set_reserve(0.03).unwrap();
+    to_opening(&mut v);
+    assert!(v.reserve > 0 && v.loan.owed > 0);
+    let mut warned = false;
+    for _ in 0..8 * 365 {
+        if v.loan.owed == 0 {
+            break;
+        }
+        // The loan falls due just before the last homes pay it off.
+        if !warned && v.loan.owed < usd(v.home_price()) {
+            v.trouble = Some(Trouble { since: v.day, until: v.day + 90, loan_due: true });
+            warned = true;
+        }
+        let day = full(&v);
+        v.step(day);
+    }
+    assert!(warned && v.loan.owed == 0, "owes {}", v.loan.owed);
+    for _ in 0..120 {
+        let day = full(&v);
+        v.step(day);
+        assert_eq!(v.imbalance(), 0);
+    }
+    assert_eq!((v.stage, v.trouble), (Stage::Open, None));
+    assert_eq!(v.reserve, 0, "what was put aside for the loan is free again");
+}
+
+#[test]
+fn shops_that_cost_more_than_they_earn_run_up_bills() {
+    let mut v = Venture::new(site(), 5);
+    to_opening(&mut v);
+    let mut late = false;
+    for _ in 0..2 * 365 {
+        if v.stage != Stage::Open {
+            break;
+        }
+        (v.homes_sold, v.flats_let) = (0.0, 0.0);
+        v.step(ShopDay { net: -usd(2000.0), bays: v.bays(), ..ShopDay::default() });
+        assert!(v.balance(Account::Project) >= v.reserve && v.reserve >= 0, "{} on day {}", v.balance(Account::Project), v.day);
+        assert_eq!(v.imbalance(), 0);
+        late |= v.behind() > 0;
+    }
+    assert!(late);
 }

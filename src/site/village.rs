@@ -40,14 +40,20 @@ impl Village {
         Village { venture: Venture::new(site, seed), phase: world.cycle.phase, world, demand, moving_in: None }
     }
 
-    /// Dollars in one of the simulation's credits, in cents.
+    /// Dollars in one of the simulation's credits today. Prices in the simulation stand still, so
+    /// a credit is worth more dollars every year, as flats and homes are.
+    fn credit(&self) -> f64 {
+        self.venture.site.economy.credit * self.venture.rent_level()
+    }
+
+    /// An amount in the simulation's credits, in cents of a dollar.
     pub fn to_dollars(&self, m: Money) -> Money {
-        super::usd(credits(m) * self.venture.site.economy.credit)
+        super::usd(credits(m) * self.credit())
     }
 
     /// Yearly rent per square foot, in dollars, of a daily rent for `bays` units.
     pub fn per_foot(&self, rent: Money, bays: usize) -> f64 {
-        credits(rent) * self.venture.site.economy.credit * 365.0 / (bays as f64 * self.venture.site.shops.bay)
+        credits(rent) * self.credit() * 365.0 / (bays as f64 * self.venture.site.shops.bay)
     }
 
     pub fn step(&mut self) {
@@ -95,9 +101,16 @@ impl Village {
         Ok(())
     }
 
+    /// Give the project to the bank and walk away.
+    pub fn give_up(&mut self) -> Result<(), super::venture::Refusal> {
+        self.venture.give_up()?;
+        self.hand_over();
+        Ok(())
+    }
+
     fn shop_day(&self, net: Money) -> ShopDay {
         let p = self.world.portfolio();
-        ShopDay { net: self.to_dollars(net), rent: super::usd(p.rent_per_day * self.venture.site.economy.credit), let_bays: p.let_suites, bays: p.suites }
+        ShopDay { net: self.to_dollars(net), rent: super::usd(p.rent_per_day * self.credit()), let_bays: p.let_suites, bays: p.suites }
     }
 
     /// The builders leave.

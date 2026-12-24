@@ -25,7 +25,8 @@ fn main() {
                     if day == 400 || (day > 1000 && day % 100 == 0) {
                         let p = g.world.portfolio();
                         let share = p.let_suites as f64 / p.suites as f64;
-                        let rent = g.per_foot((100.0 * p.rent_per_day) as i64, p.let_suites.max(1) as usize);
+                        // In the prices of the first day, like the rent it is compared with.
+                        let rent = g.per_foot((100.0 * p.rent_per_day) as i64, p.let_suites.max(1) as usize) / g.venture.rent_level();
                         if day == 400 {
                             early[0] += share / 8.0;
                             early[1] += rent / 8.0;

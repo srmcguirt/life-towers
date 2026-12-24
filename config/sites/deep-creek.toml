@@ -127,7 +127,7 @@ meeting = 25_000              # a round of community meetings, est.
 early_plaza = 150_000         # est.
 
 [economy]
-credit = 20.0                 # dollars in one of the simulation's credits
+credit = 20.0                 # dollars in one of the simulation's credits on the first day; it rises 2.5% a year with other prices
 # Tuned with `examples/deep_creek_rents.rs` so the shops around the plot are about 90% let and
 # the village's rents land near the $35 a square foot asked for new shops in the region.
 rent = 3.6

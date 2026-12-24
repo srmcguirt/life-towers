@@ -88,6 +88,6 @@ fn main() {
             gain.push(m(g.venture.months.last().unwrap().player));
         }
         gain.sort_by(f64::total_cmp);
-        println!("{name:40} sold {sold:2}  lost {lost:2}  stuck {never:2}  refused {refused:2}  shops {:3.0}% let at ${:4.1}/sq ft  you gain {:+5.2} ({:+5.2} to {:+5.2})", 100.0 * let_share / n, rent / n, gain[gain.len() / 2], gain[0], gain[gain.len() - 1]);
+        println!("{name:40} sold {sold:2}  lost {lost:2}  stuck {never:2}  refused {refused:2}  shops {:3.0}% let at ${:4.1}/sq ft in first-day prices  you gain {:+5.2} ({:+5.2} to {:+5.2})", 100.0 * let_share / n, rent / n, gain[gain.len() / 2], gain[0], gain[gain.len() - 1]);
     }
 }

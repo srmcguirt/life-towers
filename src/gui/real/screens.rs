@@ -347,7 +347,7 @@ impl Real {
             let r = self.village.venture.ask_for_time();
             self.act(r, true);
         } else if give.clicked() {
-            let r = self.village.venture.give_up();
+            let r = self.village.give_up();
             self.act(r, false);
         }
     }
@@ -736,6 +736,7 @@ mod tests {
         let mut h = window(Options { seed: Some(2), until: Some("trouble".into()), plan: Some(kept), ..Default::default() });
         press(&mut h, "Give it to the bank");
         assert_eq!(h.state().village.venture.stage, Stage::Lost);
+        assert_eq!(h.state().village.world.portfolio().suites, 0);
         h.run_steps(3);
     }
 
