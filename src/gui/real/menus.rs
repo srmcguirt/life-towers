@@ -302,7 +302,7 @@ impl Real {
         self.go_to(Page::Paused);
     }
 
-    fn go_to(&mut self, page: Page) {
+    pub fn go_to(&mut self, page: Page) {
         if page == Page::Settings {
             self.menus.from = self.menus.page;
         }
