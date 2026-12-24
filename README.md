@@ -29,6 +29,7 @@ Other ways to start:
 cargo run --release -- --until open                 # Deep Creek, a year after opening
 cargo run --release -- --until trouble --seed 52    # the loan comes due in a slump
 cargo run --release -- --start 1                    # office towers, starting in a small town
+cargo run --release -- --place auckland-new-lynn    # look around New Lynn, Auckland (map only, nothing to build yet)
 cargo test --release                                # all tests
 ```
 
@@ -38,7 +39,7 @@ cargo test --release                                # all tests
 - `config/`: every number the game uses. `config/sites/deep-creek.toml` names the source of each figure or marks it as an estimate.
 - `data/`: US employment, business survival and trade figures.
 - `examples/`: experiments that play many games and print the results.
-- `tools/make_site.py`: builds the map of a real place from public data.
+- `tools/make_site.py`: builds the map of a real place from public data. `tools/make_site_nz.py` does the same for a place in Auckland, New Zealand, and also lists every lot with its zone.
 
 ## Map data and credits
 
@@ -46,6 +47,12 @@ cargo test --release                                # all tests
 - Aerial photo: USGS and USDA, The National Map.
 - Heights of ground, buildings and trees: USGS 3D Elevation Program.
 - Outline of the plot: City of Chesapeake open data.
+- New Lynn, Auckland (`assets/sites/auckland-new-lynn/`), changed to fit the game:
+  - Lots and building outlines: © Toitū Te Whenua Land Information New Zealand, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+  - Zones: Auckland Council, Auckland Unitary Plan, CC BY 4.0. The council calls them indicative only.
+  - Heights: Auckland LiDAR 2024 by Woolpert for Auckland Council and Regional Software Holdings, by way of Land Information New Zealand, CC BY 4.0.
+  - Aerial photo: Auckland 0.075 m photos 2024-2025 by Aerial Surveys for Auckland Council, by way of Land Information New Zealand, CC BY 4.0.
+  - Streets, water and places: © OpenStreetMap contributors, Open Database License.
 - Pixel art for the office towers: made with PixelLab.
 
-This is a game about a real place, not an appraisal, investment advice or a proposal to the city. It is not connected to the City of Chesapeake.
+This is a game about a real place, not an appraisal, investment advice or a proposal to the city. It is not connected to the City of Chesapeake or Auckland Council.

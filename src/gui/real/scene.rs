@@ -25,6 +25,15 @@ const CONCRETE: Tint = [0.72, 0.71, 0.68];
 const PLYWOOD: Tint = [0.70, 0.58, 0.40];
 const BRICK: Tint = [0.60, 0.37, 0.30];
 
+fn level_of(map: &SiteMap, water: usize) -> f32 {
+    map.water_level.get(water).copied().unwrap_or(RIVER)
+}
+
+/// The height of the water at a point, if there is any.
+fn water_at(map: &SiteMap, p: Point) -> Option<f32> {
+    map.water.iter().position(|w| inside(p, w)).map(|k| level_of(map, k))
+}
+
 pub struct Land {
     pub map: SiteMap,
     /// Heights at the corners of a grid of ten-metre squares, from the south-west.
@@ -52,7 +61,7 @@ impl Land {
             for i in 0..side {
                 let p = [i as f32 * STEP - map.half, j as f32 * STEP - map.half];
                 let h = sample(p[0], p[1]);
-                height[j * side + i] = if map.water.iter().any(|w| inside(p, w)) { h.min(RIVER - 0.7) } else { h.max(RIVER + 0.15) };
+                height[j * side + i] = water_at(&map, p).map_or(h.max(RIVER + 0.15), |level| h.min(level - 0.7));
             }
         }
         let mut land = Land { map, height, side, drives: Vec::new() };
@@ -75,7 +84,16 @@ impl Land {
     }
 
     fn wet(&self, p: Point) -> bool {
-        self.map.water.iter().any(|w| inside(p, w))
+        water_at(&self.map, p).is_some()
+    }
+
+    /// A bright line around the plot, for a place that has nothing planned on it yet.
+    pub fn border(&self) -> Kit {
+        let mut kit = Kit::default();
+        let mut ring = self.map.plot.clone();
+        ring.extend(self.map.plot.first());
+        self.strip(&mut kit, Mat::Plain, &ring, 1.6, 0.35, [0.98, 0.76, 0.12]);
+        kit
     }
 
     fn find_drives(&self) -> Vec<(Vec<Vec3>, bool)> {
@@ -95,8 +113,9 @@ impl Land {
             if points.len() < 4 {
                 continue;
             }
-            let wet: Vec<bool> = points.iter().map(|&p| self.wet(p)).collect();
-            let raw: Vec<f32> = points.iter().zip(&wet).map(|(&p, &w)| if w { 2.6 } else { self.surface(p) + 0.12 }).collect();
+            let level: Vec<Option<f32>> = points.iter().map(|&p| water_at(&self.map, p)).collect();
+            let wet: Vec<bool> = level.iter().map(Option::is_some).collect();
+            let raw: Vec<f32> = points.iter().zip(&level).map(|(&p, l)| l.map_or_else(|| self.surface(p) + 0.12, |l| l - RIVER + 2.6)).collect();
             // Bridges rise and fall gently.
             let smooth = |k: usize| {
                 let (a, b) = (k.saturating_sub(5), (k + 5).min(raw.len() - 1));
@@ -197,8 +216,9 @@ impl Land {
                 }
             }
         }
-        for w in &self.map.water {
-            let ids: Vec<u32> = w.iter().map(|&p| kit.of(Mat::Water).vertex(at(p, RIVER), Vec3::Y, p.map(|v| v / 9.0), Vec3::X, [1.0; 3])).collect();
+        for (k, w) in self.map.water.iter().enumerate() {
+            let level = level_of(&self.map, k);
+            let ids: Vec<u32> = w.iter().map(|&p| kit.of(Mat::Water).vertex(at(p, level), Vec3::Y, p.map(|v| v / 9.0), Vec3::X, [1.0; 3])).collect();
             for t in triangulate(w) {
                 kit.of(Mat::Water).triangle(ids[t[0]], ids[t[1]], ids[t[2]]);
             }
@@ -1032,6 +1052,20 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// A hilly place abroad: ponds lie at their own height, and the plot is dry land.
+    #[test]
+    fn a_place_in_new_zealand_can_be_drawn() {
+        let land = Land::new(SiteMap::load(concat!(env!("CARGO_MANIFEST_DIR"), "/assets/sites/auckland-new-lynn").as_ref()).unwrap());
+        assert!(land.map.drive_left && land.map.southern());
+        assert_eq!(land.map.water.len(), land.map.water_level.len());
+        assert!(land.map.water_level.iter().any(|&l| l > 10.0));
+        assert!((28_000.0..31_000.0).contains(&area(&land.map.plot)));
+        assert!(!land.map.plot.iter().any(|&p| land.wet(p)));
+        assert!(land.surface([0.0, 0.0]) > 5.0);
+        assert!(land.border().shapes.contains_key(&Mat::Plain));
+        assert!(land.surroundings().iter().any(|k| k.shapes.contains_key(&Mat::Water)));
     }
 
     #[test]

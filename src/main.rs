@@ -27,6 +27,7 @@ fn main() {
         towers |= matches!(arg.as_str(), "--config" | "--sprites" | "--free" | "--start" | "--time" | "--buy" | "--select" | "--zoom" | "--layer" | "--speed");
         match arg.as_str() {
             "--site" => {}
+            "--place" => site.place = Some(value("--place")),
             "--until" => site.until = Some(value("--until")),
             "--finished" => site.preview = true,
             "--keep-school" => site.plan = Some(life_towers::site::Plan { keep_school: true, ..site.plan.unwrap_or_default() }),
@@ -73,7 +74,7 @@ fn main() {
                 }
             }
             "-h" | "--help" => {
-                println!("life-towers [--seed N] [--until loan|building|open|trouble] [--keep-school] [--finished] [--view EAST,NORTH,TURN,TILT,DISTANCE] [--warmup DAYS] [--screenshot FILE.png]\nlife-towers [--start 1-4] [--seed N] [--free] [--config FILE] [--sprites DIR] [--warmup TICKS] [--layer NAME] [--zoom POINTS] [--time HH:MM] [--speed MINUTES_PER_SECOND] [--buy TOWER,FLOOR] [--select TOWER,FLOOR,SUITE] [--paused] [--screenshot FILE.png]");
+                println!("life-towers [--seed N] [--until loan|building|open|trouble] [--keep-school] [--finished] [--place FOLDER] [--view EAST,NORTH,TURN,TILT,DISTANCE] [--warmup DAYS] [--screenshot FILE.png]\nlife-towers [--start 1-4] [--seed N] [--free] [--config FILE] [--sprites DIR] [--warmup TICKS] [--layer NAME] [--zoom POINTS] [--time HH:MM] [--speed MINUTES_PER_SECOND] [--buy TOWER,FLOOR] [--select TOWER,FLOOR,SUITE] [--paused] [--screenshot FILE.png]");
                 return;
             }
             other => {

@@ -28,11 +28,13 @@ use super::theme;
 use kit::{Kit, Materials, Tint};
 use scene::{Land, Look, Phase};
 
-const DIR: &str = "assets/sites/deep-creek";
+const HOME: &str = "deep-creek";
 const FOV: f32 = 0.72;
 
 #[derive(Default)]
 pub struct Options {
+    /// A folder in assets/sites to look around in, instead of playing Deep Creek.
+    pub place: Option<String>,
     pub seed: Option<u64>,
     /// Days to play before the first frame, answering every question the obvious way.
     pub warmup: u32,
@@ -86,7 +88,7 @@ impl Eye {
             let t = self.turn.to_radians();
             let (right, ahead) = (Vec3::new(t.cos(), 0.0, t.sin()), Vec3::new(t.sin(), 0.0, -t.cos()));
             self.focus += (-right * by.x + ahead * by.y / self.tilt.to_radians().sin().max(0.35)) * k;
-            self.focus = self.focus.clamp(Vec3::new(-1300.0, 0.0, -1300.0), Vec3::new(1300.0, 4.0, 1300.0));
+            self.focus = self.focus.clamp(Vec3::new(-1300.0, 0.0, -1300.0), Vec3::new(1300.0, 200.0, 1300.0));
         }
     }
 
@@ -124,6 +126,15 @@ pub struct Real {
     places: Vec<(String, life_towers::site::map::Point)>,
     /// Start the program again with these arguments.
     leave: Option<Vec<String>>,
+    /// Only looking around, in a place that has no project yet.
+    tour: Option<Tour>,
+}
+
+struct Tour {
+    name: String,
+    credit: String,
+    /// Size of the plot in square metres.
+    plot: f32,
 }
 
 /// The most the player will borrow and what they put aside, in percent of the cost.
@@ -188,6 +199,7 @@ impl Real {
             shot: o.screenshot.map(|p| (p, 150)),
             places: Vec::new(),
             leave: None,
+            tour: None,
         }
     }
 
@@ -286,6 +298,9 @@ fn tint(c: egui::Color32) -> Tint {
 
 // ---- Bevy --------------------------------------------------------------------
 
+/// Where the photos of the place are.
+#[derive(Resource)]
+struct Folder(PathBuf);
 #[derive(Resource)]
 struct Ground(Land);
 #[derive(Resource)]
@@ -309,29 +324,44 @@ struct Walker {
 }
 
 pub fn run(options: Options) {
-    let map = match SiteMap::load(DIR.as_ref()) {
+    let folder = PathBuf::from("assets/sites").join(options.place.as_deref().unwrap_or(HOME));
+    let map = match SiteMap::load(&folder) {
         Ok(map) => map,
+        Err(e) if options.place.is_some() => {
+            eprintln!("There is no map of that place ({e}).\nThe places are the folders in assets/sites.");
+            std::process::exit(1);
+        }
         Err(e) => {
             eprintln!("The map of Deep Creek is missing ({e}).\nRun this from the project folder, or build the map again with: uv run tools/make_site.py");
             std::process::exit(1);
         }
     };
     let window = Window {
-        title: "Life Towers: Deep Creek".to_owned(),
+        title: format!("Life Towers: {}", if map.name.is_empty() { "Deep Creek" } else { &map.name }),
         resolution: (1560, 960).into(),
         resize_constraints: WindowResizeConstraints { min_width: 1100.0, min_height: 640.0, ..default() },
         visible: options.screenshot.is_none(),
         ..default()
     };
+    let tour = options.place.as_deref().is_some_and(|p| p != HOME);
     let mut real = Real::new(options);
     real.places = map.places.iter().map(|p| (p.name.clone(), p.at)).collect();
+    let land = Land::new(map);
+    if tour {
+        // The ground here can be far above the sea.
+        for eye in [&mut real.eye, &mut real.goal] {
+            eye.focus.y += land.surface([eye.focus.x, -eye.focus.z]);
+        }
+        real.tour = Some(Tour { name: land.map.name.clone(), credit: land.map.credit.clone(), plot: life_towers::site::map::area(&land.map.plot) });
+    }
     App::new()
         .add_plugins(DefaultPlugins.set(WindowPlugin { primary_window: Some(window), ..default() }))
         .add_plugins(EguiPlugin::default())
         .insert_resource(ClearColor(Color::BLACK))
         .insert_resource(GlobalAmbientLight::NONE)
         .insert_resource(DirectionalLightShadowMap { size: 4096 })
-        .insert_resource(Ground(Land::new(map)))
+        .insert_resource(Ground(land))
+        .insert_resource(Folder(folder))
         .insert_resource(real)
         .add_systems(PreStartup, |mut s: ResMut<EguiGlobalSettings>| s.auto_create_primary_context = false)
         .add_systems(Startup, set_up)
@@ -345,17 +375,20 @@ fn set_up(
     mut commands: Commands,
     real: Res<Real>,
     land: Res<Ground>,
+    folder: Res<Folder>,
     mut images: ResMut<Assets<Image>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut mediums: ResMut<Assets<ScatteringMedium>>,
 ) {
-    let mats = Materials::new(DIR.as_ref(), &mut images, &mut materials);
+    let mats = Materials::new(&folder.0, &mut images, &mut materials);
     commands.spawn(Atmosphere::earth(mediums.add(ScatteringMedium::earth(256, 256))));
-    // Half past ten on an autumn morning, about when the aerial photo was taken.
+    // Half past ten on an autumn morning, about when the aerial photo was taken. South of the
+    // equator the sun is in the north.
+    let south = if land.0.map.southern() { -0.85 } else { 0.85 };
     commands.spawn((
         DirectionalLight { shadow_maps_enabled: true, illuminance: lux::RAW_SUNLIGHT, ..default() },
-        Transform::from_xyz(0.55, 0.88, 0.85).looking_at(Vec3::ZERO, Vec3::Y),
+        Transform::from_xyz(0.55, 0.88, south).looking_at(Vec3::ZERO, Vec3::Y),
         SunDisk::EARTH,
         CascadeShadowConfigBuilder { num_cascades: 4, minimum_distance: 1.0, maximum_distance: 1100.0, first_cascade_far_bound: 70.0, ..default() }.build(),
     ));
@@ -397,6 +430,9 @@ fn set_up(
 
     for kit in land.0.surroundings() {
         kit.spawn(&mut commands, &mut meshes, &mats, ());
+    }
+    if real.tour.is_some() {
+        land.0.border().spawn(&mut commands, &mut meshes, &mats, ());
     }
     let mut r = kit::Dice(4242);
     let mains: Vec<usize> = (0..land.0.drives.len()).filter(|&k| land.0.drives[k].1 && land.0.drives[k].0.len() > 12).collect();
@@ -449,6 +485,7 @@ fn build(mut commands: Commands, real: Res<Real>, land: Res<Ground>, mats: Res<M
 
 fn drive(real: Res<Real>, land: Res<Ground>, time: Res<Time>, mut cars: Query<(&mut Car, &mut Transform)>) {
     let dt = if real.running { time.delta_secs().min(0.1) } else { 0.0 };
+    let side = if land.0.map.drive_left { -2.4 } else { 2.4 };
     for (mut c, mut t) in &mut cars {
         let line = &land.0.drives[c.road].0;
         let length = 8.0 * (line.len() - 1) as f32;
@@ -457,7 +494,7 @@ fn drive(real: Res<Real>, land: Res<Ground>, time: Res<Time>, mut cars: Query<(&
         let k = (s as usize).min(line.len() - 2);
         let ahead = (line[k + 1] - line[k]).normalize_or(Vec3::X) * if c.back { -1.0 } else { 1.0 };
         let right = ahead.cross(Vec3::Y).normalize_or_zero();
-        t.translation = line[k].lerp(line[k + 1], s - k as f32) + right * 2.4 + Vec3::Y * 0.02;
+        t.translation = line[k].lerp(line[k + 1], s - k as f32) + right * side + Vec3::Y * 0.02;
         t.rotation = Quat::from_rotation_y((-ahead.z).atan2(ahead.x));
     }
 }

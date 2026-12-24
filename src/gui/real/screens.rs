@@ -49,6 +49,16 @@ impl Real {
     pub fn draw(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
         self.advance(&ctx);
+        if let Some(tour) = &self.tour {
+            egui::Panel::bottom("status").show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(format!("{}: only the map so far. The yellow line is an empty lot of {:.1} acres.", tour.name, tour.plot / 4046.86));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| note(ui, &tour.credit));
+                });
+            });
+            egui::CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| self.view(ui));
+            return;
+        }
         if ctx.input(|i| i.key_pressed(egui::Key::Space)) && ctx.memory(|m| m.focused().is_none()) {
             self.running = !self.running;
         }
@@ -622,12 +632,18 @@ impl Real {
         egui::Area::new("camera".into()).fixed_pos(area.left_top() + vec2(10.0, 10.0)).show(ui.ctx(), |ui| {
             egui::Frame::popup(ui.style()).show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    if self.village.venture.stage < Stage::Open {
+                    if self.tour.is_none() && self.village.venture.stage < Stage::Open {
                         ui.selectable_value(&mut self.preview, false, "Today");
                         ui.selectable_value(&mut self.preview, true, "Finished").on_hover_text("The village as this plan would build it.");
                         ui.separator();
                     }
-                    for (name, eye) in [("Site", Eye::SITE), ("Plaza", Eye::PLAZA), ("Neighborhood", Eye::AREA)] {
+                    for (name, mut eye) in [("Site", Eye::SITE), ("Plaza", Eye::PLAZA), ("Neighborhood", Eye::AREA)] {
+                        if self.tour.is_some() {
+                            if name == "Plaza" {
+                                continue;
+                            }
+                            eye.focus.y = self.goal.focus.y;
+                        }
                         if ui.button(name).clicked() {
                             self.goal = eye;
                         }
@@ -684,13 +700,15 @@ impl Real {
                 }
             }
         }
-        if v.stage < Stage::Clearing && !self.preview {
+        if self.tour.is_some() {
+            // Nothing here belongs to the player.
+        } else if v.stage < Stage::Clearing && !self.preview {
             put(kit::at(layout::SCHOOL.at, 19.0), "Old Deep Creek school", 900.0, theme::MINE);
         } else if self.eye.far > 170.0 {
             put(kit::at(layout::PLAZA.at, 22.0), &self.site.name, 1600.0, theme::MINE);
         }
         for (name, p) in &self.places {
-            put(kit::at(*p, 11.0), name, 1000.0, theme::OTHER);
+            put(kit::at(*p, self.tour.as_ref().map_or(0.0, |_| self.goal.focus.y) + 11.0), name, 1000.0, theme::OTHER);
         }
     }
 }
