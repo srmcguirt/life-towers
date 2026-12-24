@@ -9,7 +9,7 @@ use life_towers::world::Money;
 use std::sync::Arc;
 
 use super::dock::{RED, Tab, WARN, card};
-use super::screens::{grey, money, title};
+use super::screens::{explain, grey, money, title};
 use super::{Eye, Real, percents};
 
 /// What a stage is called in this project. A private seller is not the city.
@@ -104,7 +104,7 @@ impl Real {
                 ui.label(&site.story);
                 let cost = Plan::default().sensible(&site).budget(&site).total();
                 grey(ui, format!("The whole project costs about {}. You bring about {}, and the bank and investors bring the rest.", money(cost), money(your_part(&site))));
-                grey(ui, "It gets its own company and its own loan. If it fails, your other projects are safe.");
+                explain(ui, "It gets its own company and its own loan. If it fails, your other projects are safe.");
                 if ui.button("Start planning it").clicked() {
                     buy = Some(site.clone());
                 }

@@ -3,9 +3,11 @@
 
 mod dock;
 mod kit;
+mod menus;
 mod projects;
 mod scene;
 mod screens;
+mod settings;
 mod surroundings;
 mod town;
 
@@ -22,7 +24,7 @@ use bevy::light::{CascadeShadowConfigBuilder, DirectionalLightShadowMap, NotShad
 use bevy::prelude::*;
 use bevy::render::gpu_readback::{Readback, ReadbackComplete};
 use bevy::render::render_resource::{BlendState, TextureFormat, TextureUsages};
-use bevy::window::WindowResizeConstraints;
+use bevy::window::{PrimaryWindow, WindowMode, WindowResizeConstraints};
 use bevy::winit::{UpdateMode, WinitSettings};
 use bevy_egui::{EguiContexts, EguiGlobalSettings, EguiPlugin, EguiPrimaryContextPass, PrimaryEguiContext, egui};
 use life_towers::site::layout;
@@ -32,6 +34,7 @@ use life_towers::{Sector, business_name};
 
 use super::theme;
 pub use dock::{Layer, Tab};
+pub use menus::Page;
 use kit::{Ink, Kit, Lines, Tint};
 use scene::{Land, Look, Phase};
 
@@ -66,6 +69,8 @@ pub struct Options {
     pub lot: Option<String>,
     /// A picture for menus: no panels, and the light at full strength.
     pub art: bool,
+    /// Begin on this screen instead of in the game.
+    pub page: Option<Page>,
 }
 
 /// The camera, circling a point on the ground.
@@ -150,7 +155,8 @@ pub struct Real {
     preview: bool,
     eye: Eye,
     goal: Eye,
-    labels: bool,
+    settings: settings::Settings,
+    menus: menus::Menus,
     art: bool,
     sure: bool,
     status: String,
@@ -171,7 +177,6 @@ pub struct Real {
     shop: Option<usize>,
     /// What was last said on screen, and until when it stays.
     said: (String, f64),
-    menu: bool,
     /// Whether the list of projects is open.
     listing: bool,
     dressed: bool,
@@ -285,7 +290,8 @@ impl Real {
             preview: o.preview,
             eye,
             goal: eye,
-            labels: true,
+            settings: Default::default(),
+            menus: menus::Menus::at(o.page),
             art: o.art,
             sure: false,
             status,
@@ -300,7 +306,6 @@ impl Real {
             placing,
             shop: None,
             said: Default::default(),
-            menu: false,
             listing: false,
             dressed: false,
             town,
@@ -325,6 +330,9 @@ impl Real {
         if v.stage != was && asks || fine && v.trouble.is_some() || asking(&self.village) > waiting {
             self.running = false;
         }
+        if self.settings.all_news && self.village.venture.news.len() > told {
+            self.running = false;
+        }
         // Time also stops when another project needs the player.
         if let Some(word) = words.last() {
             self.status = word.text.clone();
@@ -334,8 +342,8 @@ impl Real {
 
     fn advance(&mut self, ctx: &egui::Context) {
         let dt = ctx.input(|i| i.stable_dt).min(0.1);
-        // The camera glides to where it was sent.
-        let k = 1.0 - (-9.0 * dt).exp();
+        // The camera glides to where it was sent, or is there at once.
+        let k = if self.settings.jump { 1.0 } else { 1.0 - (-9.0 * dt).exp() };
         let e = &mut self.eye;
         // Turn the short way round.
         e.turn = self.goal.turn - (self.goal.turn - e.turn + 180.0).rem_euclid(360.0) + 180.0;
@@ -489,7 +497,16 @@ pub fn run(options: Options) {
         ..default()
     };
     let tour = options.map.as_deref().is_some_and(|p| p != FIRST);
+    let picture = options.screenshot.is_some();
     let mut real = Real::new(options);
+    // A picture always looks the same, whatever the player likes.
+    if !picture {
+        real.settings = settings::Settings::load("config/settings.toml".into());
+        if !tour && real.menus.page.is_none() {
+            real.settings.last_seed = Some(real.seed);
+            real.settings.save();
+        }
+    }
     real.places = map.places.iter().map(|p| (p.name.clone(), p.at)).collect();
     let land = Arc::new(Land::new(map));
     real.home = Some(land.clone());
@@ -512,7 +529,7 @@ pub fn run(options: Options) {
         .insert_resource(real)
         .add_systems(PreStartup, |mut s: ResMut<EguiGlobalSettings>| s.auto_create_primary_context = false)
         .add_systems(Startup, set_up)
-        .add_systems(Update, (build, drive, walk, aim, pace, take_picture, leave))
+        .add_systems(Update, (build, drive, walk, aim, pace, take_picture, frame, leave))
         .add_systems(EguiPrimaryContextPass, windows)
         .run();
 }
@@ -730,10 +747,22 @@ fn windows(mut contexts: EguiContexts, mut real: ResMut<Real>) -> Result {
         return Ok(());
     }
     let ctx = contexts.ctx_mut()?;
+    if real.shot.is_none() {
+        let window = ctx.viewport_rect().size() * ctx.zoom_factor();
+        ctx.set_zoom_factor(real.settings.zoom(window.into()));
+    }
     real.screen = ctx.viewport_rect().size();
     let mut ui = egui::Ui::new(ctx.clone(), "window".into(), egui::UiBuilder::new().layer_id(egui::LayerId::background()).max_rect(ctx.viewport_rect()));
     real.draw(&mut ui);
     Ok(())
+}
+
+/// Fill the screen or not, as the player likes.
+fn frame(real: Res<Real>, mut windows: Query<&mut Window, With<PrimaryWindow>>) {
+    let Ok(mut window) = windows.single_mut() else { return };
+    if real.shot.is_none() && real.settings.full_screen != (window.mode != WindowMode::Windowed) {
+        window.mode = if real.settings.full_screen { WindowMode::BorderlessFullscreen(MonitorSelection::Current) } else { WindowMode::Windowed };
+    }
 }
 
 fn pace(real: Res<Real>, mut settings: ResMut<WinitSettings>) {
@@ -742,11 +771,15 @@ fn pace(real: Res<Real>, mut settings: ResMut<WinitSettings>) {
     settings.unfocused_mode = if idle { UpdateMode::reactive_low_power(Duration::from_secs(1)) } else { UpdateMode::Continuous };
 }
 
-/// The two halves of the game are separate programs in one file, so going to the other starts it afresh.
+/// Quit, or go to the other half of the game.
 fn leave(mut real: ResMut<Real>, mut exit: MessageWriter<AppExit>) {
+    if real.menus.wants_to_quit() {
+        exit.write(AppExit::Success);
+        return;
+    }
     let Some(args) = real.leave.take() else { return };
-    match std::env::current_exe().and_then(|me| std::process::Command::new(me).args(args).spawn()) {
-        Ok(_) => drop(exit.write(AppExit::Success)),
+    match super::start_again(&args) {
+        Ok(()) => drop(exit.write(AppExit::Success)),
         Err(e) => real.status = format!("Could not switch: {e}"),
     }
 }

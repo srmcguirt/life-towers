@@ -93,6 +93,8 @@ pub struct Game {
     histories: HashMap<u64, History>,
     opening: Option<places::Opening>,
     sure: Option<places::Sure>,
+    /// Go back to the title screen.
+    leaving: bool,
     new_seed: u64,
     /// The last goal has been reached and celebrated.
     finished: bool,
@@ -148,6 +150,7 @@ impl Game {
             histories: HashMap::new(),
             opening: None,
             sure: None,
+            leaving: false,
             new_seed: career.as_ref().map_or(1, |c| (c.seed + 1) & 0x7fff_ffff),
             finished: false,
             career,
@@ -463,7 +466,7 @@ pub fn run(options: Options) {
         .insert_resource(Game::new(options))
         .init_resource::<city::Stage>()
         .add_systems(Startup, set_up)
-        .add_systems(Update, (pace, take_picture))
+        .add_systems(Update, (pace, take_picture, leave))
         .add_systems(EguiPrimaryContextPass, windows)
         // The panels decide where the city shows, so the picture follows them, in the same frame.
         .add_systems(PostUpdate, (city::show, city::aim).chain().after(EguiPostUpdateSet::EndPass).before(TransformSystems::Propagate))
@@ -500,6 +503,21 @@ fn windows(mut contexts: EguiContexts, mut game: ResMut<Game>, mut dressed: bevy
 }
 
 /// Draw as fast as the screen allows while time runs, and only when needed while it does not.
+/// The two halves of the game are separate programs in one file, so going to the other starts it
+/// afresh with these arguments.
+fn start_again(args: &[String]) -> std::io::Result<()> {
+    std::process::Command::new(std::env::current_exe()?).args(args).spawn().map(drop)
+}
+
+fn leave(mut game: ResMut<Game>, mut exit: MessageWriter<AppExit>) {
+    if std::mem::take(&mut game.leaving) {
+        match start_again(&[]) {
+            Ok(()) => drop(exit.write(AppExit::Success)),
+            Err(e) => eprintln!("Could not go back to the menu: {e}"),
+        }
+    }
+}
+
 fn pace(game: bevy::prelude::Res<Game>, mut settings: ResMut<WinitSettings>) {
     let idle = !game.running && game.shot.is_none();
     settings.focused_mode = if idle { UpdateMode::reactive(Duration::from_millis(200)) } else { UpdateMode::Continuous };
