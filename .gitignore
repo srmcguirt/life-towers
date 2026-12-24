@@ -10,3 +10,5 @@ assets/cities/*/lots.csv
 
 # The land around lots, downloaded by the game the first time somebody plans to build there.
 assets/cities/*/around/
+
+__pycache__/

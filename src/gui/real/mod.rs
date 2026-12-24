@@ -37,11 +37,13 @@ use scene::{Land, Look, Phase};
 
 /// How much of the sunset the map gets. The key art has all of it, and the map stays clear to play on.
 const DRAMA: f32 = 0.35;
-const DIR: &str = "assets/sites/deep-creek";
+const FIRST: &str = "deep-creek";
 const FOV: f32 = 0.72;
 
 #[derive(Default)]
 pub struct Options {
+    /// A folder in assets/sites to look around in, instead of playing Deep Creek.
+    pub map: Option<String>,
     pub seed: Option<u64>,
     /// Days to play before the first frame, answering every question the obvious way.
     pub warmup: u32,
@@ -118,7 +120,7 @@ impl Eye {
             let t = self.turn.to_radians();
             let (right, ahead) = (Vec3::new(t.cos(), 0.0, t.sin()), Vec3::new(t.sin(), 0.0, -t.cos()));
             self.focus += (-right * by.x + ahead * by.y / self.tilt.to_radians().sin().max(0.35)) * k;
-            self.focus = self.focus.clamp(Vec3::new(-1300.0, 0.0, -1300.0), Vec3::new(1300.0, 4.0, 1300.0));
+            self.focus = self.focus.clamp(Vec3::new(-1300.0, 0.0, -1300.0), Vec3::new(1300.0, 200.0, 1300.0));
         }
     }
 
@@ -178,6 +180,17 @@ pub struct Real {
     town: town::Town,
     /// The land around the lots, and what is still being downloaded.
     maps: surroundings::Maps,
+    /// Only looking around, in a place that has no project yet.
+    tour: Option<Tour>,
+}
+
+struct Tour {
+    name: String,
+    credit: String,
+    /// Size of the plot in square metres.
+    plot: f32,
+    /// Height of the ground in the middle of it.
+    ground: f32,
 }
 
 /// The most the player will borrow and what they put aside, in percent of the cost.
@@ -293,6 +306,7 @@ impl Real {
             town,
             maps,
             leave: None,
+            tour: None,
         }
     }
 
@@ -455,25 +469,38 @@ struct Walker {
 }
 
 pub fn run(options: Options) {
-    let map = match SiteMap::load(DIR.as_ref()) {
+    let folder = PathBuf::from("assets/sites").join(options.map.as_deref().unwrap_or(FIRST));
+    let map = match SiteMap::load(&folder) {
         Ok(map) => map,
+        Err(e) if options.map.is_some() => {
+            eprintln!("There is no map of that place ({e}).\nThe places are the folders in assets/sites.");
+            std::process::exit(1);
+        }
         Err(e) => {
             eprintln!("The map of Deep Creek is missing ({e}).\nRun this from the project folder, or build the map again with: uv run tools/make_site.py");
             std::process::exit(1);
         }
     };
     let window = Window {
-        title: "Life Towers: Deep Creek".to_owned(),
+        title: format!("Life Towers: {}", if map.name.is_empty() { "Deep Creek" } else { &map.name }),
         resolution: (1560, 960).into(),
         resize_constraints: WindowResizeConstraints { min_width: 1100.0, min_height: 640.0, ..default() },
         visible: options.screenshot.is_none(),
         ..default()
     };
+    let tour = options.map.as_deref().is_some_and(|p| p != FIRST);
     let mut real = Real::new(options);
     real.places = map.places.iter().map(|p| (p.name.clone(), p.at)).collect();
     let land = Arc::new(Land::new(map));
     real.home = Some(land.clone());
     real.land.get_or_insert(land.clone());
+    if tour {
+        // The ground here can be far above the sea.
+        for eye in [&mut real.eye, &mut real.goal] {
+            eye.focus.y += land.surface([eye.focus.x, -eye.focus.z]);
+        }
+        real.tour = Some(Tour { name: land.map.name.clone(), credit: land.map.credit.clone(), plot: life_towers::site::map::area(&land.map.plot), ground: real.goal.focus.y });
+    }
     let mut app = App::new();
     app.add_plugins(DefaultPlugins.set(WindowPlugin { primary_window: Some(window), ..default() }));
     embedded_asset!(app, "ink.wesl");
@@ -501,10 +528,12 @@ fn set_up(
 ) {
     let ink = inks.add(Ink { drama: if real.art { 1.0 } else { DRAMA } });
     commands.spawn((Mesh3d(meshes.add(kit::Shape::sky())), MeshMaterial3d(ink.clone()), NotShadowCaster));
-    // Late in the day, when the light is warm. Lower for the key art, for longer shadows.
+    // Late in the day, when the light is warm. Lower for the key art, for longer shadows. South of
+    // the equator the sun is in the north.
+    let south = if land.0.map.southern() { -0.42 } else { 0.42 };
     commands.spawn((
         DirectionalLight { shadow_maps_enabled: true, ..default() },
-        Transform::from_xyz(-0.85, if real.art { 0.40 } else { 0.80 }, 0.42).looking_at(Vec3::ZERO, Vec3::Y),
+        Transform::from_xyz(-0.85, if real.art { 0.40 } else { 0.80 }, south).looking_at(Vec3::ZERO, Vec3::Y),
         CascadeShadowConfigBuilder { num_cascades: 4, minimum_distance: 1.0, maximum_distance: 1100.0, first_cascade_far_bound: 70.0, ..default() }.build(),
     ));
     let mut camera = commands.spawn((
@@ -546,6 +575,9 @@ fn set_up(
         kit.spawn(&mut commands, &mut meshes, &ink, Home);
     }
     traffic(&mut commands, &mut meshes, &ink, &land.0, Home);
+    if real.tour.is_some() {
+        land.0.border().spawn(&mut commands, &mut meshes, &ink, ());
+    }
     commands.insert_resource(Paper(ink));
 }
 
@@ -668,7 +700,7 @@ fn drive(real: Res<Real>, time: Res<Time>, mut cars: Query<(&mut Car, &mut Trans
         let k = (s as usize).min(line.len() - 2);
         let ahead = (line[k + 1] - line[k]).normalize_or(Vec3::X) * if c.back { -1.0 } else { 1.0 };
         let right = ahead.cross(Vec3::Y).normalize_or_zero();
-        t.translation = line[k].lerp(line[k + 1], s - k as f32) + right * 2.4 + Vec3::Y * 0.02;
+        t.translation = line[k].lerp(line[k + 1], s - k as f32) + right * if land.map.drive_left { -2.4 } else { 2.4 } + Vec3::Y * 0.02;
         t.rotation = Quat::from_rotation_y((-ahead.z).atan2(ahead.x));
     }
 }

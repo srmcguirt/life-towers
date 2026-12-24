@@ -52,12 +52,12 @@ def local(lat, lon):
     return (x - MX) / K, (y - MY) / K
 
 
-def fetch(url, data=None):
+def fetch(url, data=None, tries=5):
     CACHE.mkdir(parents=True, exist_ok=True)
     f = CACHE / hashlib.sha256((url + (data or "")).encode()).hexdigest()[:24]
     if not f.exists():
         req = urllib.request.Request(url, data.encode() if data else None, {"User-Agent": "life-towers-game/0.1"})
-        for wait in (2, 5, 15, 40, None):
+        for wait in (2, 5, 15, 40, None)[-tries:]:
             try:
                 f.write_bytes(urllib.request.urlopen(req, timeout=300).read())
                 break
@@ -146,7 +146,7 @@ def outline(points):
     return p if area(p) > 0 else p[::-1]
 
 
-def rivers(shores):
+def rivers(shores, local=local):
     """Rivers are mapped as many stretches of shore. Join them up, cut out the islands, and
     return plain outlines without holes."""
     def one(river):
@@ -290,4 +290,5 @@ def main():
             print("near the school:", round(mx), round(my), round(area(b["outline"]) * 10.764), "sq ft", b["eaves"], b["ridge"], b["kind"], b["name"])
 
 
-main()
+if __name__ == "__main__":
+    main()

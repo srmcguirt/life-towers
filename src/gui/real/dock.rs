@@ -330,6 +330,20 @@ impl Real {
             return;
         }
         self.advance(&ctx);
+        if let Some(tour) = &self.tour {
+            let text = [format!("{}: only the map so far. The yellow line is an empty lot of {:.1} acres.", tour.name, tour.plot / 4046.86), tour.credit.clone()];
+            let screen = ui.max_rect();
+            self.view(ui, screen);
+            self.compass(&ctx, screen);
+            float(&ctx, "tour", pos2(screen.right() - 16.0, screen.bottom() - 20.0), Align2::RIGHT_BOTTOM, |ui| {
+                card().show(ui, |ui| {
+                    ui.set_max_width(620.0);
+                    ui.label(&text[0]);
+                    ui.label(RichText::new(&text[1]).size(12.0));
+                });
+            });
+            return;
+        }
         self.keys(&ctx);
         if self.status != self.said.0 {
             let until = ctx.input(|i| i.time) + 9.0;
@@ -607,6 +621,9 @@ impl Real {
                     }
                     if r.on_hover_text("Back to the whole site").clicked() {
                         self.goal = Eye::over(self.site);
+                        if let Some(tour) = &self.tour {
+                            self.goal.focus.y = tour.ground;
+                        }
                     }
                     if picture(ui, vec2(46.0, 50.0), Icon::Right, "Turn the map right").clicked() {
                         self.goal.turn -= 90.0;

@@ -31,6 +31,7 @@ cargo run --release -- --until settled              # Deep Creek, ready for a th
 cargo run --release -- --until open --second        # the same, with shops on the lot next door
 cargo run --release -- --until trouble --seed 52    # the loan comes due in a slump
 cargo run --release -- --start 1                    # office towers, starting in a small town
+cargo run --release -- --map auckland-new-lynn      # look around New Lynn, Auckland (map only, nothing to build yet)
 cargo test --release                                # all tests
 ```
 
@@ -56,7 +57,7 @@ Press the project's name at the top left for your other projects and land for sa
 - `src/city/`: the city around the projects: people, homes, jobs, roads, services, zoning and empty lots.
 - `data/`: US employment, business survival and trade figures. `data/cities/` holds one file for each city.
 - `examples/`: experiments that play many games and print the results.
-- `tools/make_site.py`: builds the map of a real place from public data.
+- `tools/make_site.py`: builds the map of a real place from public data. `tools/make_site_nz.py` does the same for a place in Auckland, New Zealand, and also lists every lot with its zone.
 - `tools/make_city.py`: builds a city file for any US county from public data.
 
 ## Empty lots
@@ -82,6 +83,12 @@ When you start planning on a lot, the game downloads the real land around it: bu
 - Streets beside the empty lots: U.S. Census Bureau (TIGERweb).
 - Outline of the plot: City of Chesapeake open data.
 - Fonts: Barlow and Barlow Condensed by Jeremy Tribby, under the SIL Open Font License (`assets/fonts/OFL.txt`).
+- New Lynn, Auckland (`assets/sites/auckland-new-lynn/`), changed to fit the game:
+  - Lots and building outlines: © Toitū Te Whenua Land Information New Zealand, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+  - Zones: Auckland Council, Auckland Unitary Plan, CC BY 4.0. The council calls them indicative only.
+  - Heights: Auckland LiDAR 2024 by Woolpert for Auckland Council and Regional Software Holdings, by way of Land Information New Zealand, CC BY 4.0.
+  - Aerial photo: Auckland 0.075 m photos 2024-2025 by Aerial Surveys for Auckland Council, by way of Land Information New Zealand, CC BY 4.0.
+  - Streets, water and places: © OpenStreetMap contributors, Open Database License.
 - Pixel art for the office towers: made with PixelLab.
 
-This is a game about a real place, not an appraisal, investment advice or a proposal to the city. It is not connected to the City of Chesapeake.
+This is a game about a real place, not an appraisal, investment advice or a proposal to the city. It is not connected to the City of Chesapeake or Auckland Council.

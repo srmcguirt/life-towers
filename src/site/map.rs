@@ -44,6 +44,15 @@ pub struct Ground {
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct SiteMap {
+    /// What to call the place. Deep Creek has this in its settings.
+    #[serde(default)]
+    pub name: String,
+    /// Latitude and longitude of the middle.
+    #[serde(default)]
+    pub middle: Option<[f64; 2]>,
+    /// Do cars keep to the left here?
+    #[serde(default)]
+    pub drive_left: bool,
     /// Half the width of the whole map, and of the sharp photo in its middle.
     pub half: f32,
     pub near: f32,
@@ -51,6 +60,9 @@ pub struct SiteMap {
     pub buildings: Vec<Building>,
     pub roads: Vec<Road>,
     pub water: Vec<Vec<Point>>,
+    /// Height of each water in `water`. Where it is missing, the water is a river at sea level.
+    #[serde(default)]
+    pub water_level: Vec<f32>,
     pub places: Vec<Shop>,
     /// East, north, height.
     pub trees: Vec<[f32; 3]>,
@@ -150,6 +162,11 @@ impl SiteMap {
         let path = dir.join("map.json");
         let text = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
         serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))
+    }
+
+    /// Is it south of the equator, where the midday sun stands in the north?
+    pub fn southern(&self) -> bool {
+        self.middle.is_some_and(|m| m[0] < 0.0)
     }
 }
 

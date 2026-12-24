@@ -27,6 +27,7 @@ fn main() {
         towers |= matches!(arg.as_str(), "--config" | "--sprites" | "--free" | "--start" | "--time" | "--buy" | "--select" | "--zoom" | "--layer" | "--speed");
         match arg.as_str() {
             "--site" => {}
+            "--map" => site.map = Some(value("--map")),
             "--until" => site.until = Some(value("--until")),
             "--second" => site.second = true,
             "--open" => site.tab = gui::real::Tab::from_name(&value("--open")),
@@ -80,7 +81,7 @@ fn main() {
                 }
             }
             "-h" | "--help" => {
-                println!("life-towers [--seed N] [--until loan|building|open|settled|trouble] [--second] [--keep-school] [--finished] [--open TAB] [--color rent|empty|homes|paths] [--place] [--city] [--lot ID] [--view EAST,NORTH,TURN,TILT,DISTANCE] [--warmup DAYS] [--art] [--screenshot FILE.png]\nlife-towers [--start 1-4] [--seed N] [--free] [--config FILE] [--sprites DIR] [--warmup TICKS] [--layer NAME] [--zoom POINTS] [--time HH:MM] [--speed MINUTES_PER_SECOND] [--buy TOWER,FLOOR] [--select TOWER,FLOOR,SUITE] [--paused] [--screenshot FILE.png]");
+                println!("life-towers [--seed N] [--until loan|building|open|settled|trouble] [--second] [--keep-school] [--finished] [--open TAB] [--color rent|empty|homes|paths] [--place] [--city] [--map FOLDER] [--lot ID] [--view EAST,NORTH,TURN,TILT,DISTANCE] [--warmup DAYS] [--art] [--screenshot FILE.png]\nlife-towers [--start 1-4] [--seed N] [--free] [--config FILE] [--sprites DIR] [--warmup TICKS] [--layer NAME] [--zoom POINTS] [--time HH:MM] [--speed MINUTES_PER_SECOND] [--buy TOWER,FLOOR] [--select TOWER,FLOOR,SUITE] [--paused] [--screenshot FILE.png]");
                 return;
             }
             other => {

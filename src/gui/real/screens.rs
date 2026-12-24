@@ -905,7 +905,9 @@ impl Real {
         if self.labels {
             self.signs(ui, area);
         }
-        self.over_the_scene(ui);
+        if self.tour.is_none() {
+            self.over_the_scene(ui);
+        }
     }
 
     /// Names over the real places nearby, and over the village's own shops.
@@ -956,7 +958,9 @@ impl Real {
                 }
             }
         }
-        if v.stage < Stage::Clearing && !self.preview && self.site.school.floor_area > 0.0 {
+        if self.tour.is_some() {
+            // Nothing here belongs to the player.
+        } else if v.stage < Stage::Clearing && !self.preview && self.site.school.floor_area > 0.0 {
             put(kit::at(layout::SCHOOL.at, 19.0), "Old Deep Creek school", 900.0, theme::MINE);
         } else if self.eye.far > 170.0 {
             put(kit::at(self.look(&self.village).plan.layout(self.site).plaza.at, 22.0), &self.site.name, 1600.0, theme::MINE);
@@ -976,7 +980,7 @@ impl Real {
             return;
         }
         for (name, p) in &self.places {
-            put(kit::at(*p, 11.0), name, 1000.0, theme::OTHER);
+            put(kit::at(*p, self.tour.as_ref().map_or(0.0, |t| t.ground) + 11.0), name, 1000.0, theme::OTHER);
         }
     }
 }

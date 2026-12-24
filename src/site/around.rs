@@ -176,6 +176,10 @@ fn make(raw: &Raw, flat: Flat, lot: &Ground) -> SiteMap {
         .collect();
 
     SiteMap {
+        name: String::new(),
+        middle: None,
+        drive_left: false,
+        water_level: Vec::new(),
         half: HALF,
         near: HALF,
         plot: lot.ring.clone(),
