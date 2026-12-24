@@ -65,8 +65,8 @@ If you changed the city engine or Deep Creek's money, loans or slumps, run `carg
 
 | Player | Projects lost |
 |---|---|
-| Never reacts to trouble | 241 of 768 |
-| Borrows the most, but reacts | 31 of 768 |
+| Never reacts to trouble | 244 of 768 |
+| Borrows the most, but reacts | 29 of 768 |
 | Borrows 55% of the cost and puts 3% aside | 0 of 768 |
 | The same, and keeps building after opening day | 0 of 768 |
 
@@ -82,7 +82,7 @@ If you changed anything on screen, take a picture and look at it:
 cargo run --release -- --until loan --seed 5 --screenshot target/loan.png
 ```
 
-`--city` opens the city map, and `--lot ID` buys an empty lot from the list and looks at it. Together they pick the lot on the map without buying it. `--until` also takes `building`, `open`, `settled` (ready to build more) and `trouble`. `--art` leaves out the panels and turns the light up, for menu art. `--open TAB`, `--color rent` and `--place` open parts of the dock. Pictures need a graphics card or a software renderer, so they may not work on a cloud machine. If you could not look, say so.
+`--map FOLDER` looks around in another place from `assets/sites/`. `--city` opens the city map, and `--lot ID` buys an empty lot from the list and looks at it. Together they pick the lot on the map without buying it. `--until` also takes `building`, `open`, `settled` (ready to build more) and `trouble`. `--art` leaves out the panels and turns the light up, for menu art. `--open TAB`, `--color rent` and `--place` open parts of the dock. Pictures need a graphics card or a software renderer, so they may not work on a cloud machine. If you could not look, say so.
 
 ## Words on screen
 

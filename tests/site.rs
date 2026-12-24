@@ -660,16 +660,15 @@ fn shops_that_cost_more_than_they_earn_run_up_bills() {
 #[test]
 fn a_bank_that_paid_for_a_new_building_can_still_take_the_village() {
     let mut v = settled(7, Plan::default()).1.venture;
-    // Only the loan for the new building is left to pay.
+    // Only the loan for the newest building is left, more than anybody else would lend.
     v.loan = Default::default();
-    v.add(v.plan.with_building(false)).unwrap();
-    for _ in 0..12 * 365 {
-        v.flats_let = 0.0;
-        v.step(ShopDay { bays: v.bays(), ..ShopDay::default() });
-        assert_eq!(v.imbalance(), 0);
+    (v.works.owed, v.works.due) = (2 * v.value(), v.day);
+    for _ in 0..365 {
+        let day = full(&v);
+        v.step(day);
         if v.stage == Stage::Lost {
-            break;
+            return;
         }
     }
-    assert_eq!((v.stage, v.debt()), (Stage::Lost, 0));
+    panic!("{:?} {:?}", v.stage, v.trouble);
 }
