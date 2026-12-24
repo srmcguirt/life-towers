@@ -4,7 +4,7 @@ A property-developer game on top of a living economy. Businesses open, copy what
 
 The first real place in the game is the closed Deep Creek school in Chesapeake, Virginia. Clear the site or restore the school, win the council's vote, and try to keep the bank away through the next recession.
 
-![The village after opening, with a third building going up](docs/deep-creek-village.png)
+![The village after opening](docs/deep-creek-village.png)
 
 ## Run it
 
@@ -51,6 +51,7 @@ Press the project's name at the top left for your other projects and land for sa
 ## Where things are
 
 - `src/`: the simulation. `src/site/` is the real-place project, and `src/gui/` is everything on screen.
+- `src/gui/real/`: Deep Creek, painted from the real layout. `ink.wesl` does the light and color, and `lines.wesl` the brush marks and thin dark lines.
 - `config/`: every number the game uses. `config/sites/` names the source of each figure or marks it as an estimate.
 - `src/city/`: the city around the projects: people, homes, jobs, roads, services, zoning and empty lots.
 - `data/`: US employment, business survival and trade figures. `data/cities/` holds one file for each city.
@@ -73,7 +74,7 @@ When you start planning on a lot, the game downloads the real land around it: bu
 ## Map data and credits
 
 - Streets, buildings, water and shops: © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright). `assets/sites/deep-creek/map.json` contains data from OpenStreetMap, available under the [Open Database License](https://opendatacommons.org/licenses/odbl/).
-- Aerial photo: USGS and USDA, The National Map.
+- Aerial photo, used to place the trees: USGS and USDA, The National Map.
 - Heights of ground, buildings and trees: USGS 3D Elevation Program.
 - People, homes, incomes and jobs: U.S. Census Bureau (American Community Survey and LEHD).
 - Cars a day on main roads: Federal Highway Administration (HPMS).
