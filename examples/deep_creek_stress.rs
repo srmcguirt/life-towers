@@ -5,7 +5,7 @@
 //!   cargo run --release --example deep_creek_stress -- [runs]
 
 use life_towers::Phase;
-use life_towers::site::{Account, Plan, Site, Stage, Village, dollars};
+use life_towers::site::{Account, Holding, Plan, Site, Stage, dollars};
 use rayon::prelude::*;
 
 #[derive(Default)]
@@ -28,7 +28,7 @@ struct Life {
 
 fn live(seed: u64, keep_school: bool, kind: usize) -> Life {
     let site = Site::deep_creek();
-    let mut g = Village::new(site, 500 + seed);
+    let (mut h, mut g) = Holding::begin(site, 500 + seed);
     g.venture.revise(Plan { keep_school, ..Plan::default() }).unwrap();
     let careful = kind >= 2;
     let mut o = Life { low: 1.0, ..Life::default() };
@@ -68,7 +68,7 @@ fn live(seed: u64, keep_school: bool, kind: usize) -> Life {
             g.sell().unwrap();
             continue;
         }
-        g.step();
+        h.step(&mut g);
         assert_eq!(g.venture.imbalance(), 0);
         swings.push(g.venture.swing);
         if g.venture.opened.is_some_and(|d| g.venture.day > d + 730) && g.venture.stage == Stage::Open {

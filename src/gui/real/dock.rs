@@ -342,21 +342,29 @@ impl Real {
         self.middle(&ctx, screen);
         if self.listing {
             self.projects_card(&ctx, screen);
-        } else {
+        } else if !self.town.open {
             self.waiting(&ctx, screen);
+        }
+        if let Some(site) = self.town.draw(&ctx, &self.holding, &self.village) {
+            self.town.open = false;
+            self.buy(site);
         }
         self.compass(&ctx, screen);
         if self.placing.is_some() {
             self.place(&ctx, screen);
         } else {
             self.dock(&ctx, screen);
-            self.panel(&ctx, screen);
+            // The map of the city needs the room.
+            if !self.town.open {
+                self.panel(&ctx, screen);
+            }
         }
     }
 
     pub fn open_tab(&mut self, tab: Tab) {
         self.placing = None;
-        if self.tab == Some(tab) {
+        let mapped = std::mem::take(&mut self.town.open);
+        if self.tab == Some(tab) && !mapped {
             (self.tab, self.layer) = (None, None);
             return;
         }
@@ -385,6 +393,7 @@ impl Real {
         }
         if pressed(Key::Escape) {
             (self.tab, self.layer, self.placing, self.menu, self.listing) = (None, None, None, false, false);
+            self.town.open = false;
         }
         for (k, by) in [(Key::Q, 90.0), (Key::E, -90.0)] {
             if pressed(k) {
@@ -437,8 +446,9 @@ impl Real {
                 });
             });
             ui.add_space(2.0);
+            let credit = if self.site.lot.is_some() { format!("Lot and streets: {}. The land around is not drawn yet.", life_towers::site::lots::credit(&self.site.city)) } else { "Map: OpenStreetMap contributors, U.S. Geological Survey, City of Chesapeake".to_owned() };
             Frame::new().fill(Color32::from_white_alpha(225)).inner_margin(Margin::symmetric(6, 1)).show(ui, |ui| {
-                ui.label(RichText::new("Map: OpenStreetMap contributors, U.S. Geological Survey, City of Chesapeake").size(12.0));
+                ui.label(RichText::new(credit).size(12.0));
             });
         });
     }
@@ -470,9 +480,11 @@ impl Real {
                 if wide(ui, "Start over").on_hover_text("The same site with different luck.").clicked() {
                     let first = self.holding.projects(&self.village)[0].venture.plan;
                     let plan = if self.village.number == 0 { self.plan } else { first };
-                    let (eye, screen, places, land) = (self.eye, self.screen, std::mem::take(&mut self.places), self.land.take());
+                    let away = self.site.lot.is_some();
+                    let (eye, screen, places, home) = (self.eye, self.screen, std::mem::take(&mut self.places), self.home.take());
                     *self = Real::new(super::Options { seed: Some(self.seed + 1), plan: Some(plan), ..Default::default() });
-                    (self.eye, self.goal, self.screen, self.places, self.land, self.dressed) = (eye, eye, screen, places, land, true);
+                    let eye = if away { Eye::SITE } else { eye };
+                    (self.eye, self.goal, self.screen, self.places, self.land, self.home, self.dressed) = (eye, eye, screen, places, home.clone(), home, true);
                 }
                 if wide(ui, "Office towers").on_hover_text("Leave for the career in made-up cities. This project is not saved.").clicked() {
                     self.leave = Some(vec!["--start".into(), "1".into()]);
@@ -630,7 +642,7 @@ impl Real {
                                 let on = self.can_open(tab);
                                 let (r, rect) = named(ui, BUTTON, tab.name(), on);
                                 let p = ui.painter();
-                                if self.tab == Some(tab) {
+                                if self.tab == Some(tab) && !self.town.open {
                                     p.rect_filled(rect, 4.0, LIME);
                                 } else if r.hovered() && on {
                                     p.rect_filled(rect, 4.0, Color32::from_black_alpha(20));
@@ -741,7 +753,7 @@ impl Real {
         ui.horizontal(|ui| {
             grey(ui, "Go to");
             for (name, eye) in [("Site", Eye::over(self.site)), ("Plaza", Eye::PLAZA), ("Neighborhood", Eye::AREA)] {
-                if name == "Plaza" && self.village.number > 0 {
+                if name == "Plaza" && self.village.number > 0 || name == "Neighborhood" && self.site.lot.is_some() {
                     continue;
                 }
                 if ui.button(name).clicked() {
@@ -936,8 +948,11 @@ impl Real {
     fn pieces(&mut self, ui: &mut egui::Ui, plan: &Plan, ground: &life_towers::site::Layout) {
         let up = |l: &Lot, h: f32| (l.at, self.foot(l) + h);
         // On a small lot these two stand on the patio and in the parking lot.
-        let (people, bank) = if self.site.id == "corner-lot" { (ground.plaza.at, ground.stalls[0].at) } else { ([-95.0, 10.0], [-47.0, -36.0]) };
-        let mut all = vec![("The shops", Icon::Tab(Tab::Shops), YELLOW, up(&ground.shops[0], self.roof(plan, 0) + 3.0), Tab::Shops)];
+        let (people, bank) = if let Some(lot) = &self.site.lot { (ground.plaza.at, lot.way_in()) } else if self.site.id == "corner-lot" { (ground.plaza.at, ground.stalls[0].at) } else { ([-95.0, 10.0], [-47.0, -36.0]) };
+        let mut all = Vec::new();
+        if let Some(l) = ground.shops.first() {
+            all.push(("The shops", Icon::Tab(Tab::Shops), YELLOW, up(l, self.roof(plan, 0) + 3.0), Tab::Shops));
+        }
         if let Some(r) = ground.rows.first() {
             all.push(("The homes", Icon::Tab(Tab::Homes), Color32::from_rgb(0xff, 0x8a, 0x7a), up(r, 11.0), Tab::Homes));
         }
@@ -1031,6 +1046,10 @@ impl Real {
 
     /// What the economy around the village is like, as far as the game knows it today.
     fn city_tab(&mut self, ui: &mut egui::Ui) {
+        if ui.add(main("City map")).on_hover_text("Who lives and works where, how full the roads are, and which lots are empty.").clicked() {
+            self.town.open = !self.town.open;
+        }
+        ui.add_space(4.0);
         let v = &self.village.venture;
         let w = &self.village.world;
         let phase = w.cycle.phase;

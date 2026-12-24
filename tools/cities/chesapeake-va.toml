@@ -1,0 +1,17 @@
+name = "Chesapeake, Virginia"
+state = "VA"
+county = "51550"              # five-digit county code used by the Census Bureau
+
+# Empty lots, from the city's own parcel map. The city licenses it CC BY-NC-ND 4.0
+# (https://catalog.data.gov/dataset/parcels-627cf), so the list is made on your own computer
+# and kept out of this public repository. Ask the city before sharing or selling it.
+[lots]
+url = "https://gis.cityofchesapeake.net/mapping/rest/services/OpenData/OpenData/MapServer/15"
+acres = "CALCACREAGE"
+class = "PROPCLASS"
+id = "MAP_PARCEL"
+smallest = 0.25               # acres
+# Classes ending in 000 are empty land. Checked on a sample of 129 lots against the city's
+# building outlines: about 9 in 10 had no building.
+homes = ["1000", "2000", "3000"]
+shops = ["4000"]

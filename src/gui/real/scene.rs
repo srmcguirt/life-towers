@@ -5,7 +5,8 @@ use std::f32::consts::{FRAC_PI_4, FRAC_PI_8};
 
 use bevy::prelude::*;
 use life_towers::site::layout::{self, HOME, ON_ALLEY, WALK, in_row};
-use life_towers::site::map::{Building, Lot, Point, SiteMap, area, inside, middle};
+use life_towers::site::lots::Ground;
+use life_towers::site::map::{self, Building, Lot, Point, Road, SiteMap, area, inside, middle};
 use life_towers::site::{Layout, Plan, Site};
 
 use super::kit::{Dice, Kit, Mat, Openings, Tint, at, triangulate};
@@ -33,6 +34,8 @@ pub struct Land {
     side: usize,
     /// Roads that cars use, with a height for every point.
     pub drives: Vec<(Vec<Vec3>, bool)>,
+    /// A lot whose surroundings nobody has mapped: only its streets are known.
+    bare: bool,
 }
 
 impl Land {
@@ -56,9 +59,16 @@ impl Land {
                 height[j * side + i] = if map.water.iter().any(|w| inside(p, w)) { h.min(RIVER - 0.7) } else { h.max(RIVER + 0.15) };
             }
         }
-        let mut land = Land { map, height, side, drives: Vec::new() };
+        let mut land = Land { map, height, side, drives: Vec::new(), bare: false };
         land.drives = land.find_drives();
         land
+    }
+
+    /// The ground of an empty lot from the city map, level and without neighbors.
+    pub fn of_lot(lot: &Ground) -> Land {
+        let roads = lot.streets.iter().map(|s| Road { line: s.1.clone(), kind: "street".into(), name: Some(s.0.clone()), lanes: None }).collect();
+        let ground = map::Ground { step: 400.0, cells: 2, height: vec![0.0; 4] };
+        Land { bare: true, ..Land::new(SiteMap { half: 400.0, near: 400.0, plot: lot.ring.clone(), buildings: Vec::new(), roads, water: Vec::new(), places: Vec::new(), trees: Vec::new(), ground }) }
     }
 
     /// Height of the drawn ground, which is made of flat triangles.
@@ -167,8 +177,24 @@ impl Land {
             self.bridge(squares.entry((99, 99)).or_default(), line, if *main { 13.0 } else { 7.5 });
         }
         let mut out: Vec<Kit> = squares.into_values().collect();
-        out.push(self.ground());
+        out.push(if self.bare { self.field() } else { self.ground() });
         out
+    }
+
+    /// Grass as far as one can see, the streets that are known, and the edge of the lot.
+    fn field(&self) -> Kit {
+        let mut kit = Kit::default();
+        let (half, far) = (self.map.half, 14_000.0);
+        self.patch(&mut kit, Mat::Grass, &Lot::new(0.0, 0.0, 2.0 * half, 2.0 * half, 0.0), 0.0, [0.92, 0.93, 0.86]);
+        for (x0, x1, y0, y1) in [(-far, far, half, far), (-far, far, -far, -half), (-far, -half, -half, half), (half, far, -half, half)] {
+            kit.of(Mat::Plain).quad([at([x0, y0], 0.0), at([x1, y0], 0.0), at([x1, y1], 0.0), at([x0, y1], 0.0)], [[0.0; 2]; 4], [0.27, 0.32, 0.21]);
+        }
+        for r in &self.map.roads {
+            self.strip(&mut kit, Mat::Asphalt, &r.line, layout::ROAD, 0.10, [0.42, 0.42, 0.43]);
+        }
+        let ring: Vec<Point> = self.map.plot.iter().chain(self.map.plot.first()).copied().collect();
+        self.strip(&mut kit, Mat::Plain, &ring, 0.5, 0.12, WHITE);
+        kit
     }
 
     fn ground(&self) -> Kit {
@@ -436,13 +462,13 @@ impl Land {
                 if t < 0.88 {
                     self.shell(&mut kit, lot, t / 0.88, &[GROUND, UPPER][..floors], 8);
                 } else {
-                    self.shops(&mut kit, b, lot, flats, look);
+                    self.shops(&mut kit, b, lot, flats, look, true);
                 }
             }
         }
         for (k, lot) in homes.iter().enumerate() {
             let t = if k < old_homes { along(p, 0.12 + 0.05 * k as f32, 0.42) } else { 0.99 * added };
-            if t >= 1.0 { self.row(&mut kit, lot, k, look) } else { self.shell(&mut kit, lot, t, &[3.1, 3.1], in_row(lot) as usize) }
+            if t >= 1.0 { self.row(&mut kit, lot, k, layout::ROWS[..k].iter().map(in_row).sum(), look) } else { self.shell(&mut kit, lot, t, &[3.1, 3.1], in_row(lot) as usize) }
         }
         if p >= 0.8 {
             // No lines or cars yet where the builders are.
@@ -672,7 +698,7 @@ impl Land {
     }
 
     /// Shops with flats above, made to look like buildings of different ages side by side.
-    fn shops(&self, kit: &mut Kit, building: usize, lot: &Lot, flats: bool, look: &Look) {
+    fn shops(&self, kit: &mut Kit, building: usize, lot: &Lot, flats: bool, look: &Look, hall: bool) {
         let foot = self.base(&lot.corners());
         let looks: [(Mat, Tint, f32); 6] = [
             (Mat::Brick, [0.66, 0.41, 0.33], 1.3),
@@ -723,7 +749,7 @@ impl Land {
             kit.block(Mat::Metal, &Lot { at: l.point(2.0, 1.5), long: 2.4, deep: 1.6, turn: l.turn }, roof, roof + 1.2, [0.70, 0.72, 0.73]);
         }
         self.awnings(kit, lot, foot, GROUND, &tenants, 1.5);
-        if building == 0 {
+        if building == 0 && hall {
             // The market hall has a lantern on its roof, to be seen from the highway.
             let y = foot + GROUND + if flats { UPPER } else { 0.0 };
             let tower = Lot { at: lot.at, long: 4.6, deep: 4.6, turn: lot.turn };
@@ -754,11 +780,12 @@ impl Land {
         }
     }
 
-    /// Homes in a row. Their front doors are on the side of `-deep`.
-    fn row(&self, kit: &mut Kit, lot: &Lot, index: usize, look: &Look) {
+    /// Homes in a row, with `before` of them in the rows that were built earlier. Their front doors
+    /// are on the side of `-deep`.
+    fn row(&self, kit: &mut Kit, lot: &Lot, index: usize, before: u32, look: &Look) {
         let foot = self.base(&lot.corners()) + 0.25;
         let n = in_row(lot) as usize;
-        let before = layout::ROWS[..index].iter().map(in_row).sum::<u32>() as usize;
+        let before = before as usize;
         let w = HOME;
         let (floor, eaves) = (3.0, foot + 6.1);
         let walls: [(Mat, Tint); 6] =
@@ -914,13 +941,70 @@ impl Land {
         } else {
             // Not the market hall: that one has a lantern on its roof.
             let tenants = Look { shops: [vec![None; 8], look.shops.clone()].concat(), plan: Plan { keep_school: false, ..look.plan }, ..look.clone() };
-            self.shops(&mut kit, 1, lot, false, &tenants);
+            self.shops(&mut kit, 1, lot, false, &tenants, false);
         }
         if look.phase == Phase::Done {
             self.marks(&mut kit, &ground, look, &layout::EMPTY_LOT);
             for u in [-3.5, 3.5] {
                 let q = ground.plaza.point(u, 2.5);
                 kit.tree(at(q, self.surface(q) + 0.2), 5.5, 30, 7 + u as i32 as u32 % 5);
+            }
+        }
+        kit
+    }
+
+    /// A lot from the city map, with the player's shops or homes on it if there are any.
+    pub fn lot(&self, site: &Site, look: &Look) -> Kit {
+        let mut kit = Kit::default();
+        if look.phase == Phase::Before {
+            return kit;
+        }
+        let (was, p) = (look.plan.layout(site), look.progress());
+        let ground = look.more.map_or_else(|| was.clone(), |(whole, _)| whole.layout(site));
+        let added = look.more.map_or(1.0, |m| m.1 as f32 / 20.0);
+        let cover = |new: bool| if p >= 0.55 && (!new || added >= 0.55) { (Mat::Asphalt, [0.38, 0.38, 0.39]) } else { (Mat::Earth, [0.95; 3]) };
+        for r in &ground.roads {
+            let (stuff, tint) = cover(!was.roads.contains(r));
+            self.strip(&mut kit, stuff, &r.line, r.wide, 0.22, tint);
+        }
+        for l in &ground.stalls {
+            let (stuff, tint) = cover(!was.stalls.contains(l));
+            self.patch(&mut kit, stuff, l, 0.20, tint);
+        }
+        if p >= 0.55 {
+            for w in &ground.walks {
+                self.strip(&mut kit, Mat::Paving, w, WALK, 0.17, CONCRETE);
+            }
+            if ground.plaza.long > 1.0 {
+                self.patch(&mut kit, Mat::Paving, &ground.plaza, 0.20, [0.86, 0.78, 0.68]);
+            }
+        }
+        for (b, l) in ground.shops.iter().enumerate() {
+            let t = if b < was.shops.len() { p } else { 0.86 * added };
+            if t < 0.88 { self.shell(&mut kit, l, t / 0.88, &[GROUND], 8) } else { self.shops(&mut kit, b, l, false, look, false) }
+        }
+        let mut before = 0;
+        for (k, l) in ground.rows.iter().enumerate() {
+            let t = if k < was.rows.len() { along(p, 0.05 * (k % 6) as f32, 0.65) } else { 0.99 * added };
+            // The garages are beside the front doors, as there is no alley behind.
+            if t >= 1.0 { self.row(&mut kit, l, k + ON_ALLEY, before, look) } else { self.shell(&mut kit, l, t, &[3.1, 3.1], in_row(l) as usize) }
+            before += in_row(l);
+        }
+        if look.phase == Phase::Done {
+            self.marks(&mut kit, &was, look, &self.map.plot);
+            // Trees along the edge, where there is room.
+            let ring = &self.map.plot;
+            let mut r = Dice(77);
+            for k in 0..ring.len() {
+                let (a, b) = (ring[k], ring[(k + 1) % ring.len()]);
+                let long = (b[0] - a[0]).hypot(b[1] - a[1]);
+                let edge = Lot { at: a, long: 0.0, deep: 0.0, turn: (b[1] - a[1]).atan2(b[0] - a[0]).to_degrees() };
+                for i in 0..(long / 11.0) as usize {
+                    let on = |side: f32| edge.point(11.0 * (i as f32 + 0.5), side);
+                    if let Some(q) = [on(2.2), on(-2.2)].into_iter().find(|&q| inside(q, ring)).filter(|&q| ground.free(q, 1.0)) {
+                        kit.tree(at(q, self.surface(q)), 5.0 + 3.5 * r.next(), 30, (k * 37 + i * 11 + 5) as u32);
+                    }
+                }
             }
         }
         kit
@@ -1061,6 +1145,7 @@ pub fn person(kit: &mut Kit, seed: u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use life_towers::city::LotUse;
 
     fn land() -> Land {
         Land::new(SiteMap::load(concat!(env!("CARGO_MANIFEST_DIR"), "/assets/sites/deep-creek").as_ref()).unwrap())
@@ -1074,6 +1159,24 @@ mod tests {
             let look = Look { plan: Plan::default().sensible(site), phase, shops: vec![Some([0.5; 3]); 8], sold: 0, plaza: false, more: None };
             let kit = land.corner(site, &look);
             assert!(kit.shapes.into_values().all(|s| s.mesh().count_vertices() > 0));
+        }
+    }
+
+    #[test]
+    fn a_lot_from_the_city_map_can_be_drawn_at_every_stage() {
+        for used_for in [LotUse::Shops, LotUse::Homes] {
+            let site = super::super::tests::made_up(used_for);
+            let land = Land::of_lot(site.lot.as_ref().unwrap());
+            assert!(land.surroundings().into_iter().flat_map(|k| k.shapes.into_values()).all(|s| s.mesh().count_vertices() > 0));
+            let plan = Plan { buildings: 1, townhomes: site.townhomes.row, ..Plan::default() }.sensible(&site);
+            let whole = if used_for == LotUse::Shops { plan.with_building(false) } else { plan.with_row(&site) };
+            assert_eq!(whole.sensible(&site), whole, "there is room for more");
+            for (phase, more) in [(Phase::Before, None), (Phase::Building(3), None), (Phase::Building(12), None), (Phase::Building(19), None), (Phase::Done, None), (Phase::Done, Some((whole, 9))), (Phase::Done, Some((whole, 19)))] {
+                let look = Look { plan, phase, shops: vec![Some([0.5; 3]); 8 * plan.buildings as usize], sold: 1, plaza: false, more };
+                let kit = land.lot(&site, &look);
+                assert_eq!(kit.shapes.is_empty(), phase == Phase::Before);
+                assert!(kit.shapes.into_values().all(|s| s.mesh().count_vertices() > 0));
+            }
         }
     }
 

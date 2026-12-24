@@ -4,12 +4,17 @@
 //! takes one cannot reach the others. What they share is the player: one bank account, one
 //! calendar, one national economy and one tax return.
 //!
+//! Projects in the same place also share the city around them ([`crate::city`]), so one can fill the
+//! roads of another, or bring it customers. Cities know nothing of each other.
+//!
 //! As among the office towers ([`crate::career`]), the money is where the player is: in the books
 //! of the project on screen. Every other project borrows the account for its day's business.
 
+use super::lots::No;
 use super::plan::Site;
 use super::venture::{Account, INFLATION, Stage, Venture};
 use super::village::Village;
+use crate::city::{self, City, CityData, Lot};
 use crate::rng::philox2;
 use crate::world::Money;
 
@@ -27,13 +32,52 @@ pub struct Holding {
     start: Money,
     /// Every project but the one on screen.
     away: Vec<Village>,
+    /// Every city the player has built in, by the name of its file.
+    cities: Vec<(String, City)>,
 }
 
 impl Holding {
     /// Begin with one project.
     pub fn begin(site: &'static Site, seed: u64) -> (Holding, Village) {
-        let first = Village::new(site, seed);
-        (Holding { seed, start: first.venture.balance(Account::Holding), away: Vec::new() }, first)
+        let mut h = Holding { seed, start: 0, away: Vec::new(), cities: Vec::new() };
+        let first = Village::new(0, Venture::new(site, seed), h.settle(site), seed);
+        h.start = first.venture.balance(Account::Holding);
+        (h, first)
+    }
+
+    /// Put a project on the map of its city.
+    fn settle(&mut self, site: &Site) -> usize {
+        if !self.cities.iter().any(|c| c.0 == site.city) {
+            let data = CityData::named(&site.city).expect("a site's city comes with the game");
+            self.cities.push((site.city.clone(), City::new(data, self.seed)));
+        }
+        let city = self.city_mut(&site.city);
+        let at = site.lot.as_ref().map_or_else(|| city.data.local(site.at), |l| l.at);
+        city.place(at)
+    }
+
+    /// The city that a project is in.
+    pub fn city(&self, of: &Village) -> &City {
+        &self.cities.iter().find(|c| c.0 == of.venture.site.city).expect("every project is in a city").1
+    }
+
+    fn city_mut(&mut self, name: &str) -> &mut City {
+        &mut self.cities.iter_mut().find(|c| c.0 == name).expect("every project is in a city").1
+    }
+
+    /// Say which lots of a project's city are empty. Such a list may not come with the game.
+    pub fn list_lots(&mut self, of: &Village, lots: Vec<Lot>) {
+        self.city_mut(&of.venture.site.city).lots = lots;
+    }
+
+    /// What could be built on an empty lot in the city of the project on screen, at today's prices.
+    pub fn on_lot(&self, here: &Village, lot: &Lot) -> Result<Site, No> {
+        Ok(Site::on_lot(&here.venture.site.city, self.city(here), lot)?.at_prices(Holding::level(here)))
+    }
+
+    /// How much dearer everything is than when the game began.
+    fn level(here: &Village) -> f64 {
+        (1.0 + INFLATION).powf(here.world.tick as f64 / 365.0)
     }
 
     /// All projects in the order they began. `here` is the one on screen.
@@ -45,19 +89,25 @@ impl Holding {
 
     /// Plots the player has no project on, at today's prices.
     pub fn offers(&self, here: &Village) -> Vec<Site> {
-        let level = (1.0 + INFLATION).powf(here.world.tick as f64 / 365.0);
+        let level = Holding::level(here);
         let taken = self.projects(here);
         Site::all().into_iter().filter(|s| taken.iter().all(|v| v.venture.site.id != s.id)).map(|s| s.at_prices(level)).collect()
     }
 
-    /// Start a project on one of the plots on offer, and put it on screen.
+    /// Start a project on one of the plots on offer or on an empty lot, and put it on screen.
     pub fn start(&mut self, here: &mut Village, site: Site) {
         debug_assert!(self.projects(here).iter().all(|v| v.venture.site.id != site.id), "one project to a plot");
         let number = self.away.len() as u32 + 1;
         // Its luck is its own; the economy is everybody's. A project's settings last as long as the game.
         let luck = philox2(self.seed, number as u64, 0, 0x601d).0 & 0x7fff_ffff;
         let venture = Venture::founded(Box::leak(Box::new(site)), luck, here.world.tick as u32, 0);
-        let new = Village::among(number, venture, self.seed);
+        // No other builder can have it from now on.
+        if let Some(lot) = &venture.site.lot {
+            let mine = self.city_mut(&venture.site.city).claim(&lot.id);
+            debug_assert!(mine, "an empty lot");
+        }
+        let spot = self.settle(venture.site);
+        let new = Village::new(number, venture, spot, self.seed);
         debug_assert_eq!(new.world.tick, here.world.tick);
         self.away.push(new);
         self.go(here, number);
@@ -94,7 +144,21 @@ impl Holding {
                 words.push(Word { from: number, text: format!("{}: somebody wants a shop.", v.venture.site.name) });
             }
         }
+        if here.world.tick % city::DAYS as u64 == 0 {
+            self.month(here);
+        }
         words
+    }
+
+    /// A month passes in every city, once for all the projects there.
+    fn month(&mut self, here: &mut Village) {
+        let mood = here.world.cycle.mood as f64;
+        for (name, city) in &mut self.cities {
+            let mut all: Vec<&mut Village> = self.away.iter_mut().chain([&mut *here]).filter(|v| v.venture.site.city == *name).collect();
+            all.iter().for_each(|v| city.update(v.spot, v.project()));
+            city.step(mood);
+            all.iter_mut().for_each(|v| v.hear(city));
+        }
     }
 
     /// Losses in one project lower the tax on what the others earned in the same year.

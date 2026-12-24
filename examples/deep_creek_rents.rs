@@ -2,7 +2,7 @@
 //!
 //!   cargo run --release --example deep_creek_rents -- 2.6 0.3 3.0 0.4 ...   (rent and demand, in pairs)
 
-use life_towers::site::{Plan, Site, Stage, Village};
+use life_towers::site::{Holding, Plan, Site, Stage};
 
 fn main() {
     let args: Vec<f32> = std::env::args().skip(1).filter_map(|a| a.parse().ok()).collect();
@@ -13,15 +13,15 @@ fn main() {
         for (name, plan) in [("cleared, 3 buildings", Plan { buildings: 3, townhomes: 0, ..Plan::default() }), ("school, 1 building", Plan { keep_school: true, buildings: 1, ..Plan::default() })] {
             let (mut early, mut late, mut around, mut n, mut failed, mut firms) = ([0.0; 2], [0.0; 2], [0.0; 2], 0.0, 0.0, 0.0);
             for seed in 0..8 {
-                let mut g = Village::new(site, seed);
+                let (mut h, mut g) = Holding::begin(site, seed);
                 g.venture.revise(plan).unwrap();
                 g.venture.stage = Stage::Ready;
                 g.venture.close_loan().unwrap();
                 while g.venture.opened.is_none() {
-                    g.step();
+                    h.step(&mut g);
                 }
                 for day in 0..3650 {
-                    g.step();
+                    h.step(&mut g);
                     if day == 400 || (day > 1000 && day % 100 == 0) {
                         let p = g.world.portfolio();
                         let share = p.let_suites as f64 / p.suites as f64;

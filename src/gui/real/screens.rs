@@ -113,7 +113,7 @@ impl Real {
                         Stage::Selection => "The city is comparing proposals. Everything you spend now is lost if it picks somebody else.",
                         Stage::Diligence if self.site.land.old_floor_area > 0.0 => "Engineers test the soil and look for asbestos, and lawyers check who owns what.",
                         Stage::Diligence => "Engineers test the soil, and lawyers check who owns what.",
-                        Stage::Design => "Architects draw the plans and the city checks them. Shops can already sign up.",
+                        Stage::Design => "Architects draw the plans and the city checks them.",
                         Stage::Closing => "Lawyers for you, the investors and the bank are agreeing the loan.",
                         _ => "Machines are getting the site ready.",
                     };
@@ -154,7 +154,9 @@ impl Real {
                         ui.end_row();
                     });
                     let v = &self.village.venture;
-                    grey(ui, format!("{:.0}% of the shops have signed up. Waiting for more of them gets a bigger loan, but costs time.", 100.0 * v.prelet));
+                    if v.plan.buildings > 0 {
+                        grey(ui, format!("{:.0}% of the shops have signed up. Waiting for more of them gets a bigger loan, but costs time.", 100.0 * v.prelet));
+                    }
                     ui.horizontal(|ui| {
                         if ui.add(main("Sign the loan and build")).clicked() {
                             let r = self.village.venture.close_loan();
@@ -167,7 +169,10 @@ impl Real {
                 }
                 Stage::Building => {
                     meter(ui, v.progress(), theme::SERIES_A, format!("{:.0}% built", 100.0 * v.progress()));
-                    grey(ui, format!("{} days to go, {} days of delays so far. {:.0}% of the shops have signed up.", v.build_days - v.build_done, v.overrun_days, 100.0 * v.prelet));
+                    grey(ui, format!("{} days to go, {} days of delays so far.{}", v.build_days - v.build_done, v.overrun_days, if v.plan.buildings > 0 { format!(" {:.0}% of the shops have signed up.", 100.0 * v.prelet) } else { String::new() }));
+                    if v.plan.buildings == 0 {
+                        return;
+                    }
                     let can = !v.early_plaza && v.progress() >= 0.3;
                     if ui.add_enabled(can, egui::Button::new(format!("Open the plaza early: {}", money(usd(self.site.pursuit.early_plaza))))).on_hover_text("Markets and music while the rest is being built. The neighbors get something for their patience.").clicked() {
                         let r = self.village.venture.open_plaza_early();
@@ -175,6 +180,9 @@ impl Real {
                     }
                 }
                 Stage::Open => {}
+                Stage::Sold if v.sale == Some(0) => {
+                    ui.label(format!("All {} homes are sold. You put in {} and got back {}, besides your fees.", v.plan.townhomes, money(v.you.paid_in), money(v.you.received)));
+                }
                 Stage::Sold => {
                     ui.label(format!("Sold for {}. You put in {} and got back {}, besides your fees.", money(v.sale.unwrap_or(0)), money(v.you.paid_in), money(v.you.received)));
                 }
@@ -309,7 +317,7 @@ impl Real {
         let mut why = vec![
             (if plan.keep_school { "keeping the old school" } else { "tearing the old school down" }, if self.site.school.floor_area == 0.0 { 0.0 } else if plan.keep_school { 14.0 } else { -8.0 }),
             ("open space", 24.0 * (plan.open_space(self.site) - 0.5).clamp(-0.4, 0.4)),
-            (if plan.local_first { "local shops first" } else { "chains first" }, if plan.local_first { 7.0 } else { -3.0 }),
+            (if plan.local_first { "local shops first" } else { "chains first" }, plan.local_shops()),
         ];
         let homes = -(0.3 * (plan.homes(self.site) as f64 - 45.0)).max(0.0);
         let asks = -3.0 * (plan.free_land as i32 + plan.city_park as i32) as f64;
@@ -356,6 +364,9 @@ impl Real {
     }
 
     pub fn shops_tab(&mut self, ui: &mut egui::Ui) {
+        if self.site.shops.most == 0 {
+            return grey(ui, "This lot is meant for homes, so there are no shops here.");
+        }
         if self.planning() {
             let (s, p) = (self.site, &mut self.plan);
             if s.school.floor_area > 0.0 {
@@ -394,7 +405,7 @@ impl Real {
 
     pub fn homes_tab(&mut self, ui: &mut egui::Ui) {
         if self.site.townhomes.most == 0 {
-            return grey(ui, "This lot is too small for homes.");
+            return grey(ui, if self.site.lot.is_some() { "This lot is meant for shops, so there are no homes here." } else { "This lot is too small for homes." });
         }
         if self.planning() {
             let (s, p) = (self.site, &mut self.plan);
@@ -403,7 +414,8 @@ impl Real {
             let mut rows = p.townhomes.div_ceil(row);
             ui.horizontal(|ui| {
                 grey(ui, "Townhomes to sell");
-                ui.add(egui::Slider::new(&mut rows, 0..=most.div_ceil(row)).custom_formatter(|n, _| (n as u32 * row).min(most).to_string()).custom_parser(|t| t.parse::<f64>().ok().map(|n| (n / row as f64).ceil())));
+                let least = (s.shops.most == 0) as u32;
+                ui.add(egui::Slider::new(&mut rows, least..=most.div_ceil(row)).custom_formatter(|n, _| (n as u32 * row).min(most).to_string()).custom_parser(|t| t.parse::<f64>().ok().map(|n| (n / row as f64).ceil())));
             });
             p.townhomes = (rows * row).min(most);
             grey(ui, "Selling homes pays down the building loan. Too many of them worry the neighbors.");
@@ -949,8 +961,16 @@ impl Real {
         } else if self.eye.far > 170.0 {
             put(kit::at(self.look(&self.village).plan.layout(self.site).plaza.at, 22.0), &self.site.name, 1600.0, theme::MINE);
         }
-        for other in self.holding.projects(&self.village).into_iter().map(|v| &v.venture).filter(|o| o.site.id != self.site.id) {
+        for other in self.holding.projects(&self.village).into_iter().map(|v| &v.venture)
+            .filter(|o| o.site.id != self.site.id && o.site.lot.is_none() && self.site.lot.is_none())
+        {
             put(kit::at(other.plan.layout(other.site).shops[0].at, 16.0), &other.site.name, 1600.0, theme::MINE);
+        }
+        if let Some(lot) = &self.site.lot {
+            for (name, line) in lot.streets.iter().filter(|s| !s.0.is_empty()) {
+                put(kit::at(line[line.len() / 2], 1.5), name, 1000.0, theme::OTHER);
+            }
+            return;
         }
         for (name, p) in &self.places {
             put(kit::at(*p, 11.0), name, 1000.0, theme::OTHER);
@@ -1004,6 +1024,20 @@ mod tests {
         press(&mut h, "Give it to the bank");
         assert_eq!(h.state().village.venture.stage, Stage::Lost);
         h.run_steps(3);
+    }
+
+    #[test]
+    fn the_city_map_opens_and_shows_every_layer() {
+        let mut h = window(Options { seed: Some(3), ..Default::default() });
+        assert!(h.query_by_label_contains("The city today").is_none());
+        press(&mut h, "City");
+        press(&mut h, "City map");
+        h.get_by_label_contains("The city today");
+        for layer in ["Jobs", "Roads", "Services", "People"] {
+            h.get_all_by_label(layer).next().unwrap().click();
+            h.run_steps(3);
+        }
+        h.get_by_label_contains("The neighborhood around your site");
     }
 
     /// From the old school to a sale, with nothing but the buttons.

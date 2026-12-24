@@ -8,6 +8,7 @@
 //! four-phase update and [`invariants`] for the runtime checks.
 
 pub mod career;
+pub mod city;
 pub mod config;
 pub mod evolve;
 pub mod fields;

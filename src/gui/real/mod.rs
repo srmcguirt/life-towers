@@ -6,6 +6,7 @@ mod kit;
 mod projects;
 mod scene;
 mod screens;
+mod town;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -54,6 +55,10 @@ pub struct Options {
     pub tab: Option<Tab>,
     pub layer: Option<Layer>,
     pub place: bool,
+    /// Begin with the city map open.
+    pub city: bool,
+    /// Buy this empty lot on the first day and look at it.
+    pub lot: Option<String>,
 }
 
 /// The camera, circling a point on the ground.
@@ -75,6 +80,10 @@ impl Eye {
 
     /// Where to see a whole plot from.
     fn over(site: &Site) -> Eye {
+        if let Some(lot) = &site.lot {
+            let (at, size) = lot.middle();
+            return Eye { focus: kit::at(at, 2.0), turn: lot.facing() - 28.0, tilt: 34.0, far: 45.0 + 1.7 * size };
+        }
         if site.id == "corner-lot" { Eye::CORNER } else { Eye::SITE }
     }
 
@@ -142,8 +151,10 @@ pub struct Real {
     shot: Option<(PathBuf, u32)>,
     /// Real places around, by name.
     places: Vec<(String, life_towers::site::map::Point)>,
-    /// Heights of the ground, to draw over the scene in the right place.
+    /// Heights of the ground on screen, to draw over the scene in the right place, and of the map
+    /// around the first site.
     land: Option<Arc<Land>>,
+    home: Option<Arc<Land>>,
     /// What is open on the dock, how the map is colored, and what is about to be built.
     tab: Option<Tab>,
     layer: Option<Layer>,
@@ -158,6 +169,7 @@ pub struct Real {
     dressed: bool,
     /// Start the program again with these arguments.
     leave: Option<Vec<String>>,
+    town: town::Town,
 }
 
 /// The most the player will borrow and what they put aside, in percent of the cost.
@@ -171,8 +183,36 @@ impl Real {
         let clock = || std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |t| t.as_millis() as u64);
         let seed = o.seed.unwrap_or_else(clock) & 0x7fff_ffff;
         let (mut holding, mut village) = Holding::begin(site, seed);
+        // The list of lots may not be shared, so not everybody has one.
+        let lots = PathBuf::from(format!("assets/cities/{}/lots.csv", site.city));
+        if lots.exists() {
+            match holding.city(&village).data.lots(&lots) {
+                Ok(l) => holding.list_lots(&village, l),
+                Err(e) => eprintln!("{e}"),
+            }
+        }
         let plan = o.plan.unwrap_or_default().sensible(site);
         village.venture.revise(plan).expect("a new project can have any plan");
+        // The project to look at, which is the first unless a lot was asked for.
+        let mut main = 0;
+        if let Some(id) = o.lot.as_ref().filter(|_| !o.city) {
+            let found = holding.city(&village).lots.iter().find(|l| l.id == *id).map(|l| holding.on_lot(&village, l).map_err(|no| no.to_string()));
+            match found.unwrap_or(Err("There is no such lot.".into())) {
+                Ok(lot) => {
+                    holding.start(&mut village, lot);
+                    let all = Plan { buildings: 3, townhomes: 99, ..Plan::default() };
+                    village.venture.revise(all).expect("a new project can have any plan");
+                    main = 1;
+                }
+                Err(e) => eprintln!("{id}: {e}"),
+            }
+        }
+        let mut town = town::Town::new(o.city);
+        if let Some(id) = o.lot.as_ref().filter(|_| o.city) {
+            town.point_at(holding.city(&village), id);
+        }
+        let site = village.venture.site;
+        let plan = village.venture.plan;
         let mut days = o.warmup;
         for _ in 0..40 * 365 {
             let stage = village.venture.stage;
@@ -192,11 +232,11 @@ impl Real {
                 holding.go(&mut village, number);
                 obvious(&mut village);
             }
-            holding.go(&mut village, 0);
+            holding.go(&mut village, main);
             if o.second && count == 1 && stage >= Stage::Building {
                 let lot = holding.offers(&village).remove(0);
                 holding.start(&mut village, lot);
-                holding.go(&mut village, 0);
+                holding.go(&mut village, main);
             }
             holding.step(&mut village);
             days = days.saturating_sub(1);
@@ -204,7 +244,8 @@ impl Real {
         let (stage, plan_now) = (village.venture.stage, village.venture.plan);
         let tab = o.tab.or((stage <= Stage::Ready).then_some(Tab::Shops)).filter(|_| !o.place);
         let placing = o.place.then(|| plan_now.with_building(false)).filter(|p| p.sensible(site) == *p);
-        let eye = o.look.map_or(Eye::SITE, Eye::new);
+        let eye = o.look.map_or(Eye::over(site), Eye::new);
+        let land = site.lot.as_ref().map(|l| Arc::new(Land::of_lot(l)));
         let (outlook, slump) = (village.venture.outlook(plan), village.venture.slump_odds(plan));
         let status = village.venture.news.last().map_or("This is the site today. Choose what to build, then send the plan to the city.".to_owned(), |n| n.1.clone());
         Real {
@@ -228,7 +269,8 @@ impl Real {
             screen: egui::vec2(1560.0, 960.0),
             shot: o.screenshot.map(|p| (p, 150)),
             places: Vec::new(),
-            land: None,
+            land,
+            home: None,
             tab,
             layer: o.layer.or(match tab { Some(Tab::Tenants) => Some(Layer::Rent), _ => None }),
             placing,
@@ -237,6 +279,7 @@ impl Real {
             menu: false,
             listing: false,
             dressed: false,
+            town,
             leave: None,
         }
     }
@@ -316,7 +359,7 @@ impl Real {
         out
     }
 
-    /// How every plot looks, whoever owns it.
+    /// How every plot on the map around the first site looks, whoever owns it.
     fn looks(&self) -> [Look; 2] {
         Site::all().map(|site| {
             let mine = self.holding.projects(&self.village).into_iter().find(|v| v.venture.site.id == site.id);
@@ -370,6 +413,9 @@ fn tint(c: egui::Color32) -> Tint {
 struct Ground(Arc<Land>);
 #[derive(Resource)]
 struct Canvas(Handle<Image>);
+/// Everything around the first site, which is hidden while a lot elsewhere is on screen.
+#[derive(Component, Clone)]
+struct Home;
 /// Part of the plot, drawn again when the project moves on.
 #[derive(Component, Clone)]
 struct Project;
@@ -406,7 +452,8 @@ pub fn run(options: Options) {
     let mut real = Real::new(options);
     real.places = map.places.iter().map(|p| (p.name.clone(), p.at)).collect();
     let land = Arc::new(Land::new(map));
-    real.land = Some(land.clone());
+    real.home = Some(land.clone());
+    real.land.get_or_insert(land.clone());
     App::new()
         .add_plugins(DefaultPlugins.set(WindowPlugin { primary_window: Some(window), ..default() }))
         .add_plugins(EguiPlugin::default())
@@ -478,7 +525,7 @@ fn set_up(
     }
 
     for kit in land.0.surroundings() {
-        kit.spawn(&mut commands, &mut meshes, &mats, ());
+        kit.spawn(&mut commands, &mut meshes, &mats, Home);
     }
     let mut r = kit::Dice(4242);
     let mains: Vec<usize> = (0..land.0.drives.len()).filter(|&k| land.0.drives[k].1 && land.0.drives[k].0.len() > 12).collect();
@@ -488,32 +535,69 @@ fn set_up(
         scene::car(&mut kit, &Lot::new(0.0, 0.0, 4.4, 1.8, 0.0), 0.0, k * 37 + 5);
         for (m, shape) in kit.shapes {
             let car = Car { road, along: r.next(), speed: 11.0 + 7.0 * r.next(), back: k % 2 == 0 };
-            commands.spawn((Mesh3d(meshes.add(shape.mesh())), MeshMaterial3d(mats.of(m)), Transform::default(), car));
+            commands.spawn((Mesh3d(meshes.add(shape.mesh())), MeshMaterial3d(mats.of(m)), Transform::default(), car, Home));
         }
     }
     commands.insert_resource(mats);
 }
 
+/// What is drawn: the number of a project on a lot of its own and how it looks, or the plots
+/// around the first site.
+#[derive(Clone, PartialEq)]
+enum Scene {
+    Lot(u32, Box<Look>),
+    Home(Box<[Look; 2]>),
+}
+
 /// Draw the plot again whenever it should look different.
-fn build(mut commands: Commands, real: Res<Real>, land: Res<Ground>, mats: Res<Materials>, mut meshes: ResMut<Assets<Mesh>>, old: Query<Entity, With<Project>>, mut shown: Local<Option<[Look; 2]>>) {
-    let looks = real.looks();
-    if shown.as_ref() == Some(&looks) {
+#[allow(clippy::too_many_arguments)]
+fn build(
+    mut commands: Commands,
+    real: Res<Real>,
+    land: Res<Ground>,
+    mats: Res<Materials>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    old: Query<Entity, With<Project>>,
+    mut home: Query<&mut Visibility, With<Home>>,
+    mut shown: Local<Option<Scene>>,
+) {
+    let away = real.site.lot.is_some();
+    let scene = if away { Scene::Lot(real.village.number, Box::new(real.look(&real.village))) } else { Scene::Home(Box::new(real.looks())) };
+    if shown.as_ref() == Some(&scene) {
         return;
     }
     for e in &old {
         commands.entity(e).despawn();
     }
-    let [look, corner] = &looks;
-    let [school, lot] = Site::all();
-    land.0.project(school, look).spawn(&mut commands, &mut meshes, &mats, Project);
-    land.0.corner(lot, corner).spawn(&mut commands, &mut meshes, &mats, Project);
+    if shown.as_ref().is_none_or(|s| matches!(s, Scene::Lot(..)) != away) {
+        for mut v in &mut home {
+            *v = if away { Visibility::Hidden } else { Visibility::Inherited };
+        }
+    }
+    let (look, site, warmth) = match &scene {
+        Scene::Lot(_, look) => {
+            let here = real.land.as_ref().expect("a lot brings its own ground");
+            for kit in here.surroundings() {
+                kit.spawn(&mut commands, &mut meshes, &mats, Project);
+            }
+            here.lot(real.site, look).spawn(&mut commands, &mut meshes, &mats, Project);
+            (&**look, real.site, real.village.venture.warmth())
+        }
+        Scene::Home(looks) => {
+            let [look, corner] = &**looks;
+            let [school, lot] = Site::all();
+            land.0.project(school, look).spawn(&mut commands, &mut meshes, &mats, Project);
+            land.0.corner(lot, corner).spawn(&mut commands, &mut meshes, &mats, Project);
+            (look, school, real.holding.projects(&real.village)[0].venture.warmth())
+        }
+    };
     let let_shops = look.shops.iter().filter(|s| s.is_some()).count();
     let crowd = match look.phase {
-        Phase::Done => let_shops as f32 * 2.4 * real.holding.projects(&real.village)[0].venture.warmth() as f32,
+        Phase::Done => let_shops as f32 * 2.4 * warmth as f32,
         _ if look.plaza => 24.0,
         _ => 0.0,
     };
-    let ground = look.plan.layout(school);
+    let ground = look.plan.layout(site);
     let mut r = kit::Dice(99);
     for k in 0..crowd as u32 {
         let mut kit = Kit::default();
@@ -531,7 +615,7 @@ fn build(mut commands: Commands, real: Res<Real>, land: Res<Ground>, mats: Res<M
             commands.spawn((Mesh3d(meshes.add(shape.mesh())), MeshMaterial3d(mats.of(m)), Transform::default(), Walker { from, to, at: r.next(), speed: 0.9 + 0.6 * r.next() }, Project));
         }
     }
-    *shown = Some(looks);
+    *shown = Some(scene);
 }
 
 fn drive(real: Res<Real>, land: Res<Ground>, time: Res<Time>, mut cars: Query<(&mut Car, &mut Transform)>) {
@@ -555,7 +639,7 @@ fn walk(real: Res<Real>, land: Res<Ground>, time: Res<Time>, mut people: Query<(
         w.at = (w.at + dt * w.speed / (2.0 * w.from.distance(w.to)).max(1.0)).fract();
         let (k, d) = if w.at < 0.5 { (2.0 * w.at, w.to - w.from) } else { (2.0 - 2.0 * w.at, w.from - w.to) };
         let p = w.from.lerp(w.to, k);
-        t.translation = kit::at([p.x, p.y], land.0.surface([p.x, p.y]) + 0.25 + 0.03 * (k * w.from.distance(w.to) * 4.0).sin().abs());
+        t.translation = kit::at([p.x, p.y], real.land.as_ref().unwrap_or(&land.0).surface([p.x, p.y]) + 0.25 + 0.03 * (k * w.from.distance(w.to) * 4.0).sin().abs());
         t.rotation = Quat::from_rotation_y(d.y.atan2(d.x));
     }
 }
@@ -604,5 +688,25 @@ fn take_picture(mut commands: Commands, mut real: ResMut<Real>, canvas: Option<R
                 }
             });
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use life_towers::city::{City, CityData, Lot, LotUse};
+
+    /// A place to build on a lot that does not exist, because the real list may not be shared.
+    pub fn lot(used_for: LotUse) -> Lot {
+        let site = Site::deep_creek();
+        let data = CityData::named(&site.city).unwrap();
+        let at = data.local(site.at);
+        let ring = vec![[0.0, 9.0], [70.0, 9.0], [70.0, 105.0], [0.0, 105.0]];
+        Lot { id: format!("{used_for:?}"), key: 3, used_for, hectares: 0.672, at, zone: data.zone_at(at), ring, streets: vec![("Test St".into(), vec![[-200.0, 0.0], [200.0, 0.0]])], taken: None }
+    }
+
+    pub fn made_up(used_for: LotUse) -> Site {
+        let slug = &Site::deep_creek().city;
+        Site::on_lot(slug, &City::new(CityData::named(slug).unwrap(), 1), &lot(used_for)).unwrap()
     }
 }

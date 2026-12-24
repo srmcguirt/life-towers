@@ -3,7 +3,7 @@
 //!
 //!   cargo run --release --example deep_creek -- [runs]
 
-use life_towers::site::{Plan, Site, Stage, Venture, Village, dollars};
+use life_towers::site::{Holding, Plan, Site, Stage, Venture, dollars};
 
 fn main() {
     let runs: u64 = std::env::args().nth(1).and_then(|a| a.parse().ok()).unwrap_or(12);
@@ -51,7 +51,7 @@ fn main() {
     for (name, p) in plans {
         let (mut lost, mut sold, mut refused, mut gain, mut let_share, mut rent, mut n, mut never) = (0, 0, 0, Vec::new(), 0.0, 0.0, 0.0, 0);
         for seed in 0..runs {
-            let mut g = Village::new(site, 100 + seed);
+            let (mut h, mut g) = Holding::begin(site, 100 + seed);
             g.venture.revise(p).unwrap();
             for _ in 0..3 {
                 let _ = g.venture.meet();
@@ -76,7 +76,7 @@ fn main() {
                     Stage::Sold | Stage::Lost => break,
                     _ => {}
                 }
-                g.step();
+                h.step(&mut g);
                 assert_eq!(g.venture.imbalance(), 0);
             }
             refused += g.venture.news.iter().filter(|n| n.1.contains("voted no")).count();

@@ -4,6 +4,7 @@
 
 use super::plan::{Plan, Site};
 use super::venture::{ShopDay, Stage, Venture};
+use crate::city::{City, Project};
 use crate::config::{NS, SimConfig};
 use crate::history::Phase;
 use crate::property::{Fit, Owner};
@@ -34,6 +35,8 @@ pub struct Village {
     pub number: u32,
     pub venture: Venture,
     pub world: TowerWorld,
+    /// The project's place in its city, which the holding company looks after.
+    pub spot: usize,
     /// Demand per trade at ordinary local support.
     demand: [f32; NS],
     phase: Phase,
@@ -45,20 +48,16 @@ pub struct Village {
 }
 
 impl Village {
-    pub fn new(site: &'static Site, seed: u64) -> Self {
-        Village::among(0, Venture::new(site, seed), seed)
-    }
-
-    /// The player's project of this number. `economy` is the seed of the national economy, which
+    /// The player's project of this number, at its spot in the city. `economy` is the seed of the national economy, which
     /// all of them share.
-    pub(super) fn among(number: u32, venture: Venture, economy: u64) -> Self {
+    pub(super) fn new(number: u32, venture: Venture, spot: usize, economy: u64) -> Self {
         let mut cfg = settings(venture.site, venture.seed);
         cfg.macro_cycle.seed = Some(economy & 0x7fff_ffff);
         let demand = cfg.sectors.external_demand;
         let mut world = TowerWorld::settled_by(cfg, 900, venture.begun as u64);
         world.set_player_cash(cents(FLOAT));
         world.letting_agent = true;
-        Village { number, venture, phase: world.cycle.phase, world, demand, moving_in: None, old: 0 }
+        Village { number, spot, venture, phase: world.cycle.phase, world, demand, moving_in: None, old: 0 }
     }
 
     /// Dollars in one of the simulation's credits, in cents.
@@ -71,7 +70,8 @@ impl Village {
         credits(rent) * self.venture.site.economy.credit * 365.0 / (bays as f64 * self.venture.site.shops.bay)
     }
 
-    pub fn step(&mut self) {
+    /// A day passes. [`super::Holding::step`] calls this, and tells the project once a month what its city is like.
+    pub(super) fn step(&mut self) {
         let (was, stood) = (self.venture.stage, self.venture.plan.buildings as usize);
         self.world.step();
         let net = self.world.ledger.player - cents(FLOAT);
@@ -102,13 +102,17 @@ impl Village {
         if was == Stage::Open && self.venture.stage > Stage::Open {
             self.hand_over();
         }
-        if self.world.tick % 30 == 0 {
-            // A village people like draws more custom.
-            let warmth = 1.0 + 0.5 * (self.venture.warmth() as f32 - 1.0);
-            let mut cfg = self.world.cfg.clone();
-            cfg.sectors.external_demand = self.demand.map(|d| d * warmth);
-            self.world.set_config(cfg);
-        }
+    }
+
+    /// The city has moved on by a month: more or fewer customers, and neighbors who sit in traffic.
+    pub(super) fn hear(&mut self, city: &City) {
+        self.venture.nuisance = city.nuisance(self.spot);
+        let custom = city.custom(self.spot);
+        // A village people like draws more custom.
+        let warmth = 1.0 + 0.5 * (self.venture.warmth() as f32 - 1.0);
+        let mut cfg = self.world.cfg.clone();
+        cfg.sectors.external_demand = std::array::from_fn(|s| self.demand[s] * warmth * custom[s] as f32);
+        self.world.set_config(cfg);
     }
 
     /// Fit out, renovate, join or split an empty shop. The project pays, and its owners add what
@@ -164,6 +168,17 @@ impl Village {
         self.venture.sell()?;
         self.hand_over();
         Ok(())
+    }
+
+    /// What the city sees of the project: homes with people in them and shops that are let.
+    pub(super) fn project(&self) -> Project {
+        let v = &self.venture;
+        if v.opened.is_none() {
+            return Project::default();
+        }
+        // After a sale or a loss the buildings stay, and so do the people.
+        let let_floors = (0..VILLAGE).flat_map(|t| (0..FLOORS).map(move |f| t * self.world.floors + f)).map(|slot| self.world.floor_occupied[slot] as f64);
+        Project { households: v.flats_let + v.homes_sold, shops: let_floors.sum::<f64>() * v.site.shops.bay }
     }
 
     fn shop_day(&self, net: Money) -> ShopDay {

@@ -6,12 +6,14 @@
 //! * [`village`] - the project joined to the simulation, whose businesses rent its shops
 //! * [`holding`] - the player's company, which can own several projects at once
 //! * [`layout`] - where the buildings, roads, parking and sidewalks of a plan go on the plot
+//! * [`lots`] - any empty lot of a city as a place to build
 //! * [`map`] - streets, buildings, trees and water around the plot, as they really are
 //!
 //! Money here is in cents of a US dollar.
 
 pub mod holding;
 pub mod layout;
+pub mod lots;
 pub mod map;
 pub mod plan;
 pub mod venture;

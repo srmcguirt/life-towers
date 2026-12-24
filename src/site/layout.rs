@@ -18,9 +18,9 @@ pub const ROAD: f32 = 7.3;
 pub const ALLEY: f32 = 6.1;
 pub const WALK: f32 = 1.8;
 /// A parking space, 9 by 18 ft.
-const STALL: [f32; 2] = [2.743, 5.486];
+pub(super) const STALL: [f32; 2] = [2.743, 5.486];
 /// From the middle of a parking aisle to the middle of the spaces beside it.
-const BESIDE: f32 = (ROAD + STALL[1]) / 2.0;
+pub(super) const BESIDE: f32 = (ROAD + STALL[1]) / 2.0;
 
 /// The highway side of the plot is nearly straight. Shops and parking are laid out along it, from
 /// its south end: `u` metres up the highway and `v` metres in from it.
@@ -128,7 +128,7 @@ impl Layout {
         l
     }
 
-    fn road(&mut self, wide: f32, street: bool, line: &[Point]) {
+    pub(super) fn road(&mut self, wide: f32, street: bool, line: &[Point]) {
         self.roads.push(Way { line: line.to_vec(), wide, street });
     }
 

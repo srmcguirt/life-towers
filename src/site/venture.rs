@@ -273,6 +273,8 @@ pub struct Venture {
     pub support: f64,
     /// What the player has done for it, or to it, beyond the plan itself.
     pub goodwill: f64,
+    /// Points of support lost to the traffic and full schools the project causes.
+    pub nuisance: f64,
     pub meetings: u32,
     pub early_plaza: bool,
     /// Share of the shops let before they are built.
@@ -366,6 +368,7 @@ impl Venture {
             market: 0,
             support: 50.0,
             goodwill: 0.0,
+            nuisance: 0.0,
             meetings: 0,
             early_plaza: false,
             prelet: 0.0,
@@ -886,6 +889,19 @@ impl Venture {
         Ok(())
     }
 
+    /// Every home is sold: the owners share what is left, and the project's company closes.
+    fn wind_up(&mut self) {
+        self.staff_costs();
+        self.reserve = 0;
+        self.trouble = None;
+        let all = self.balance(Account::Project);
+        self.share_out(all);
+        self.sale = Some(0);
+        self.enter(Stage::Sold, 0);
+        self.tell("Every home is sold and the loan is paid off. The owners have shared what was left, and the project is finished.");
+        self.record();
+    }
+
     // ---- building more after opening day ------------------------------------
 
     /// How the owners would split a call for this much: the player first, then the investors.
@@ -1397,6 +1413,9 @@ impl Venture {
 
     /// The share of unbuilt shops that has been let, a month later.
     fn sign_up(&self, mut prelet: f64) -> f64 {
+        if self.site.shops.most == 0 {
+            return 0.0;
+        }
         let w = &self.site.swings;
         let (pace, most) = if self.plan.local_first { (0.020, 0.45) } else { (0.035, 0.65) };
         prelet += pace * self.warmth() * (w.signing * self.swing).exp() * (1.0 - prelet / most).max(0.0) * 1.5;
@@ -1415,8 +1434,8 @@ impl Venture {
             Stage::Clearing | Stage::Building => aim -= if self.early_plaza { 2.0 } else { 6.0 },
             Stage::Open => {
                 // A lively village is popular; empty shopfronts are not.
-                let empty = 1.0 - self.shops.let_bays as f64 / self.shops.bays.max(1) as f64;
-                aim += 8.0 - 25.0 * (empty - 0.15).max(0.0);
+                let empty = if self.shops.bays == 0 { 0.0 } else { 1.0 - self.shops.let_bays as f64 / self.shops.bays as f64 };
+                aim += 8.0 - 25.0 * (empty - 0.15).max(0.0) - self.nuisance;
                 aim -= if self.addition.is_some() { self.site.more.noise } else { 0.0 };
                 aim += if self.day < self.market { self.site.more.market_support } else { 0.0 };
             }
@@ -1453,7 +1472,7 @@ impl Venture {
             }
             Stage::Diligence if self.site.land.ready => {
                 self.enter(Stage::Design, self.design_days());
-                self.tell("The site checks out, and shops are allowed here, so there is no vote. Your investors are in, and the architects have started.");
+                self.tell("The site checks out, and what you plan is allowed here, so there is no vote. Your investors are in, and the architects have started.");
             }
             Stage::Diligence => {
                 self.pursue(usd(self.site.pursuit.rezoning));
@@ -1554,8 +1573,12 @@ impl Venture {
             self.opened = Some(self.day);
             self.enter(Stage::Open, 0);
             self.goodwill += 4.0;
-            let homes = if self.plan.homes(self.site) > 0 { " and homes" } else { "" };
-            self.tell(format!("{} is open. The shops{homes} now have to fill.", self.site.name));
+            let next = match (self.plan.buildings > 0, self.plan.homes(self.site) > 0) {
+                (true, true) => "The shops and homes now have to fill.",
+                (true, false) => "The shops now have to fill.",
+                _ => "The homes now have to find buyers.",
+            };
+            self.tell(format!("{} is open. {next}", self.site.name));
         }
     }
 
@@ -1645,6 +1668,10 @@ impl Venture {
         self.build_more();
         if self.day % MONTH == 0 {
             self.month_end();
+        }
+        // Where there are only homes, nothing is left to own once they are sold.
+        if self.plan.buildings == 0 && self.homes_sold >= self.plan.townhomes as f64 && self.addition.is_none() && self.debt() == 0 && self.behind() == 0 {
+            self.wind_up();
         }
     }
 
@@ -1875,6 +1902,12 @@ impl Venture {
                     v.step(ShopDay::default());
                 }
             }
+        }
+        if v.stage == Stage::Sold && v.tax_due > 0 {
+            v.step(ShopDay::default());
+        }
+        if worth == 0 && v.stage == Stage::Sold {
+            worth = usd(v.homes_sold * v.home_price() * (1.0 - v.site.townhomes.selling));
         }
         v.record();
         let flow = |pick: fn(&Month) -> Money| v.months.windows(2).map(|w| dollars(pick(&w[1]) - pick(&w[0]))).collect::<Vec<_>>();

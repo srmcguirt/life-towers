@@ -6,14 +6,17 @@ use life_towers::site::venture::{Account, Venture};
 use life_towers::site::{Plan, Site, Stage, usd};
 use life_towers::world::Money;
 
+use std::sync::Arc;
+
 use super::dock::{RED, Tab, WARN, card};
 use super::screens::{grey, money, title};
-use super::{Eye, Real, percents};
+use super::{Eye, Land, Real, percents};
 
 /// What a stage is called in this project. A private seller is not the city.
 pub fn stage_name(v: &Venture, stage: Stage) -> &'static str {
     match stage {
         Stage::Selection if v.site.land.ready => "Agreeing with the seller",
+        Stage::Sold if v.sale == Some(0) => "Finished: every home is sold",
         Stage::Clearing if v.site.land.old_floor_area == 0.0 => "Preparing the ground",
         _ => stage.name(),
     }
@@ -35,10 +38,15 @@ fn wants(v: &Venture) -> Option<(String, bool)> {
     Some((text.to_owned(), false))
 }
 
+/// The plan people start from, or on a lot from the city map all that fits.
+pub fn most(site: &Site) -> Plan {
+    if site.lot.is_some() { Plan { buildings: 3, townhomes: u32::MAX, ..Plan::default() } } else { Plan::default() }.sensible(site)
+}
+
 /// About what the player has to bring for a plot, on top of the bank's and the investors' money.
-fn your_part(site: &Site) -> Money {
+pub fn your_part(site: &Site) -> Money {
     let p = &site.pursuit;
-    let owners = Plan::default().sensible(site).budget(site).to_fund() as f64 * (1.0 - site.loan.to_cost);
+    let owners = most(site).budget(site).to_fund() as f64 * (1.0 - site.loan.to_cost);
     (site.player.share * (owners + usd(p.bid + p.diligence + p.rezoning) as f64)) as Money
 }
 
@@ -90,6 +98,7 @@ impl Real {
             }
         }
         let mut buy = None;
+        let map = ui.button("Find an empty lot on the city map").clicked();
         for site in self.holding.offers(&self.village) {
             egui::CollapsingHeader::new(format!("For sale: {}", site.address.split(',').next().unwrap_or(&site.name))).id_salt(&site.id).show(ui, |ui| {
                 ui.label(&site.story);
@@ -106,24 +115,40 @@ impl Real {
             self.arrive();
         }
         if let Some(site) = buy {
-            self.holding.start(&mut self.village, site);
-            self.arrive();
-            self.running = false;
+            self.buy(site);
         }
+        if map {
+            (self.town.open, self.listing) = (true, false);
+        }
+    }
+
+    /// Begin a project on this land, and look at it.
+    pub fn buy(&mut self, site: Site) {
+        let plan = most(&site);
+        self.holding.start(&mut self.village, site);
+        self.village.venture.revise(plan).expect("a new project can have any plan");
+        self.arrive();
+        self.running = false;
     }
 
     /// Show the project that has just come on screen.
     fn arrive(&mut self) {
         let v = &self.village.venture;
         self.site = v.site;
+        let was_home = self.land.as_ref().zip(self.home.as_ref()).is_some_and(|(a, b)| Arc::ptr_eq(a, b));
+        self.land = v.site.lot.as_ref().map_or(self.home.clone(), |l| Some(Arc::new(Land::of_lot(l))));
         self.plan = v.plan;
         self.planned = (self.plan, v.day / 30, percents(&self.village));
         self.outlook = v.outlook(self.plan);
         self.slump = v.slump_odds(self.plan);
         (self.preview, self.sure, self.listing) = (false, false, false);
         (self.layer, self.placing, self.shop) = (None, None, None);
-        self.tab = (v.stage <= Stage::Ready).then_some(Tab::Shops);
+        self.tab = (v.stage <= Stage::Ready).then_some(if v.site.shops.most > 0 { Tab::Shops } else { Tab::Homes });
         self.goal = Eye::over(self.site);
+        // Between two maps there is nothing to glide over.
+        if v.site.lot.is_some() || !was_home {
+            self.eye = self.goal;
+        }
         self.status = v.news.last().map_or(format!("This is {} today. Choose a plan, then make an offer.", v.site.address), |n| n.1.clone());
     }
 }

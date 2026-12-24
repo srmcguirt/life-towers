@@ -4,6 +4,7 @@ use std::sync::OnceLock;
 
 use serde::Deserialize;
 
+use super::lots::Ground;
 use super::{Layout, usd};
 use crate::config::NS;
 use crate::world::Money;
@@ -45,6 +46,9 @@ pub struct Site {
     pub id: String,
     pub name: String,
     pub address: String,
+    /// The city's file in `data/cities/`, and the plot's latitude and longitude.
+    pub city: String,
+    pub at: [f64; 2],
     pub story: String,
     /// Year and month the game begins.
     pub start: (i32, u32),
@@ -63,6 +67,9 @@ pub struct Site {
     /// Building and improving after opening day.
     pub more: More,
     pub economy: Economy,
+    /// The ground itself, for a lot from the city map. The other sites have theirs drawn by hand.
+    #[serde(skip)]
+    pub lot: Option<Ground>,
 }
 
 impl Site {
@@ -87,7 +94,7 @@ impl Site {
         })
     }
 
-    /// Every plot there is to build on.
+    /// Every plot whose layout is drawn by hand.
     pub fn all() -> [&'static Site; 2] {
         [Site::deep_creek(), Site::corner_lot()]
     }
@@ -247,9 +254,13 @@ impl Plan {
         // The city only helps with its own land.
         self.free_land &= !s.land.ready;
         self.city_park &= !s.land.ready;
-        self.buildings = self.buildings.clamp(1, self.most_buildings(s));
+        // A place for homes only has no shops at all.
+        self.buildings = self.buildings.clamp(self.most_buildings(s).min(1), self.most_buildings(s));
         self.odd &= (1 << self.buildings) - 1;
-        // Whole rows, but the last one is shorter.
+        // Whole rows, but the last one is shorter. Where there are only homes, there is at least one row.
+        if self.most_buildings(s) == 0 {
+            self.townhomes = self.townhomes.max(s.townhomes.row);
+        }
         self.townhomes = if self.townhomes >= s.townhomes.most { s.townhomes.most } else { self.townhomes / s.townhomes.row * s.townhomes.row };
         self
     }
@@ -261,6 +272,9 @@ impl Plan {
 
     /// Where it all goes.
     pub fn layout(&self, s: &Site) -> Layout {
+        if let Some(lot) = &s.lot {
+            return lot.layout(self);
+        }
         if s.id == "corner-lot" { Layout::corner() } else { Layout::new(self, self.stalls(s) as usize) }
     }
 
@@ -336,10 +350,15 @@ impl Plan {
     /// Where the neighbors' support would settle, from 0 to 100, if nothing else happened.
     pub fn welcome(&self, s: &Site) -> f64 {
         let ask = |b: bool| if b { 3.0 } else { 0.0 };
-        50.0 + if self.keep_school { 14.0 } else if s.school.floor_area > 0.0 { -8.0 } else { 0.0 } + 24.0 * (self.open_space(s) - 0.5).clamp(-0.4, 0.4) + if self.local_first { 7.0 } else { -3.0 }
+        50.0 + if self.keep_school { 14.0 } else if s.school.floor_area > 0.0 { -8.0 } else { 0.0 } + 24.0 * (self.open_space(s) - 0.5).clamp(-0.4, 0.4) + self.local_shops()
             - ask(self.free_land)
             - ask(self.city_park)
             - (0.3 * (self.homes(s) as f64 - 45.0)).max(0.0)
+    }
+
+    /// What neighbors think of who gets the shops, if there are any.
+    pub fn local_shops(&self) -> f64 {
+        if self.buildings == 0 { 0.0 } else if self.local_first { 7.0 } else { -3.0 }
     }
 
     /// Months of building work, going by what is being spent.
