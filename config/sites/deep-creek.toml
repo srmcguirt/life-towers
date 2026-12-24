@@ -143,6 +143,63 @@ market = 40_000               # a year of weekly markets on the plaza, est.
 market_support = 5            # while it runs, est.
 market_days = 365
 
+# Local partners. Their names are real, and so is the kind of help they give. What they offer and want
+# here is made for the game, and none of them has agreed to anything. Shares are of the shop units.
+[partners]
+least = 30                    # trust below which a partner will not deal with you; you begin at 50 of 100, est.
+kept = 12                     # trust for a promise that is kept, est.
+broken = 30                   # and lost for one that is not, est.
+others = 8                    # lost with every other partner in the same city, est.
+recover = 0.5                 # comes back a month, up to 50, est.
+lasted = 2                    # trust when a business they brought gets through its first year, est.
+closed = 2                    # and lost when it does not, est.
+word = 1.0                    # local support from each partner who speaks up for you, est.
+opinion = 0.05                # and for every point of trust above or below 50, est.
+rest = 365                    # days between one promise to a partner and the next, est.
+warnings = [180, 60]          # days before the date that you are reminded
+
+[partners.office]             # the city's grants need new jobs within 36 months (chesapeakeva.biz, Local Incentives)
+name = "Chesapeake Economic Development"
+jobs = 10.0                   # for each shop unit, from the simulation: a village that is well let has about 11
+grant = 600                   # dollars for each job, est.: the city does not publish what it pays
+enough = 0.9                  # 90% of the jobs count as kept, and below that the missing share is paid back (Virginia's standard agreement for such grants, VEDP, 2018)
+days = 1_095                  # 36 months
+
+[partners.center]
+name = "the Small Business Development Center"
+shops = 0.15                  # starter leases it wants, est.
+days = 730                    # est.
+signing = 0.1                 # how much faster shops sign up before opening day, est.
+introductions = 0.7           # chance a month that it finds people for an empty shop, est.
+wait = 45                     # days they wait for an answer, est.
+trusted = 60                  # trust at which it brings three people instead of two, est.
+savings = 8                   # days of costs its customers have saved on top, est.; training new owners changes little (Kauffman Foundation)
+rent_cut = 0.4                # a starter lease costs this much less, est.
+lease = 730                   # for two years, est.
+share_cut = 0.15              # lower rent in return for a share of sales, est.
+share = 0.07                  # 7% of sales above an agreed level is usual (nolo.com, Percentage Rent)
+
+[partners.lender]
+name = "the Virginia Small Business Financing Authority"
+shops = 0.05                  # leases it wants to lend on, est.
+days = 730                    # est.
+loan = 40_000                 # est.; small loans backed by the Small Business Administration go up to 50,000
+rate = 0.105                  # those cost 8 to 13% (sba.gov, Microloans)
+years = 5.0                   # est.; up to 6 is allowed
+lease = 1_825                 # the lease has to last as long as the loan, est.
+
+[partners.street]
+name = "Virginia Main Street"
+markets = 2                   # years of weekly markets it wants, est.
+days = 760                    # est.
+custom = 0.03                 # more customers while a market runs, est.
+
+[partners.college]
+name = "Tidewater Community College"
+days = 730                    # time to find it a shop, est.
+lends = 365                   # days it teaches there, est.
+skill = 0.02                  # how much more trained staff get done meanwhile, est.
+
 [economy]
 credit = 20.0                 # dollars in one of the simulation's credits on the first day; it rises 2.5% a year with other prices
 # Tuned with `examples/deep_creek_rents.rs` so the shops around the plot are about 90% let and

@@ -11,6 +11,7 @@
 //! of the project on screen. Every other project borrows the account for its day's business.
 
 use super::lots::No;
+use super::partners::{NEUTRAL, PARTNERS};
 use super::plan::Site;
 use super::venture::{Account, INFLATION, Stage, Venture};
 use super::village::Village;
@@ -100,7 +101,11 @@ impl Holding {
         let number = self.away.len() as u32 + 1;
         // Its luck is its own; the economy is everybody's. A project's settings last as long as the game.
         let luck = philox2(self.seed, number as u64, 0, 0x601d).0 & 0x7fff_ffff;
-        let venture = Venture::founded(Box::leak(Box::new(site)), luck, here.world.tick as u32, 0);
+        let mut venture = Venture::founded(Box::leak(Box::new(site)), luck, here.world.tick as u32, 0);
+        // Partners in the same city know the player already.
+        if let Some(v) = self.projects(here).into_iter().find(|v| v.venture.site.city == venture.site.city) {
+            venture.partners.trust = v.venture.partners.trust;
+        }
         // No other builder can have it from now on.
         if let Some(lot) = &venture.site.lot {
             let mine = self.city_mut(&venture.site.city).claim(&lot.id);
@@ -131,7 +136,7 @@ impl Holding {
                 continue;
             }
             let v = self.away.iter_mut().find(|v| v.number == number).expect("projects are numbered without gaps");
-            let (stage, asked, wanted) = (v.venture.stage, v.venture.asks(), applicants(v));
+            let (stage, asked, wanted) = (v.venture.stage, v.venture.asks(), v.waiting());
             lend(here, v);
             v.step();
             lend(v, here);
@@ -140,10 +145,11 @@ impl Holding {
                 && let Some((_, text)) = v.venture.news.last()
             {
                 words.push(Word { from: number, text: format!("{}: {text}", v.venture.site.name) });
-            } else if applicants(v) > wanted {
+            } else if v.waiting() > wanted {
                 words.push(Word { from: number, text: format!("{}: somebody wants a shop.", v.venture.site.name) });
             }
         }
+        self.word_gets_around(here);
         if here.world.tick % city::DAYS as u64 == 0 {
             self.month(here);
         }
@@ -158,6 +164,25 @@ impl Holding {
             all.iter().for_each(|v| city.update(v.spot, v.project()));
             city.step(mood);
             all.iter_mut().for_each(|v| v.hear(city));
+        }
+    }
+
+    /// What partners think of the player after today is the same all over a city.
+    fn word_gets_around(&mut self, here: &mut Village) {
+        // Old disappointments fade a little every month.
+        let month = here.world.tick % city::DAYS as u64 == 0;
+        for (name, _) in &self.cities {
+            let mut all: Vec<&mut Village> = self.away.iter_mut().chain([&mut *here]).filter(|v| v.venture.site.city == *name).collect();
+            let news: [f64; PARTNERS] = std::array::from_fn(|k| all.iter().map(|v| v.venture.partners.news[k]).sum());
+            for v in &mut all {
+                let recover = if month { v.venture.site.partners.recover } else { 0.0 };
+                let c = &mut v.venture.partners;
+                for k in 0..PARTNERS {
+                    c.trust[k] = (c.trust[k] + news[k]).clamp(0.0, 100.0);
+                    c.trust[k] += (NEUTRAL - c.trust[k]).clamp(0.0, recover);
+                }
+                c.news = [0.0; PARTNERS];
+            }
         }
     }
 
@@ -194,11 +219,6 @@ impl Holding {
         let wired: Money = all.iter().map(|v| v.venture.balance(Account::Outside)).sum();
         all.iter().map(|v| v.venture.imbalance().abs()).sum::<Money>() + (self.start + wired).abs()
     }
-}
-
-/// Businesses waiting for the player's answer. A letting agent answers for them.
-fn applicants(v: &Village) -> usize {
-    if v.world.letting_agent { 0 } else { v.world.applicants.len() }
 }
 
 /// Hand over the holding company's bank account.

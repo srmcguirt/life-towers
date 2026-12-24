@@ -30,7 +30,7 @@ pub fn grey(ui: &mut egui::Ui, text: impl Into<String>) {
     ui.label(RichText::new(text).color(GREY));
 }
 
-fn note(ui: &mut egui::Ui, text: impl Into<String>) {
+pub fn note(ui: &mut egui::Ui, text: impl Into<String>) {
     ui.label(RichText::new(text).color(GREY).small());
 }
 
@@ -264,6 +264,7 @@ impl Real {
             }
         } else {
             ui.label(format!("The owners would share {} after the loan and costs. There is no way back.", money(left)));
+            self.broken_by_sale(ui);
             ui.horizontal(|ui| {
                 if ui.button("Sell it").clicked() {
                     let r = self.village.sell();
@@ -319,6 +320,8 @@ impl Real {
         if stage == Stage::Open && ui.button("Plant trees or hold a market").clicked() {
             self.open_tab(Tab::Outdoors);
         }
+        ui.add_space(6.0);
+        self.partners(ui);
     }
 
     fn support(&self, ui: &mut egui::Ui) {
@@ -334,7 +337,7 @@ impl Real {
         ];
         let homes = -(0.3 * (plan.homes(self.site) as f64 - 45.0)).max(0.0);
         let asks = -3.0 * (plan.free_land as i32 + plan.city_park as i32) as f64;
-        why.extend([("many homes", homes), ("asking the city for money", asks), ("what you did since", v.goodwill)]);
+        why.extend([("many homes", homes), ("asking the city for money", asks), ("what you did since", v.goodwill), ("local partners", v.voice())]);
         why.retain(|w| w.1.abs() >= 0.5);
         note(ui, format!("Out of 50: {}.", why.iter().map(|(what, by)| format!("{what} {by:+.0}")).collect::<Vec<_>>().join(", ")));
         explain(ui, "It sways the council's vote, how fast homes sell and how many customers the shops get.");
@@ -602,7 +605,7 @@ impl Real {
     }
 
     /// Which shop this is, in words.
-    fn shop_name(&self, shop: usize) -> String {
+    pub fn shop_name(&self, shop: usize) -> String {
         let (b, f, x) = self.village.world.coords(shop);
         let floor = if f > 0 { ", upstairs" } else { "" };
         if b == 0 && self.village.venture.plan.keep_school { format!("School{floor}, unit {}", x + 1) } else { format!("Building {}{floor}, unit {}", b + 1, x + 1) }
@@ -621,6 +624,7 @@ impl Real {
             return;
         }
         meter(ui, p.let_suites as f64 / p.suites as f64, GREEN, format!("{} of {} units let", p.let_suites, p.suites));
+        self.introduced(ui);
         let agent = &mut self.village.world.letting_agent;
         ui.radio_value(agent, true, "A letting agent picks the tenants").on_hover_text("Takes the best bet for each shop, renews at fair rents, and charges a fee for every new tenant.");
         ui.radio_value(agent, false, "I pick them myself").on_hover_text("The game stops when somebody applies.");
@@ -643,6 +647,9 @@ impl Real {
                     let k = w.pop.sector[i];
                     ui.label(business_name(w.pop.uid[i], k)).on_hover_text(format!("{}. {}", k.name(), self.shop_name(v)));
                     grey(ui, format!("${:.0} per sq ft", self.village.per_foot(w.pop.lease[i].rent, w.bays_of(v))));
+                } else if self.village.classroom() == Some(v) {
+                    ui.label("College classes").on_hover_text(self.shop_name(v));
+                    grey(ui, "free");
                 } else {
                     ui.label(RichText::new("Empty").color(RED)).on_hover_text(self.shop_name(v));
                     grey(ui, "");
@@ -1005,6 +1012,7 @@ mod tests {
     use super::super::Options;
     use super::*;
     use egui_kittest::Harness;
+    use life_towers::site::Who;
     use egui_kittest::kittest::Queryable;
 
     fn window(options: Options) -> Harness<'static, Real> {
@@ -1118,6 +1126,31 @@ mod tests {
         assert_eq!(h.state().village.venture.stage, Stage::Open, "it asks first");
         press(&mut h, "Sell it");
         assert_eq!(h.state().village.venture.stage, Stage::Sold);
+    }
+
+    #[test]
+    fn a_promise_can_be_made_and_a_new_owner_taken_in() {
+        let mut h = window(Options { seed: Some(3), until: Some("building".into()), ..Default::default() });
+        press(&mut h, "Neighbors");
+        press(&mut h, "Promise starter leases");
+        assert!(h.state().village.venture.promise(Who::Center).is_some(), "{}", h.state().status);
+        h.get_by_label_contains("You promised");
+        for _ in 0..5 * 365 {
+            h.state_mut().step_once();
+            way_out(&mut h);
+            if h.state().village.owners.is_some() {
+                break;
+            }
+        }
+        h.run_steps(3);
+        // The game says so, and the note leads to the people.
+        h.get_by(|n| n.role() == egui::accesskit::Role::Button && n.label().is_some_and(|l| l.contains("waiting"))).click();
+        h.run_steps(3);
+        press(&mut h, "Starter lease");
+        h.get_all_by_label_contains("Rent it to them").next().unwrap().click();
+        h.run_steps(3);
+        assert!(h.state().village.owners.is_none(), "{}", h.state().status);
+        assert_eq!(h.state().village.venture.promise(Who::Center).unwrap().done, 1);
     }
 
     #[test]

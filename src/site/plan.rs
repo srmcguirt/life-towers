@@ -36,6 +36,18 @@ table!(Swings {
 table!(Days { selection: u32, diligence: u32, rezoning: u32, refusal: u32, design: u32, closing: u32, clearing: u32, months_by_value: Vec<[f64; 2]> });
 table!(Pursuit { bid: f64, diligence: f64, rezoning: f64, meeting: f64, early_plaza: f64 });
 table!(More { permits: u32, noise: f64, trees: f64, trees_support: f64, market: f64, market_support: f64, market_days: u32 });
+table!(Office { name: String, jobs: f64, grant: f64, enough: f64, days: u32 });
+table!(Center {
+    name: String, shops: f64, days: u32, signing: f64, introductions: f64, wait: u32, trusted: f64, savings: f64,
+    rent_cut: f64, lease: u32, share_cut: f64, share: f64,
+});
+table!(Lender { name: String, shops: f64, days: u32, loan: f64, rate: f64, years: f64, lease: u32 });
+table!(Street { name: String, markets: u32, days: u32, custom: f64 });
+table!(College { name: String, days: u32, lends: u32, skill: f64 });
+table!(Partners {
+    least: f64, kept: f64, broken: f64, others: f64, recover: f64, lasted: f64, closed: f64, word: f64, opinion: f64, rest: u32, warnings: Vec<u32>,
+    office: Office, center: Center, lender: Lender, street: Street, college: College,
+});
 table!(Economy { credit: f64, rent: f32, scarcity: f32, demand: f32, viewings: f32, local: [f32; NS] });
 
 /// Everything known or assumed about a real plot (`config/sites/`).
@@ -66,6 +78,8 @@ pub struct Site {
     pub pursuit: Pursuit,
     /// Building and improving after opening day.
     pub more: More,
+    /// Who helps, and what they want for it.
+    pub partners: Partners,
     pub economy: Economy,
     /// The ground itself, for a lot from the city map. The other sites have theirs drawn by hand.
     #[serde(skip)]
@@ -110,6 +124,7 @@ impl Site {
             &mut s.townhomes.cost, &mut s.townhomes.price,
             &mut s.site.stall, &mut s.site.works, &mut s.site.park, &mut s.site.tax_per_empty_shop,
             &mut s.pursuit.bid, &mut s.pursuit.diligence, &mut s.pursuit.rezoning, &mut s.pursuit.meeting, &mut s.pursuit.early_plaza,
+            &mut s.partners.office.grant, &mut s.partners.lender.loan,
             &mut s.economy.credit,
         ] {
             *price *= level;
