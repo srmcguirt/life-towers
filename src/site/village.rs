@@ -2,6 +2,8 @@
 //! plot from the first day; when the village opens, its shops are let to businesses that were
 //! founded, grew or moved in that simulation, and they pay, struggle and fail like any other.
 
+use super::owners::{Introduction, Side};
+use super::partners::Who;
 use super::plan::{Plan, Site};
 use super::venture::{ShopDay, Stage, Venture};
 use crate::city::{City, Project};
@@ -39,10 +41,17 @@ pub struct Village {
     pub spot: usize,
     /// Demand per trade at ordinary local support.
     demand: [f32; NS],
+    /// What one person sells in a day, with ordinary training.
+    skill: [f32; NS],
+    /// People the small business center has found for an empty shop.
+    pub owners: Option<Introduction>,
+    pub(super) sides: Vec<Side>,
+    /// The shop the college teaches in, and until when.
+    pub(super) classes: Option<(usize, u32)>,
     phase: Phase,
     /// Days until the tenants who signed early move in. The simulation first has to work out
     /// who would shop in the new buildings.
-    moving_in: Option<u32>,
+    pub(super) moving_in: Option<u32>,
     /// Buildings that already had shops when the newest opened.
     old: usize,
 }
@@ -53,11 +62,11 @@ impl Village {
     pub(super) fn new(number: u32, venture: Venture, spot: usize, economy: u64) -> Self {
         let mut cfg = settings(venture.site, venture.seed);
         cfg.macro_cycle.seed = Some(economy & 0x7fff_ffff);
-        let demand = cfg.sectors.external_demand;
+        let (demand, skill) = (cfg.sectors.external_demand, cfg.sectors.output_per_head);
         let mut world = TowerWorld::settled_by(cfg, 900, venture.begun as u64);
         world.set_player_cash(cents(FLOAT));
         world.letting_agent = true;
-        Village { number, spot, venture, phase: world.cycle.phase, world, demand, moving_in: None, old: 0 }
+        Village { number, spot, venture, phase: world.cycle.phase, world, demand, skill, owners: None, sides: Vec::new(), classes: None, moving_in: None, old: 0 }
     }
 
     /// Dollars in one of the simulation's credits today. Prices in the simulation stand still, so
@@ -80,6 +89,7 @@ impl Village {
     pub(super) fn step(&mut self) {
         let (was, stood) = (self.venture.stage, self.venture.plan.buildings as usize);
         self.world.step();
+        self.collect();
         let net = self.world.ledger.player - cents(FLOAT);
         self.world.wire(-net);
         self.venture.swing = (self.world.cycle.mood as f64 / self.venture.site.swings.bottom).clamp(-1.6, 1.0);
@@ -92,6 +102,7 @@ impl Village {
             }
         }
         let day = self.shop_day(net);
+        self.venture.count_jobs(self.jobs());
         self.venture.step(day);
         if was < Stage::Open && self.venture.stage == Stage::Open {
             self.open(0);
@@ -108,6 +119,7 @@ impl Village {
         if was == Stage::Open && self.venture.stage > Stage::Open {
             self.hand_over();
         }
+        self.partners_day();
     }
 
     /// The city has moved on by a month: more or fewer customers, and neighbors who sit in traffic.
@@ -116,7 +128,12 @@ impl Village {
         let custom = city.custom(self.spot);
         // A village people like draws more custom.
         let warmth = 1.0 + 0.5 * (self.venture.warmth() as f32 - 1.0);
+        let p = &self.venture.site.partners;
+        // Events the Main Street group helps with draw a few more people than a market alone.
+        let warmth = warmth * if self.venture.helps(Who::Street) && self.venture.day < self.venture.market { 1.0 + p.street.custom as f32 } else { 1.0 };
+        let trained = if self.classes.is_some() { 1.0 + p.college.skill as f32 } else { 1.0 };
         let mut cfg = self.world.cfg.clone();
+        cfg.sectors.output_per_head = self.skill.map(|s| s * trained);
         cfg.sectors.external_demand = std::array::from_fn(|s| self.demand[s] * warmth * custom[s] as f32);
         self.world.set_config(cfg);
     }

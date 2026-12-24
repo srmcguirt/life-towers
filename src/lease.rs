@@ -118,7 +118,7 @@ pub struct Applicant {
     pub line: Option<Lineage>,
     /// From investors, and the founder's own.
     pub venture: Money,
-    own: Money,
+    pub(crate) own: Money,
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]

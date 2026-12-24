@@ -49,6 +49,22 @@ Drag the map to move, right-drag or press Q and E to turn it, and scroll to zoom
 
 Press the project's name at the top left for your other projects and land for sale. All projects share your cash, the calendar and the economy, but each has its own company and loan. The empty lot next to the school is the second place to build.
 
+### Local partners
+
+Five partners in the city can help with the shops. Each wants a promise kept by a date, counted from opening day. Find them under **Neighbors**.
+
+| Partner | Brings | Wants |
+|---|---|---|
+| City business office | A grant | Jobs within 3 years. Miss them and you pay part of it back |
+| Small business center | New owners for your empty shops, for you to choose from | A few starter leases: low rent, and you pay for fitting out |
+| Community lender | Loans for owners short of savings | A long lease |
+| Main Street group | Shoppers on market days | Two years of markets, and local shops first |
+| College | Trained staff | An empty shop for a year |
+
+Keep a promise and they trust you more, bring more people and speak up for you with the council. Break one and every partner in that city hears about it.
+
+The partners have the names of real organizations in Chesapeake and Virginia, but what they offer in the game is made up. None of them has anything to do with it.
+
 ## Where things are
 
 - `src/`: the simulation. `src/site/` is the real-place project, and `src/gui/` is everything on screen.

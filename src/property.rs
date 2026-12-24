@@ -451,6 +451,13 @@ impl TowerWorld {
         Ok(cost)
     }
 
+    /// Keep an empty office off the market for some days.
+    pub(crate) fn close_shop(&mut self, at: usize, days: u16) {
+        debug_assert!(self.lettable(at));
+        self.start_works(at, days);
+        self.works_begun(at);
+    }
+
     /// Would `combine(idx)` work? Returns the anchors of the two offices.
     pub fn can_combine(&self, idx: usize) -> Result<(usize, usize), ActionError> {
         let left = self.worksite(idx)?;

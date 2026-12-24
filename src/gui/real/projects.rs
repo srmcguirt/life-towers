@@ -32,6 +32,7 @@ fn wants(v: &Venture) -> Option<(String, bool)> {
         Stage::Planning => "Send your proposal",
         Stage::Refused => "Change the plan and apply again",
         Stage::Ready => "Sign the loan",
+        Stage::Open if v.unkept().any(|p| p.due.is_some_and(|d| d <= v.day + 180)) => "A promise is due soon",
         Stage::Open if v.can_refinance() && v.short_of_new_loan() == 0 => "You could take a long-term loan",
         _ => return None,
     };

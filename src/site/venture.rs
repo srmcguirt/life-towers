@@ -18,6 +18,7 @@
 use rayon::prelude::*;
 use serde::Serialize;
 
+use super::partners::{Circle, Who};
 use super::plan::{Budget, Plan, Site};
 use super::{dollars, money, usd};
 use crate::history::Date;
@@ -225,6 +226,12 @@ pub enum Refusal {
     NoRoom,
     /// Not while bills are late.
     Trouble,
+    /// The last promise to this partner has only just ended.
+    NotYet { days: u32 },
+    /// A partner remembers a broken promise.
+    NoTrust,
+    /// A partner only works with places that put local shops first.
+    ChainsFirst,
 }
 
 impl std::fmt::Display for Refusal {
@@ -240,6 +247,9 @@ impl std::fmt::Display for Refusal {
             Refusal::Works => write!(f, "the builders have to finish first"),
             Refusal::NoRoom => write!(f, "there is no room left"),
             Refusal::Trouble => write!(f, "the late bills come first"),
+            Refusal::NotYet { days } => write!(f, "they will talk about another promise in {days} days"),
+            Refusal::NoTrust => write!(f, "they do not trust you enough"),
+            Refusal::ChainsFirst => write!(f, "they only help places that put local businesses first"),
         }
     }
 }
@@ -275,6 +285,8 @@ pub struct Venture {
     pub goodwill: f64,
     /// Points of support lost to the traffic and full schools the project causes.
     pub nuisance: f64,
+    /// Local partners, and what the player has promised them.
+    pub partners: Circle,
     pub meetings: u32,
     pub early_plaza: bool,
     /// Share of the shops let before they are built.
@@ -328,7 +340,7 @@ pub struct Venture {
     /// The most shops that had signed up, to notice when they walk away.
     signed: f64,
     /// Every vote is won and nothing is left to chance. For forecasts.
-    certain: bool,
+    pub(super) certain: bool,
     /// Extra building costs a forecast allows for, as a share of the budget for surprises.
     rough: f64,
 }
@@ -369,6 +381,7 @@ impl Venture {
             support: 50.0,
             goodwill: 0.0,
             nuisance: 0.0,
+            partners: Circle::default(),
             meetings: 0,
             early_plaza: false,
             prelet: 0.0,
@@ -419,7 +432,7 @@ impl Venture {
         self.accounts[a as usize]
     }
 
-    fn pay(&mut self, from: Account, to: Account, amount: Money) {
+    pub(super) fn pay(&mut self, from: Account, to: Account, amount: Money) {
         self.accounts[from as usize] -= amount;
         self.accounts[to as usize] += amount;
     }
@@ -470,7 +483,7 @@ impl Venture {
     }
 
     /// A number from 0 to 1 that only depends on the seed, the day and what it is for.
-    fn dice(&self, what: u64) -> f64 {
+    pub(super) fn dice(&self, what: u64) -> f64 {
         (philox2(self.seed, self.day as u64, what, 0x517e).0 >> 11) as f64 / (1u64 << 53) as f64
     }
 
@@ -855,7 +868,7 @@ impl Venture {
 
     /// What the owners would share after a sale: price less costs and the loan.
     pub fn sale_proceeds(&self) -> Money {
-        part(self.value(), 0.98) - self.debt() - self.behind() + self.balance(Account::Project)
+        part(self.value(), 0.98) - self.debt() - self.behind() - self.grant_at_risk() + self.balance(Account::Project)
     }
 
     pub fn sell(&mut self) -> Outcome {
@@ -874,6 +887,7 @@ impl Venture {
         self.pay(Account::Project, Account::Bank, self.debt());
         (self.loan, self.works) = (Loan::default(), Loan::default());
         self.reserve = 0;
+        self.leave_partners();
         self.catch_up();
         self.trouble = None;
         let gain = self.you.received;
@@ -1137,6 +1151,7 @@ impl Venture {
         self.afford(cost)?;
         self.bill(cost, Account::Bills);
         self.market = self.day + self.site.more.market_days;
+        self.count(Who::Street);
         self.tell("There is a market on the plaza every week for a year.");
         Ok(())
     }
@@ -1150,7 +1165,7 @@ impl Venture {
 
     /// Pay late bills with whatever there is, the bank's first.
     fn catch_up(&mut self) {
-        for who in [Account::Bank, Account::Builders, Account::Bills, Account::Management, Account::Development] {
+        for who in [Account::Bank, Account::Builders, Account::Bills, Account::City, Account::Management, Account::Development] {
             let sum = self.behind[who as usize].min(self.free());
             self.behind[who as usize] -= sum;
             self.pay(Account::Project, who, sum);
@@ -1324,6 +1339,7 @@ impl Venture {
         // Lost capital counts against other profits.
         self.taxable -= dollars(self.you.capital);
         self.enter(Stage::Lost, 0);
+        self.leave_partners();
         self.tell(if left > 0 {
             format!("The bank has taken the project and auctioned it for {}. After the debts, its owners share {}.", money(price), money(left))
         } else {
@@ -1382,6 +1398,7 @@ impl Venture {
             return;
         }
         self.neighbors();
+        self.check_promises();
         let w = &self.site.swings;
         self.home_level += ((w.homes * self.swing).exp() - self.home_level) / w.home_days;
         let daily = self.site.player.preferred / 365.0;
@@ -1425,6 +1442,7 @@ impl Venture {
         }
         let w = &self.site.swings;
         let (pace, most) = if self.plan.local_first { (0.020, 0.45) } else { (0.035, 0.65) };
+        let pace = if self.helps(Who::Center) { pace * (1.0 + self.site.partners.center.signing) } else { pace };
         prelet += pace * self.warmth() * (w.signing * self.swing).exp() * (1.0 - prelet / most).max(0.0) * 1.5;
         // In bad times some who signed go under or change their minds before they move in.
         prelet * (1.0 - w.walk_away * (-self.swing).max(0.0))
@@ -1435,7 +1453,7 @@ impl Venture {
     }
 
     fn neighbors(&mut self) {
-        let mut aim = self.plan.welcome(self.site) + self.goodwill;
+        let mut aim = self.plan.welcome(self.site) + self.goodwill + self.voice();
         match self.stage {
             Stage::Planning | Stage::Selection => aim = 50.0 + 0.4 * (aim - 50.0),
             Stage::Clearing | Stage::Building => aim -= if self.early_plaza { 2.0 } else { 6.0 },
@@ -1453,7 +1471,7 @@ impl Venture {
 
     /// Pay a bill from the project, calling capital for whatever is missing. What nobody pays is
     /// late from then on.
-    fn bill(&mut self, amount: Money, to: Account) {
+    pub(super) fn bill(&mut self, amount: Money, to: Account) {
         let late = self.find(amount);
         self.pay(Account::Project, to, amount - late);
         self.behind[to as usize] += late;
@@ -1586,6 +1604,7 @@ impl Venture {
                 _ => "The homes now have to find buyers.",
             };
             self.tell(format!("{} is open. {next}", self.site.name));
+            self.start_clocks();
         }
     }
 

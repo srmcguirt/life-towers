@@ -7,7 +7,7 @@ use life_towers::site::map::{Lot, Point};
 use life_towers::site::{Account, Plan, Stage, usd};
 
 use super::screens::{grey, money, title};
-use super::{Eye, FOV, Real, kit, layout, scene};
+use super::{Eye, FOV, Real, kit, layout, partners, scene};
 
 pub const INK: Color32 = Color32::from_rgb(0x14, 0x14, 0x14);
 pub const GREY: Color32 = Color32::from_rgb(0x57, 0x57, 0x57);
@@ -554,7 +554,11 @@ impl Real {
         let mut list: Vec<(String, Color32, Tab)> = Vec::new();
         let w = &self.village.world;
         let p = w.portfolio();
-        let empty = p.suites - p.let_suites;
+        let taught = self.village.classroom().map_or(0, |v| w.bays_of(v) as u32);
+        let empty = p.suites - p.let_suites - taught;
+        if let Some(o) = &self.village.owners {
+            list.push((partners::waiting(o.people.len()), Color32::WHITE, Tab::Tenants));
+        }
         if !w.letting_agent && !w.applicants.is_empty() {
             let n = w.applicants.len();
             list.push((if n == 1 { "Somebody wants a shop".into() } else { format!("{n} businesses want a shop") }, Color32::WHITE, Tab::Tenants));
@@ -565,6 +569,9 @@ impl Real {
             list.push(("Rent does not cover the loan".into(), YELLOW, Tab::Money));
         } else if self.swap_ready() {
             list.push(("A long-term loan is ready".into(), Color32::WHITE, Tab::Money));
+        }
+        if self.due_soon() > 0 {
+            list.push(("A promise is due soon".into(), YELLOW, Tab::Neighbors));
         }
         if w.cycle.phase == Phase::Recession {
             list.push(("Recession: shops fill slowly".into(), YELLOW, Tab::City));
@@ -639,8 +646,10 @@ impl Real {
         match tab {
             Tab::Tenants if v.stage == Stage::Open => {
                 let p = w.portfolio();
-                if w.letting_agent { (p.suites - p.let_suites) as usize } else { w.applicants.len() + w.renewals.iter().filter(|r| r.answer == life_towers::Answer::Pending).count() }
+                let new = self.village.owners.as_ref().map_or(0, |o| o.people.len());
+                new + if w.letting_agent { (p.suites - p.let_suites) as usize } else { w.applicants.len() + w.renewals.iter().filter(|r| r.answer == life_towers::Answer::Pending).count() }
             }
+            Tab::Neighbors if v.stage == Stage::Open => self.due_soon(),
             Tab::Money => (v.trouble.is_some() || self.swap_ready() || v.stage == Stage::Ready) as usize,
             _ => 0,
         }

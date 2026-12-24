@@ -19,6 +19,7 @@ A property-developer game on top of a simulated economy, in Rust with Bevy and e
 - Recessions must be able to sink the project.
 - After opening day the player can add shop buildings and rows of homes, one at a time. The first building loan has to be paid off or swapped for a long-term one first, the new building gets a loan of its own, and owners are paid nothing until that loan is gone.
 - The empty lot next to the school is a second place to build (`config/sites/corner-lot.toml`, laid over `deep-creek.toml`).
+- Local partners help with the shops, and each wants a promise kept by a date (`src/site/partners.rs`, `src/site/owners.rs`). Their names and terms are in the site's settings. Trust belongs to a city and is shared by the projects there. Help has a small effect, as studies of real programs find, and a project that promises nothing must play exactly as it would without partners.
 - The view stays clear. Information sits behind the dock in `src/gui/real/dock.rs`, one panel at a time.
 
 ### Cities
@@ -73,6 +74,8 @@ If you changed the city engine or Deep Creek's money, loans or slumps, run `carg
 Keep that order. Careful play should almost never lose, and a deep slump 1 to 2 years into building should be the most dangerous time (about 1 in 5 or 6 lost, even when the player reacts). On 2026-12-24 it was 13 of 74.
 
 If you changed how projects share money, also run `cargo run --release --example two_projects -- 96`. Two projects should usually earn more than one, and careful play should still lose neither.
+
+If you changed the partners, run `cargo run --release --example partners -- 192`. Keeping promises should earn a careful player a little more than promising nothing, none should lose, and new owners should still fail now and then. On 2026-12-24 it was $2.13M against $1.90M, and 91% of tenants against 85% lasted a year.
 
 If you changed how lots are filled or priced, make the list of lots (see `README.md`) and run `cargo run --release --example lots -- 96`. The tests also check every real lot when the list is there. Careful play should almost never lose, and a typical lot should pay a little rather than a lot.
 

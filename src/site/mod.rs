@@ -3,6 +3,8 @@
 //!
 //! * [`plan`] - what the player proposes to build, what it costs, and what the city makes of it
 //! * [`venture`] - the project from first bid to sale, and everybody's money
+//! * [`partners`] - local partners, who help and want a promise kept by a date
+//! * [`owners`] - new owners they bring to the shops, and the deals to offer them
 //! * [`village`] - the project joined to the simulation, whose businesses rent its shops
 //! * [`holding`] - the player's company, which can own several projects at once
 //! * [`layout`] - where the buildings, roads, parking and sidewalks of a plan go on the plot
@@ -18,12 +20,16 @@ pub mod layout;
 pub mod lots;
 pub mod map;
 pub mod overture;
+pub mod owners;
+pub mod partners;
 pub mod plan;
 pub mod venture;
 pub mod village;
 
 pub use holding::Holding;
 pub use layout::Layout;
+pub use owners::Deal;
+pub use partners::Who;
 pub use plan::{Budget, Plan, Site};
 pub use venture::{Account, Outlook, SlumpOdds, Stage, Venture};
 pub use village::{Village, Work};

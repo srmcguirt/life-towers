@@ -3,6 +3,7 @@
 
 mod dock;
 mod kit;
+mod partners;
 mod projects;
 mod scene;
 mod screens;
@@ -27,7 +28,7 @@ use bevy::winit::{UpdateMode, WinitSettings};
 use bevy_egui::{EguiContexts, EguiGlobalSettings, EguiPlugin, EguiPrimaryContextPass, PrimaryEguiContext, egui};
 use life_towers::site::layout;
 use life_towers::site::map::{Lot, SiteMap};
-use life_towers::site::{Holding, Outlook, SlumpOdds, Plan, Site, Stage, Village};
+use life_towers::site::{Deal, Holding, Outlook, SlumpOdds, Plan, Site, Stage, Village};
 use life_towers::{Sector, business_name};
 
 use super::theme;
@@ -169,6 +170,9 @@ pub struct Real {
     placing: Option<Plan>,
     /// The empty shop being improved, by its first unit.
     shop: Option<usize>,
+    /// The deal to offer a new owner, and whether the community lender lends to them.
+    deal: Deal,
+    lend: bool,
     /// What was last said on screen, and until when it stays.
     said: (String, f64),
     menu: bool,
@@ -299,6 +303,8 @@ impl Real {
             layer: o.layer.or(match tab { Some(Tab::Tenants) => Some(Layer::Rent), _ => None }),
             placing,
             shop: None,
+            deal: Deal::Usual,
+            lend: false,
             said: Default::default(),
             menu: false,
             listing: false,
@@ -311,8 +317,7 @@ impl Real {
     }
 
     fn step_once(&mut self) {
-        let asking = |v: &Village| if v.world.letting_agent { 0 } else { v.world.applicants.len() };
-        let waiting = asking(&self.village);
+        let waiting = self.village.waiting();
         let (was, told, fine) = (self.village.venture.stage, self.village.venture.news.len(), self.village.venture.trouble.is_none());
         let words = self.holding.step(&mut self.village);
         let v = &self.village.venture;
@@ -322,7 +327,7 @@ impl Real {
             self.status = text.clone();
         }
         let asks = matches!(v.stage, Stage::Planning | Stage::Refused | Stage::Ready | Stage::Open | Stage::Lost);
-        if v.stage != was && asks || fine && v.trouble.is_some() || asking(&self.village) > waiting {
+        if v.stage != was && asks || fine && v.trouble.is_some() || self.village.waiting() > waiting {
             self.running = false;
         }
         // Time also stops when another project needs the player.
