@@ -204,6 +204,8 @@ pub struct Venture {
     pub support: f64,
     /// What the player has done for it, or to it, beyond the plan itself.
     pub goodwill: f64,
+    /// Points of support lost to the traffic and full schools the project causes.
+    pub nuisance: f64,
     pub meetings: u32,
     pub early_plaza: bool,
     /// Share of the shops let before they are built.
@@ -287,6 +289,7 @@ impl Venture {
             loan: Loan::default(),
             support: 50.0,
             goodwill: 0.0,
+            nuisance: 0.0,
             meetings: 0,
             early_plaza: false,
             prelet: 0.0,
@@ -1020,7 +1023,7 @@ impl Venture {
             Stage::Open => {
                 // A lively village is popular; empty shopfronts are not.
                 let empty = 1.0 - self.shops.let_bays as f64 / self.shops.bays.max(1) as f64;
-                aim += 8.0 - 25.0 * (empty - 0.15).max(0.0);
+                aim += 8.0 - 25.0 * (empty - 0.15).max(0.0) - self.nuisance;
             }
             _ => {}
         }

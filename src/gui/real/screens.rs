@@ -72,6 +72,7 @@ impl Real {
             egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| self.money_panel(ui));
         });
         egui::CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| self.view(ui));
+        self.town.draw(&ctx, &self.village.city, self.village.spot, &self.site.name);
     }
 
     fn top_bar(&mut self, ui: &mut egui::Ui) {
@@ -87,6 +88,8 @@ impl Real {
             for (name, speed) in SPEEDS {
                 ui.selectable_value(&mut self.speed, speed, name);
             }
+            ui.separator();
+            ui.toggle_value(&mut self.town.open, "City map").on_hover_text("Who lives and works where, how full the roads are, and which lots are empty.");
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui.button("Office towers").on_hover_text("Leave for the career in made-up cities. This project is not saved.").clicked() {
                     self.leave = Some(vec!["--start".into(), "1".into()]);
@@ -737,6 +740,19 @@ mod tests {
         press(&mut h, "Give it to the bank");
         assert_eq!(h.state().village.venture.stage, Stage::Lost);
         h.run_steps(3);
+    }
+
+    #[test]
+    fn the_city_map_opens_and_shows_every_layer() {
+        let mut h = window(Options { seed: Some(3), ..Default::default() });
+        assert!(h.query_by_label_contains("The city today").is_none());
+        press(&mut h, "City map");
+        h.get_by_label_contains("The city today");
+        for layer in ["Jobs", "Roads", "Services", "People"] {
+            h.get_all_by_label(layer).next().unwrap().click();
+            h.run_steps(3);
+        }
+        h.get_by_label_contains("The neighborhood around your site");
     }
 
     /// From the old school to a sale, with nothing but the buttons.

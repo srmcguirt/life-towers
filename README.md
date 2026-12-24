@@ -36,15 +36,27 @@ cargo test --release                                # all tests
 
 - `src/`: the simulation. `src/site/` is the real-place project, and `src/gui/` is everything on screen.
 - `config/`: every number the game uses. `config/sites/deep-creek.toml` names the source of each figure or marks it as an estimate.
-- `data/`: US employment, business survival and trade figures.
+- `src/city/`: the city around the projects: people, homes, jobs, roads, services, zoning and empty lots.
+- `data/`: US employment, business survival and trade figures. `data/cities/` holds one file for each city.
 - `examples/`: experiments that play many games and print the results.
 - `tools/make_site.py`: builds the map of a real place from public data.
+- `tools/make_city.py`: builds a city file for any US county from public data.
+
+## Empty lots
+
+The city map can show the real empty lots of Chesapeake. The city shares its parcel map under [CC BY-NC-ND 4.0](https://catalog.data.gov/dataset/parcels-627cf), so the list is not part of this repository. Make your own copy with:
+
+```bash
+python3 tools/make_city.py chesapeake-va --lots
+```
 
 ## Map data and credits
 
 - Streets, buildings, water and shops: © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright). `assets/sites/deep-creek/map.json` contains data from OpenStreetMap, available under the [Open Database License](https://opendatacommons.org/licenses/odbl/).
 - Aerial photo: USGS and USDA, The National Map.
 - Heights of ground, buildings and trees: USGS 3D Elevation Program.
+- People, homes, incomes and jobs: U.S. Census Bureau (American Community Survey and LEHD).
+- Cars a day on main roads: Federal Highway Administration (HPMS).
 - Outline of the plot: City of Chesapeake open data.
 - Pixel art for the office towers: made with PixelLab.
 

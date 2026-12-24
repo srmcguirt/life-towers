@@ -5,6 +5,8 @@
 
 name = "Deep Creek Village"
 address = "140 George Washington Hwy N, Chesapeake, VA"
+city = "chesapeake-va"        # data/cities/, made by tools/make_city.py
+at = [36.7436, -76.3463]      # the middle of the map in tools/make_site.py
 story = "Deep Creek's old school closed in 2013. The city's Deep Creek Area Plan, adopted in May 2026, wants a village center here: shops, restaurants, small-scale homes, a plaza and public open space."
 start = [2027, 1]             # year and month the game begins. The city asked developers for ideas until 4 December 2026
 

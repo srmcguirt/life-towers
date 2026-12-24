@@ -28,6 +28,8 @@ pub enum Stream {
     Shared = 11,
     Learn = 12,
     Prudence = 13,
+    Council = 14,
+    Lots = 15,
 }
 
 #[inline]

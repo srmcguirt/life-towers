@@ -4,6 +4,7 @@
 
 use super::plan::{Plan, Site};
 use super::venture::{ShopDay, Stage, Venture};
+use crate::city::{City, CityData, Project};
 use crate::config::{NS, SimConfig};
 use crate::history::Phase;
 use crate::property::Owner;
@@ -22,6 +23,9 @@ const FLOAT: f64 = 500_000.0;
 pub struct Village {
     pub venture: Venture,
     pub world: TowerWorld,
+    /// The real city around the plot, and the project's place in it.
+    pub city: City,
+    pub spot: usize,
     /// Demand per trade at ordinary local support.
     demand: [f32; NS],
     phase: Phase,
@@ -37,7 +41,10 @@ impl Village {
         let mut world = TowerWorld::settled(cfg, 900);
         world.set_player_cash(cents(FLOAT));
         world.letting_agent = true;
-        Village { venture: Venture::new(site, seed), phase: world.cycle.phase, world, demand, moving_in: None }
+        let data = CityData::named(&site.city).expect("a site's city comes with the game");
+        let mut city = City::new(data, seed);
+        let spot = city.place(data.local(site.at));
+        Village { city, spot, venture: Venture::new(site, seed), phase: world.cycle.phase, world, demand, moving_in: None }
     }
 
     /// Dollars in one of the simulation's credits, in cents.
@@ -81,10 +88,14 @@ impl Village {
             self.hand_over();
         }
         if self.world.tick % 30 == 0 {
+            self.city.update(self.spot, self.project());
+            self.city.step(self.world.cycle.mood as f64);
+            self.venture.nuisance = self.city.nuisance(self.spot);
+            let custom = self.city.custom(self.spot);
             // A village people like draws more custom.
             let warmth = 1.0 + 0.5 * (self.venture.warmth() as f32 - 1.0);
             let mut cfg = self.world.cfg.clone();
-            cfg.sectors.external_demand = self.demand.map(|d| d * warmth);
+            cfg.sectors.external_demand = std::array::from_fn(|s| self.demand[s] * warmth * custom[s] as f32);
             self.world.set_config(cfg);
         }
     }
@@ -93,6 +104,17 @@ impl Village {
         self.venture.sell()?;
         self.hand_over();
         Ok(())
+    }
+
+    /// What the city sees of the project: homes with people in them and shops that are let.
+    fn project(&self) -> Project {
+        let v = &self.venture;
+        if v.opened.is_none() {
+            return Project::default();
+        }
+        // After a sale or a loss the buildings stay, and so do the people.
+        let let_floors = (0..VILLAGE).flat_map(|t| (0..FLOORS).map(move |f| t * self.world.floors + f)).map(|slot| self.world.floor_occupied[slot] as f64);
+        Project { households: v.flats_let + v.homes_sold, shops: let_floors.sum::<f64>() * v.site.shops.bay }
     }
 
     fn shop_day(&self, net: Money) -> ShopDay {

@@ -4,6 +4,7 @@
 mod kit;
 mod scene;
 mod screens;
+mod town;
 
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -43,6 +44,8 @@ pub struct Options {
     /// Where to look from: east, north, turn and tilt in degrees, distance in metres.
     pub look: Option<[f32; 5]>,
     pub screenshot: Option<PathBuf>,
+    /// Begin with the city map open.
+    pub city: bool,
 }
 
 /// The camera, circling a point on the ground.
@@ -124,6 +127,7 @@ pub struct Real {
     places: Vec<(String, life_towers::site::map::Point)>,
     /// Start the program again with these arguments.
     leave: Option<Vec<String>>,
+    town: town::Town,
 }
 
 /// The most the player will borrow and what they put aside, in percent of the cost.
@@ -137,6 +141,14 @@ impl Real {
         let clock = || std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |t| t.as_millis() as u64);
         let seed = o.seed.unwrap_or_else(clock) & 0x7fff_ffff;
         let mut village = Village::new(site, seed);
+        // The list of lots may not be shared, so not everybody has one.
+        let lots = PathBuf::from(format!("assets/cities/{}/lots.csv", site.city));
+        if lots.exists() {
+            match village.city.data.lots(&lots) {
+                Ok(l) => village.city.lots = l,
+                Err(e) => eprintln!("{e}"),
+            }
+        }
         let plan = o.plan.unwrap_or_default().sensible(site);
         village.venture.revise(plan).expect("a new project can have any plan");
         let mut days = o.warmup;
@@ -187,6 +199,7 @@ impl Real {
             screen: egui::vec2(1560.0, 960.0),
             shot: o.screenshot.map(|p| (p, 150)),
             places: Vec::new(),
+            town: town::Town::new(o.city),
             leave: None,
         }
     }

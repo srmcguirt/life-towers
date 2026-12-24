@@ -42,6 +42,9 @@ table!(Economy { credit: f64, rent: f32, scarcity: f32, demand: f32, viewings: f
 pub struct Site {
     pub name: String,
     pub address: String,
+    /// The city's file in `data/cities/`, and the plot's latitude and longitude.
+    pub city: String,
+    pub at: [f64; 2],
     pub story: String,
     /// Year and month the game begins.
     pub start: (i32, u32),
