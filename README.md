@@ -4,7 +4,7 @@ A property-developer game on top of a living economy. Businesses open, copy what
 
 The first real place in the game is the closed Deep Creek school in Chesapeake, Virginia. Clear the site or restore the school, win the council's vote, and try to keep the bank away through the next recession.
 
-![The village after opening](docs/deep-creek-village.png)
+![The village after opening, with a third building going up](docs/deep-creek-village.png)
 
 ## Run it
 
@@ -27,15 +27,31 @@ Other ways to start:
 
 ```bash
 cargo run --release -- --until open                 # Deep Creek, a year after opening
+cargo run --release -- --until settled              # Deep Creek, ready for a third building
+cargo run --release -- --until open --second        # the same, with shops on the lot next door
 cargo run --release -- --until trouble --seed 52    # the loan comes due in a slump
 cargo run --release -- --start 1                    # office towers, starting in a small town
 cargo test --release                                # all tests
 ```
 
+## Playing Deep Creek
+
+The dock along the bottom has three groups. One panel is open at a time, and Esc shuts it.
+
+| Group | Buttons | Keys |
+|---|---|---|
+| Build | Shops, Homes, Outdoors, Improve | 1 to 4 |
+| Manage | Tenants, Money, Neighbors | 5 to 7 |
+| Look | Map, City, Results | 8, 9, 0 |
+
+Drag the map to move, right-drag or press Q and E to turn it, and scroll to zoom. Space runs and pauses the game. The round pieces on the map open the panel they stand for.
+
+Press the project's name at the top left for your other projects and land for sale. All projects share your cash, the calendar and the economy, but each has its own company and loan. The empty lot next to the school is the second place to build.
+
 ## Where things are
 
 - `src/`: the simulation. `src/site/` is the real-place project, and `src/gui/` is everything on screen.
-- `config/`: every number the game uses. `config/sites/deep-creek.toml` names the source of each figure or marks it as an estimate.
+- `config/`: every number the game uses. `config/sites/` names the source of each figure or marks it as an estimate.
 - `data/`: US employment, business survival and trade figures.
 - `examples/`: experiments that play many games and print the results.
 - `tools/make_site.py`: builds the map of a real place from public data.
@@ -46,6 +62,7 @@ cargo test --release                                # all tests
 - Aerial photo: USGS and USDA, The National Map.
 - Heights of ground, buildings and trees: USGS 3D Elevation Program.
 - Outline of the plot: City of Chesapeake open data.
+- Fonts: Barlow and Barlow Condensed by Jeremy Tribby, under the SIL Open Font License (`assets/fonts/OFL.txt`).
 - Pixel art for the office towers: made with PixelLab.
 
 This is a game about a real place, not an appraisal, investment advice or a proposal to the city. It is not connected to the City of Chesapeake.

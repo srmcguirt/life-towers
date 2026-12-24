@@ -6,8 +6,8 @@ use life_towers::site::venture::{Account, Venture};
 use life_towers::site::{Plan, Site, Stage, usd};
 use life_towers::world::Money;
 
-use super::super::theme;
-use super::screens::{grey, money};
+use super::dock::{RED, Tab, WARN, card};
+use super::screens::{grey, money, title};
 use super::{Eye, Real, percents};
 
 /// What a stage is called in this project. A private seller is not the city.
@@ -29,7 +29,7 @@ fn wants(v: &Venture) -> Option<(String, bool)> {
         Stage::Planning => "Send your proposal",
         Stage::Refused => "Change the plan and apply again",
         Stage::Ready => "Sign the loan",
-        Stage::Open if v.loan.owed > 0 && !v.loan.permanent && v.short_of_new_loan() == 0 => "You could take a long-term loan",
+        Stage::Open if v.can_refinance() && v.short_of_new_loan() == 0 => "You could take a long-term loan",
         _ => return None,
     };
     Some((text.to_owned(), false))
@@ -43,8 +43,28 @@ fn your_part(site: &Site) -> Money {
 }
 
 impl Real {
+    /// Nothing is left to run once every project has been sold or lost.
+    pub fn over(&self) -> bool {
+        self.holding.projects(&self.village).iter().all(|v| v.venture.stage >= Stage::Sold)
+    }
+
+    /// How many projects that are not on screen want something.
+    pub fn others_waiting(&self) -> usize {
+        self.holding.projects(&self.village).iter().filter(|v| v.number != self.village.number && wants(&v.venture).is_some()).count()
+    }
+
+    pub fn projects_card(&mut self, ctx: &egui::Context, screen: egui::Rect) {
+        egui::Area::new("projects".into()).order(egui::Order::Middle).fixed_pos(egui::pos2(16.0, 116.0)).constrain(false).show(ctx, |ui| {
+            card().show(ui, |ui| {
+                ui.set_width(330.0);
+                let high = screen.height() - 290.0;
+                egui::ScrollArea::vertical().max_height(high).min_scrolled_height(high).show(ui, |ui| self.projects_list(ui));
+            });
+        });
+    }
+
     pub fn projects_list(&mut self, ui: &mut egui::Ui) {
-        ui.strong("Your projects");
+        title(ui, "Your projects");
         let mut go = None;
         for v in self.holding.projects(&self.village) {
             let (number, v) = (v.number, &v.venture);
@@ -52,10 +72,10 @@ impl Real {
                 go = Some(number);
             }
             ui.indent(("project", number), |ui| {
-                let loan = if v.loan.owed > 0 { format!(", owes {}", money(v.loan.owed)) } else { String::new() };
+                let loan = if v.debt() > 0 { format!(", owes {}", money(v.debt())) } else { String::new() };
                 grey(ui, format!("{}{loan}", stage_name(v, v.stage)));
                 if let Some((text, urgent)) = wants(v) {
-                    ui.label(RichText::new(text).color(if urgent { theme::CRITICAL } else { theme::WARNING }));
+                    ui.label(RichText::new(text).color(if urgent { RED } else { WARN }));
                 }
             });
         }
@@ -63,7 +83,11 @@ impl Real {
         if claims > 0 {
             let cash = self.village.venture.balance(Account::Holding);
             let line = format!("They share your {}. The others may still need {} of it.", money(cash), money(claims));
-            ui.label(RichText::new(line).color(if claims > cash { theme::WARNING } else { theme::TEXT_SECONDARY }));
+            if claims > cash {
+                ui.label(RichText::new(line).color(WARN));
+            } else {
+                grey(ui, line);
+            }
         }
         let mut buy = None;
         for site in self.holding.offers(&self.village) {
@@ -96,7 +120,9 @@ impl Real {
         self.planned = (self.plan, v.day / 30, percents(&self.village));
         self.outlook = v.outlook(self.plan);
         self.slump = v.slump_odds(self.plan);
-        (self.preview, self.sure) = (false, false);
+        (self.preview, self.sure, self.listing) = (false, false, false);
+        (self.layer, self.placing, self.shop) = (None, None, None);
+        self.tab = (v.stage <= Stage::Ready).then_some(Tab::Shops);
         self.goal = Eye::over(self.site);
         self.status = v.news.last().map_or(format!("This is {} today. Choose a plan, then make an offer.", v.site.address), |n| n.1.clone());
     }
@@ -119,12 +145,14 @@ mod tests {
             h.run_steps(8);
             (h.state().site.id.clone(), h.state().village.venture.stage, h.state().status.clone())
         };
+        press("Your projects");
         press("For sale: 136 George Washington");
         let (id, stage, _) = press("Start planning it");
         assert_eq!((id.as_str(), stage), ("corner-lot", Stage::Planning));
         let (_, stage, status) = press("Make an offer");
         assert_eq!(stage, Stage::Selection, "{status}");
         press("Pause");
+        press("Your projects");
         let (id, stage, _) = press("Deep Creek Village");
         assert_eq!((id.as_str(), stage), ("deep-creek", Stage::Building));
         // The corner lot gets as far as its loan by itself, then time stops for the player.
@@ -137,7 +165,9 @@ mod tests {
         }
         assert!(h.state().status.starts_with("Deep Creek Corner: "), "{}", h.state().status);
         h.run_steps(3);
-        h.get_by_label_contains("Sign the loan");
+        h.get_by_label("Your projects").click();
+        h.run_steps(3);
+        h.get_by_label("Sign the loan");
         let real = h.state();
         assert_eq!(real.holding.imbalance(&real.village), 0);
     }

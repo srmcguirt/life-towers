@@ -81,7 +81,7 @@ impl Holding {
                 continue;
             }
             let v = self.away.iter_mut().find(|v| v.number == number).expect("projects are numbered without gaps");
-            let (stage, asked) = (v.venture.stage, v.venture.asks());
+            let (stage, asked, wanted) = (v.venture.stage, v.venture.asks(), applicants(v));
             lend(here, v);
             v.step();
             lend(v, here);
@@ -90,6 +90,8 @@ impl Holding {
                 && let Some((_, text)) = v.venture.news.last()
             {
                 words.push(Word { from: number, text: format!("{}: {text}", v.venture.site.name) });
+            } else if applicants(v) > wanted {
+                words.push(Word { from: number, text: format!("{}: somebody wants a shop.", v.venture.site.name) });
             }
         }
         words
@@ -128,6 +130,11 @@ impl Holding {
         let wired: Money = all.iter().map(|v| v.venture.balance(Account::Outside)).sum();
         all.iter().map(|v| v.venture.imbalance().abs()).sum::<Money>() + (self.start + wired).abs()
     }
+}
+
+/// Businesses waiting for the player's answer. A letting agent answers for them.
+fn applicants(v: &Village) -> usize {
+    if v.world.letting_agent { 0 } else { v.world.applicants.len() }
 }
 
 /// Hand over the holding company's bank account.

@@ -232,7 +232,7 @@ fn returns_come_years_after_the_money_goes_in() {
 #[test]
 fn the_council_makes_a_refused_plan_wait() {
     let s = site();
-    let greedy = Plan { townhomes: 41, buildings: 3, free_land: true, city_park: true, local_first: false, keep_school: false, flats: true };
+    let greedy = Plan { townhomes: 41, buildings: 3, free_land: true, city_park: true, local_first: false, keep_school: false, flats: true, odd: 0 };
     let refused = (0..40).find_map(|seed| {
         let mut v = Venture::new(s, seed);
         v.revise(greedy).unwrap();
@@ -420,4 +420,149 @@ fn tenants_who_signed_early_move_in() {
     }
     let share = g.venture.shops.let_bays as f64 / g.venture.shops.bays as f64;
     assert!(g.venture.prelet > 0.2 && share > 0.8 * g.venture.prelet, "{share} let, {} signed", g.venture.prelet);
+}
+
+/// A village a few years after opening whose building loan has been swapped for a long-term one.
+fn settled(seed: u64, plan: Plan) -> Village {
+    let mut g = Village::new(site(), seed);
+    g.venture.revise(plan).unwrap();
+    g.venture.borrow_at_most(0.55).unwrap();
+    g.venture.set_reserve(0.03).unwrap();
+    for _ in 0..20 * 365 {
+        match g.venture.stage {
+            Stage::Planning | Stage::Refused => drop(g.venture.submit()),
+            Stage::Ready => g.venture.close_loan().unwrap(),
+            Stage::Open => drop(g.venture.refinance()),
+            _ => {}
+        }
+        if g.venture.trouble.is_some() {
+            g.venture.ask_for_time().or_else(|_| g.venture.rescue()).unwrap();
+        }
+        if g.venture.stage == Stage::Open && !g.venture.can_refinance() && g.venture.trouble.is_none() {
+            return g;
+        }
+        g.step();
+    }
+    panic!("never settled: {:?}", g.venture.stage);
+}
+
+#[test]
+fn a_third_building_can_follow_after_opening_day() {
+    let mut g = settled(7, Plan::default());
+    let v = &g.venture;
+    let plain = v.plan.with_building(false);
+    let (cheap, dear) = (v.quote(plain), v.quote(v.plan.with_building(true)));
+    assert!(cheap.cost > usd(3e6) && dear.cost > cheap.cost, "{cheap:?}");
+    assert_eq!((plain.flat_count(site()), v.plan.flat_count(site())), (24, 24));
+    assert_eq!(cheap.loan + cheap.you + cheap.investors, cheap.cost);
+    let (cash, paid, bays) = (v.balance(Account::Holding), v.you.paid_in, v.bays());
+    g.venture.add(plain).unwrap();
+    assert_eq!((cash - g.venture.balance(Account::Holding), g.venture.you.paid_in - paid), (cheap.you, cheap.you));
+    assert_eq!(g.venture.add(plain), Err(Refusal::Works));
+    assert_eq!(g.venture.sell(), Err(Refusal::Works));
+    let start = g.venture.day;
+    while g.venture.addition.is_some() {
+        g.step();
+        assert_eq!(g.venture.imbalance(), 0, "day {}", g.venture.day);
+        assert!(g.venture.works.owed <= g.venture.works.limit);
+        assert!(g.venture.day < start + 3 * 365, "{:?}", g.venture.addition);
+    }
+    assert!(g.venture.day >= start + cheap.days);
+    assert_eq!((g.venture.plan, g.venture.bays()), (plain, bays + 8));
+    let owed = g.venture.works.owed;
+    assert!(owed > cheap.loan / 2, "{owed}");
+    for _ in 0..5 {
+        g.step();
+    }
+    assert_eq!(g.world.portfolio().suites, g.venture.bays());
+    // Nothing more fits, and the new loan goes the way of the first.
+    assert_eq!(g.venture.can_add(g.venture.plan.with_building(false)), Err(Refusal::NoRoom));
+    for _ in 0..5 * 365 {
+        if g.venture.works.owed == 0 || g.venture.stage != Stage::Open {
+            break;
+        }
+        let _ = g.venture.refinance();
+        if g.venture.trouble.is_some() {
+            g.venture.ask_for_time().or_else(|_| g.venture.rescue()).unwrap();
+        }
+        g.step();
+        assert_eq!(g.venture.imbalance(), 0);
+    }
+    assert_eq!((g.venture.stage, g.venture.works.owed), (Stage::Open, 0));
+}
+
+#[test]
+fn more_homes_pay_off_the_loan_they_were_built_with() {
+    let mut g = settled(7, kept());
+    let more = g.venture.plan.with_row(site());
+    let q = g.venture.quote(more);
+    assert!(q.sales > q.cost / 2 && q.rent == 0, "{q:?}");
+    g.venture.add(more).unwrap();
+    let mut most = 0;
+    for _ in 0..6 * 365 {
+        g.step();
+        assert_eq!(g.venture.imbalance(), 0);
+        most = most.max(g.venture.works.owed);
+        if g.venture.homes_sold as u32 == more.townhomes {
+            break;
+        }
+    }
+    assert_eq!(g.venture.plan.townhomes, 36);
+    assert!(most > 0 && g.venture.works.owed == 0, "{most} {}", g.venture.works.owed);
+}
+
+#[test]
+fn nothing_is_added_on_a_first_loan_or_an_empty_purse() {
+    let mut v = Venture::new(site(), 5);
+    to_opening(&mut v);
+    let more = v.plan.with_building(false);
+    assert_eq!(v.add(more), Err(Refusal::FirstLoan));
+    // Trees and markets do not have to wait for the bank, but happen only once at a time.
+    let support = v.goodwill;
+    v.plant_trees().unwrap();
+    v.hold_market().unwrap();
+    assert!(v.goodwill > support);
+    assert_eq!((v.plant_trees(), v.hold_market()), (Err(Refusal::Already), Err(Refusal::Already)));
+    assert_eq!(v.imbalance(), 0);
+    let mut early = Venture::new(site(), 5);
+    assert_eq!(early.add(more), Err(Refusal::NotNow));
+}
+
+#[test]
+fn a_new_building_nobody_rents_can_sink_the_whole_village() {
+    let mut v = settled(7, Plan::default()).venture;
+    v.add(v.plan.with_building(false)).unwrap();
+    v.swing = -1.2;
+    let holding = v.balance(Account::Holding);
+    for _ in 0..12 * 365 {
+        v.flats_let = 0.0;
+        v.step(ShopDay { bays: v.bays(), ..ShopDay::default() });
+        assert_eq!(v.imbalance(), 0);
+        if v.stage == Stage::Lost {
+            break;
+        }
+    }
+    assert_eq!((v.stage, v.debt(), v.behind()), (Stage::Lost, 0, 0));
+    assert!(v.addition.is_none() && v.balance(Account::Holding) >= 0 && v.balance(Account::Holding) <= holding + usd(3e5));
+}
+
+#[test]
+fn an_empty_shop_can_be_improved() {
+    use life_towers::site::village::Work;
+    let mut g = settled(7, Plan::default());
+    for _ in 0..10 * 365 {
+        if let Some(&shop) = g.shops().iter().find(|&&v| g.world.lettable(v)) {
+            let cost = g.to_dollars(g.improve_cost(shop, Work::Fit(life_towers::Sector::AmenityCafe)).unwrap());
+            assert!(cost > usd(10_000.0) && cost < usd(1e6), "{cost}");
+            g.improve(shop, Work::Fit(life_towers::Sector::AmenityCafe)).unwrap();
+            assert!(!g.world.lettable(shop), "the builders are in");
+            for _ in 0..40 {
+                g.step();
+                assert_eq!(g.venture.imbalance(), 0);
+            }
+            return;
+        }
+        g.step();
+    }
+    panic!("no shop was ever empty");
 }

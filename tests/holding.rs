@@ -143,8 +143,8 @@ fn a_later_project_starts_at_the_prices_of_its_day() {
 #[test]
 fn the_corner_lot_could_be_built() {
     let s = Site::corner_lot();
-    let plan = Plan { keep_school: true, flats: true, townhomes: 30, buildings: 3, free_land: true, city_park: true, local_first: true }.sensible(s);
-    assert_eq!(plan, Plan { keep_school: false, flats: false, townhomes: 0, buildings: 1, free_land: false, city_park: false, local_first: true });
+    let plan = Plan { keep_school: true, flats: true, townhomes: 30, buildings: 3, free_land: true, city_park: true, local_first: true, odd: 0 }.sensible(s);
+    assert_eq!(plan, Plan { keep_school: false, flats: false, townhomes: 0, buildings: 1, free_land: false, city_park: false, local_first: true, odd: 0 });
     let l = plan.layout(s);
     assert!(l.stalls.len() as f64 >= plan.stalls(s), "{} spaces of {}", l.stalls.len(), plan.stalls(s));
     let lots: Vec<_> = l.shops.iter().chain(&l.stalls).chain([&l.plaza]).collect();

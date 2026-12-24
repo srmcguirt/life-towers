@@ -6,7 +6,7 @@ use super::plan::{Plan, Site};
 use super::venture::{ShopDay, Stage, Venture};
 use crate::config::{NS, SimConfig};
 use crate::history::Phase;
-use crate::property::Owner;
+use crate::property::{Fit, Owner};
 use crate::world::{Money, Sector, TowerWorld, cents, credits};
 
 /// Shop units along each building.
@@ -19,6 +19,16 @@ const FLOORS: usize = 2;
 /// above or below it is passed on to the project every day.
 const FLOAT: f64 = 500_000.0;
 
+/// Something to do to an empty shop.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Work {
+    Fit(Sector),
+    Renovate,
+    /// Knock it through into the next one.
+    Join,
+    Split,
+}
+
 pub struct Village {
     /// Which of the player's projects this is, from 0 in the order they began.
     pub number: u32,
@@ -30,6 +40,8 @@ pub struct Village {
     /// Days until the tenants who signed early move in. The simulation first has to work out
     /// who would shop in the new buildings.
     moving_in: Option<u32>,
+    /// Buildings that already had shops when the newest opened.
+    old: usize,
 }
 
 impl Village {
@@ -46,7 +58,7 @@ impl Village {
         let mut world = TowerWorld::settled_by(cfg, 900, venture.begun as u64);
         world.set_player_cash(cents(FLOAT));
         world.letting_agent = true;
-        Village { number, venture, phase: world.cycle.phase, world, demand, moving_in: None }
+        Village { number, venture, phase: world.cycle.phase, world, demand, moving_in: None, old: 0 }
     }
 
     /// Dollars in one of the simulation's credits, in cents.
@@ -60,7 +72,7 @@ impl Village {
     }
 
     pub fn step(&mut self) {
-        let was = self.venture.stage;
+        let (was, stood) = (self.venture.stage, self.venture.plan.buildings as usize);
         self.world.step();
         let net = self.world.ledger.player - cents(FLOAT);
         self.world.wire(-net);
@@ -76,8 +88,9 @@ impl Village {
         let day = self.shop_day(net);
         self.venture.step(day);
         if was < Stage::Open && self.venture.stage == Stage::Open {
-            self.open();
-            self.moving_in = Some(2);
+            self.open(0);
+        } else if was == Stage::Open && self.venture.plan.buildings as usize > stood {
+            self.open(stood);
         }
         self.moving_in = match self.moving_in {
             Some(0) => {
@@ -98,6 +111,55 @@ impl Village {
         }
     }
 
+    /// Fit out, renovate, join or split an empty shop. The project pays, and its owners add what
+    /// it is short of.
+    pub fn improve(&mut self, shop: usize, work: Work) -> Result<(), String> {
+        let cost = self.improve_cost(shop, work).ok_or("nothing can be done there")?;
+        self.venture.afford(self.to_dollars(cost)).map_err(|e| e.to_string())?;
+        let w = &mut self.world;
+        match work {
+            Work::Fit(s) => w.fit_out(shop, Fit::For(s)),
+            Work::Renovate => w.renovate(shop),
+            Work::Join => w.combine(shop),
+            Work::Split => w.split(shop),
+        }
+        .map(drop)
+        .map_err(|e| e.to_string())
+    }
+
+    /// What that costs, in the simulation's credits, if it can be done at all.
+    pub fn improve_cost(&self, shop: usize, work: Work) -> Option<Money> {
+        let w = &self.world;
+        if !w.is_mine(shop) || !w.lettable(shop) {
+            return None;
+        }
+        match work {
+            Work::Fit(s) => (w.property.fit[shop] != Fit::For(s)).then(|| w.fit_cost(shop, Fit::For(s))),
+            Work::Renovate => (w.property.condition[shop] < 0.9).then(|| w.renovate_cost(shop)),
+            Work::Join => w.can_combine(shop).ok().map(|(a, b)| w.wall_cost(w.bays_of(a) + w.bays_of(b))),
+            Work::Split => (w.bays_of(shop) > 1).then(|| w.wall_cost(w.bays_of(shop))),
+        }
+    }
+
+    /// Shop units around the village that belong to others, and how many of them are let.
+    pub fn nearby(&self) -> (usize, usize) {
+        let w = &self.world;
+        let units = (VILLAGE..VILLAGE + AROUND).flat_map(|b| (0..FLOORS * BAYS).map(move |k| (b, k / BAYS, k % BAYS)));
+        units.fold((0, 0), |(all, let_), (b, f, x)| (all + 1, let_ + w.business_at(w.anchor_of(w.idx(b, f, x))).is_some() as usize))
+    }
+
+    /// Every shop of the village, by its first unit, building by building.
+    pub fn shops(&self) -> Vec<usize> {
+        let (w, plan) = (&self.world, self.venture.plan);
+        let mut out = Vec::new();
+        for b in 0..plan.buildings {
+            for f in 0..plan.letting_floors(b) as usize {
+                out.extend((0..BAYS).map(|x| w.idx(b as usize, f, x)).filter(|&v| w.is_mine(v) && w.anchor_of(v) == v));
+            }
+        }
+        out
+    }
+
     pub fn sell(&mut self) -> Result<(), super::venture::Refusal> {
         self.venture.sell()?;
         self.hand_over();
@@ -109,13 +171,14 @@ impl Village {
         ShopDay { net: self.to_dollars(net), rent: super::usd(p.rent_per_day * self.venture.site.economy.credit), let_bays: p.let_suites, bays: p.suites }
     }
 
-    /// The builders leave.
-    fn open(&mut self) {
+    /// The builders leave, and the shops from building `old` on can be let.
+    fn open(&mut self, old: usize) {
+        (self.old, self.moving_in) = (old, Some(2));
         let plan: Plan = self.venture.plan;
         let w = &mut self.world;
         // The project has paid for all of this already.
         let was = std::mem::replace(&mut w.sandbox, true);
-        for t in 0..plan.buildings as usize {
+        for t in old..plan.buildings as usize {
             for f in 0..plan.letting_floors(t as u32) as usize {
                 w.build_floor(t, f).expect("the village's buildings are empty plots until it opens");
                 // Two larger units on every floor.
@@ -139,7 +202,7 @@ impl Village {
         let w = &mut self.world;
         let was = std::mem::replace(&mut w.sandbox, true);
         let mut offices = Vec::new();
-        for t in 0..plan.buildings as usize {
+        for t in self.old..plan.buildings as usize {
             for f in 0..plan.letting_floors(t as u32) as usize {
                 offices.extend((0..BAYS).map(|x| (f, x, w.idx(t, f, x))).filter(|o| w.property.bays[o.2] > 0));
             }

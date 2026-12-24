@@ -131,6 +131,15 @@ rezoning = 350_000            # engineers, traffic study, lawyers and fees, est.
 meeting = 25_000              # a round of community meetings, est.
 early_plaza = 150_000         # est.
 
+[more]                        # building and improving after opening day
+permits = 90                  # drawings and permits for a building the council has already allowed for, est.
+noise = 4                     # local support lost while builders are back, est.
+trees = 90_000                # shade trees and benches along the sidewalks, once, est.
+trees_support = 3             # est.
+market = 40_000               # a year of weekly markets on the plaza, est.
+market_support = 5            # while it runs, est.
+market_days = 365
+
 [economy]
 credit = 20.0                 # dollars in one of the simulation's credits
 # Tuned with `examples/deep_creek_rents.rs` so the shops around the plot are about 90% let and
