@@ -415,7 +415,7 @@ impl Real {
                         self.running = !self.running;
                     }
                     ui.add_space(12.0);
-                    let site = ui.scope(|ui| fact(ui, &format!("{}  \u{25be}", self.site.name), self.village.venture.date().to_string(), INK)).response;
+                    let site = ui.scope(|ui| fact(ui, &format!("{}  \u{23f7}", self.site.name), self.village.venture.date().to_string(), INK)).response;
                     let site = ui.interact(site.rect, ui.id().with("projects"), Sense::click());
                     site.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Your projects"));
                     if others > 0 {
