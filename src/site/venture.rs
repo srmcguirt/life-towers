@@ -1448,7 +1448,7 @@ impl Venture {
         let w = &self.site.swings;
         let (pace, most) = if self.plan.local_first { (0.020, 0.45) } else { (0.035, 0.65) };
         let pace = if self.helps(Who::Center) { pace * (1.0 + self.site.partners.center.signing) } else { pace };
-        prelet += pace * self.warmth() * (w.signing * self.swing).exp() * (1.0 - prelet / most).max(0.0) * 1.5;
+        prelet += pace * self.haste() * self.warmth() * (w.signing * self.swing).exp() * (1.0 - prelet / most).max(0.0) * 1.5;
         // In bad times some who signed go under or change their minds before they move in.
         prelet * (1.0 - w.walk_away * (-self.swing).max(0.0))
     }

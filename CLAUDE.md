@@ -76,7 +76,7 @@ Keep that order. Careful play should almost never lose, and a deep slump 1 to 2 
 
 If you changed how projects share money, also run `cargo run --release --example two_projects -- 96`. Two projects should usually earn more than one, and careful play should still lose neither.
 
-If you changed the partners, run `cargo run --release --example partners -- 192`. Keeping promises should earn a careful player a little more than promising nothing, none should lose, and new owners should still fail now and then. On 2026-12-24 it was $2.13M against $1.90M, and 91% of tenants against 85% lasted a year.
+If you changed the partners, run `cargo run --release --example partners -- 192`. Keeping promises should earn a careful player a little more than promising nothing, breaking every promise should earn less than promising nothing, none should lose, and new owners should still fail now and then. On 2026-12-24 it was $2.13M, $1.90M and $1.73M, and 91% of tenants against 85% lasted a year.
 
 If you changed how lots are filled or priced, make the list of lots (see `README.md`) and run `cargo run --release --example lots -- 96`. The tests also check every real lot when the list is there. Careful play should almost never lose, and a typical lot should pay a little rather than a lot.
 

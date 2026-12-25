@@ -64,7 +64,10 @@ impl Real {
             return;
         }
         ui.heading("Local partners");
-        explain(ui, "Each brings something and wants a promise kept by a date. Break one and all of them trust you less, in every project in this city.");
+        explain(ui, "Each brings something and wants a promise kept by a date. Break one and all of them trust you less. New tenants hear about it too: they pay less rent and come more slowly, in every project in this city.");
+        if v.bad_name() > 0.005 {
+            ui.label(RichText::new(format!("Your name has suffered here. New tenants pay up to {:.0}% less rent, and shops fill {:.0}% more slowly. It mends with time, and faster when you keep promises.", 100.0 * v.rent_lost(), 100.0 * (1.0 - v.haste()))).color(WARN));
+        }
         let mut said = None;
         let mut classes = false;
         // Promises come first.

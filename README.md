@@ -66,7 +66,7 @@ Five partners in the city can help with the shops. Each wants a promise kept by 
 | Main Street group | Shoppers on market days | Two years of markets, and local shops first |
 | College | Trained staff | An empty shop for a year |
 
-Keep a promise and they trust you more, bring more people and speak up for you with the council. Break one and every partner in that city hears about it.
+Keep a promise and they trust you more, bring more people and speak up for you with the council. Break one and every partner in that city hears about it. So do tenants: they pay less rent and come more slowly until your name mends.
 
 The partners have the names of real organizations in Chesapeake and Virginia, but what they offer in the game is made up. None of them has anything to do with it.
 

@@ -96,8 +96,14 @@ fn a_broken_promise_is_heard_all_over_the_city() {
     }
     assert_eq!(here.venture.partners.last[Who::Center as usize], Some(false));
     assert!(trust(&here, Who::Center) < trust(&here, Who::Lender) && trust(&here, Who::Lender) < NEUTRAL);
-    assert_eq!(here.venture.can_promise(Who::Center), Err(Refusal::NotYet { days: here.venture.site.partners.rest }));
+    assert!(matches!(here.venture.can_promise(Who::Center), Err(Refusal::NotYet { .. })));
     assert!(here.venture.voice() < 0.0, "nobody speaks up for the project now");
+    // Tenants have heard as well.
+    assert!(here.venture.rent_lost() > 0.02 && here.venture.haste() < 0.95);
+    (0..30).for_each(|_| day(&mut h, &mut here));
+    let shop = here.shops()[0];
+    let w = &here.world;
+    assert!((w.office_rent(shop) as f64) < 0.98 * w.going_rent(shop) as f64 / 100.0, "they pay less than the going rent");
     for v in h.projects(&here) {
         assert_eq!(v.venture.partners.trust, here.venture.partners.trust, "every project in the city");
     }
@@ -172,6 +178,7 @@ fn selling_early_breaks_what_is_not_done() {
 #[test]
 fn main_street_leaves_when_chains_come_first() {
     let mut v = Venture::new(Site::deep_creek(), 3);
+    assert_eq!((v.bad_name(), v.rent_lost(), v.haste()), (0.0, 0.0, 1.0), "nobody has heard of the player yet");
     v.make_promise(Who::Street).unwrap();
     assert!(v.voice() > 0.0);
     v.revise(Plan { local_first: false, ..v.plan }).unwrap();

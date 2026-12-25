@@ -256,7 +256,7 @@ impl Venture {
         for w in Who::ALL {
             self.trust(w, if w == who { -down } else { -others });
         }
-        self.tell(format!("You broke your promise to {name}.{} The other partners have heard about it.", if back > 0 { format!(" The city wants {} of its grant back.", super::money(back)) } else { String::new() }));
+        self.tell(format!("You broke your promise to {name}.{} The other partners have heard about it, and so have the people who rent shops.", if back > 0 { format!(" The city wants {} of its grant back.", super::money(back)) } else { String::new() }));
         // A project the bank has taken has nothing left to pay with.
         if back > 0 && self.stage != Stage::Lost {
             self.taxable -= dollars(back) * self.owned();
@@ -273,6 +273,23 @@ impl Venture {
             // A promise that never got a date asked for nothing yet, but nobody got anything either.
             self.end_promise(p.who, p.due.is_some() && self.is_met(&p));
         }
+    }
+
+    /// How bad the player's name is in this city: 0 with ordinary trust, 1 when no partner has any left.
+    /// People who might rent a shop ask around first.
+    pub fn bad_name(&self) -> f64 {
+        let mean = self.partners.trust.iter().sum::<f64>() / PARTNERS as f64;
+        (1.0 - mean / NEUTRAL).max(0.0)
+    }
+
+    /// Share of the rent that new tenants knock off because of that.
+    pub fn rent_lost(&self) -> f64 {
+        self.site.partners.cheaper * self.bad_name()
+    }
+
+    /// Speed at which shops fill, next to the usual.
+    pub fn haste(&self) -> f64 {
+        1.0 - self.site.partners.slower * self.bad_name()
     }
 
     /// What partners who speak up for the project, or against it, add to its local support.
