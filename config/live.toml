@@ -197,7 +197,7 @@ size = 1_700                 # square feet of a home ...
 sells = 400_000              # ... that sells for this
 by_price = 0.6
 sizes = [1_000, 1_800]
-new = 300_000                # where homes are worth less, new ones still cost nearly this
+new = 1.34                   # what new homes sell for at least, next to building them and their streets. For less, all of it costs more than it brings in, est.
 tax = 1.3                    # owners who live in their homes pay less than others in most states
 least_tax = 0.008
 staff = [15, 20, 10, 18, 24, 16, 10, 6]        # people in a business, by trade
@@ -207,13 +207,14 @@ usual = [23, 2, 14, 19, 2, 17, 11, 12]         # of 100 businesses, about as in 
 shops = 0.62
 shops_off = 72
 shops_least = 8
-others = 1.3
-homes = [0.08, 0.5]
+others = 1.2                 # architects, permits, reserves and interest, next to building the homes and their streets
+left = 0.88                  # of what homes sell for, after 0.055 for agents and a small profit
+homes = [0.05, 0.5]
 spare = 40_000
 
 [prices.abroad]
 homes = 200
-sells = 1.45
+sells = 1.6                  # 1.63 fits what townhouses ask in Auckland (Bayleys, 2026) next to building them (RLB, 2025)
 size = 1_530
 by_income = 0.35
 by_people = 0.08

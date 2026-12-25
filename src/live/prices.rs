@@ -42,7 +42,7 @@ struct Prices {
     sells: f64,
     by_price: f64,
     sizes: [f64; 2],
-    /// Nobody builds new homes for less than about this.
+    /// What a new home sells for at least, next to building it and its piece of the street. Nobody builds for less.
     new: f64,
     /// Property tax on what is new, next to what people pay on average, and the least.
     tax: f64,
@@ -62,8 +62,10 @@ struct Land {
     shops: f64,
     shops_off: f64,
     shops_least: f64,
-    /// For homes, how much everything else costs next to the bare building, and the least and the most of the price.
+    /// For homes, how much all of it costs next to the bare homes and their streets, how much of the price is there to
+    /// pay for it and the land, and the least and the most of the price that goes to the land.
     others: f64,
+    left: f64,
     homes: [f64; 2],
     /// Dollars per acre that nothing fits on.
     spare: f64,
@@ -107,19 +109,23 @@ pub(super) fn text(town: &Town, city: &CityData, local: &Local, credit: &str) ->
     let people = local.people.max(1000.0) / p.people;
 
     // Homes first: what they sell for says most about a place.
-    let (price, size, cost);
+    let (size, cost, worth);
     match &local.abroad {
         None => {
-            price = round(if local.home < p.new { p.new * (local.home / p.new).sqrt() } else { local.home }, 3);
-            size = (p.size * (price / p.sells).powf(p.by_price)).clamp(p.sizes[0], p.sizes[1]);
-            cost = p.homes * builders * (price / p.sells).powf(p.fine);
+            worth = local.home;
+            size = (p.size * (worth / p.sells).powf(p.by_price)).clamp(p.sizes[0], p.sizes[1]);
+            cost = p.homes * builders * (worth / p.sells).powf(p.fine);
         }
         Some(a) => {
             size = (p.abroad.size * (a.income / super::world::usual_income()).powf(p.abroad.by_income)).clamp(p.sizes[0] * 0.6, p.sizes[1]);
             cost = p.abroad.homes * level;
-            price = round(size * cost * p.abroad.sells * dearer(p, people), 3);
+            worth = size * cost * p.abroad.sells * dearer(p, people);
         }
     }
+    // With its piece of the street.
+    let (work, per_acre) = crate::site::lots::ground();
+    let whole = size * cost + work[0] * level / per_acre;
+    let price = round(worth.max(p.new * whole), 3);
     let rent = match &local.abroad {
         None => p.rent * (price / p.worth).powf(p.by_worth[(price > p.worth) as usize]) * people.powf(p.by_people),
         Some(_) => p.rent * level * dearer(p, people).sqrt(),
@@ -128,12 +134,15 @@ pub(super) fn text(town: &Town, city: &CityData, local: &Local, credit: &str) ->
     let (shops, fit_out) = (p.shops * builders * level, p.fit_out * builders * level);
     let tax = local.abroad.as_ref().map_or((local.tax * p.tax).max(p.least_tax), |_| p.abroad.tax);
     let land_shops = (p.land.shops * (rent / cap_rate - shops - fit_out) - p.land.shops_off * level).max(p.land.shops_least * level);
-    let land_homes = (1.0 - p.land.others * size * cost / price).clamp(p.land.homes[0], p.land.homes[1]);
+    let land_homes = (p.land.left - p.land.others * whole / price).clamp(p.land.homes[0], p.land.homes[1]);
 
     // The busiest neighborhood for shops and cafes is what all others are compared with.
     let busy = |z: &&crate::city::Zone| (z.jobs[0] + z.jobs[3]) / z.km2.max(0.5).sqrt();
     let best = city.zones.iter().filter(|z| z.inside).max_by(|a, b| busy(a).total_cmp(&busy(b))).expect("a city has neighborhoods");
     let at = super::shape::Flat { middle: city.middle }.back(best.at);
+    // So that homes sell for the usual price where people earn the usual income, and not in this one.
+    let usual = super::whole(&city.zones, |z| z.income * z.lived_in) / super::whole(&city.zones, |z| z.lived_in).max(1e-9);
+    let price_there = round(price * crate::site::lots::homes(best.income, usual), 3);
     let count: Vec<f64> = (0..NS).map(|s| super::whole(&city.zones, |z| z.jobs[s]) / p.staff[s]).collect();
     let all: f64 = count.iter().sum::<f64>().max(1e-9);
     let mix: Vec<String> = (0..NS).map(|s| format!("{}", ((50.0 * count[s] / all + p.usual[s] / 2.0).round()).max(1.0))).collect();
@@ -150,7 +159,7 @@ pub(super) fn text(town: &Town, city: &CityData, local: &Local, credit: &str) ->
         line(format!("\n[player]\ntax_rate = {t}      # what companies pay there\ngains_tax = {t}", t = a.tax));
     }
     line(format!("\n[shops]\nrent = {:.1}\ncost = {}\nfit_out = {}\ncap_rate = {}", round(rent, 3), round(shops, 3), round(fit_out, 2), round(cap_rate, 3)));
-    line(format!("\n[townhomes]\nsize = {}\ncost = {}\nprice = {price}", round(size, 2), round(cost, 3)));
+    line(format!("\n[townhomes]\nsize = {}\ncost = {}\nprice = {price_there}      # there, and {price} in a usual neighborhood", round(size, 2), round(cost, 3)));
     line(format!("\n[site]\nproperty_tax = {}", round(tax, 3)));
     line(format!("\n[economy]\ncredit = {}\nlocal = [{}]      # businesses by trade, of about 100", round(20.0 * round(rent, 3) / 35.0, 4), mix.join(", ")));
     let partners = [
@@ -170,7 +179,8 @@ pub(super) fn text(town: &Town, city: &CityData, local: &Local, credit: &str) ->
     line(format!("\n[lots]\ncredit = {}\nnote = {}", toml::Value::from(credit), toml::Value::from(note)));
     line(format!("land = {{ shops = {}, homes = {}, spare = {} }}", round(land_shops, 2), round(land_homes, 2), round(p.land.spare * level * (price / (p.sells * level)).max(0.3), 2)));
     if level != 1.0 {
-        line(format!("work = {{ per_acre = {}, least = {}, patio = {} }}", round(200_000.0 * level, 2), round(60_000.0 * level, 2), round(20_000.0 * level, 2)));
+        let [each, least, patio] = work.map(|w| round(w * level, 2));
+        line(format!("work = {{ per_acre = {each}, least = {least}, patio = {patio} }}"));
     }
     out
 }
@@ -189,8 +199,28 @@ pub(super) fn sources(local: &Local) -> Vec<Source> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::{Abroad, whole};
     use super::*;
-    use crate::site::Site;
+    use crate::site::{Site, lots};
+
+    fn file(city: &CityData, local: &Local) -> toml::Table {
+        toml::from_str(&text(&Town { name: city.name.clone(), ..Default::default() }, city, local, "nobody")).unwrap()
+    }
+
+    /// `shops.rent` and the like.
+    fn number(file: &toml::Table, path: &str) -> f64 {
+        let mut keys = path.split('.');
+        let v = keys.next().map(|k| &file[k]).map(|v| keys.fold(v, |v, k| &v[k])).unwrap();
+        v.as_float().or(v.as_integer().map(|v| v as f64)).unwrap()
+    }
+
+    /// What a home sells for where people earn the usual income. The file says it for where the most shops are.
+    fn usual_home(city: &CityData, file: &toml::Table) -> f64 {
+        let at: [f64; 2] = file["at"].clone().try_into().unwrap();
+        let there = city.zones[city.zone_at(city.local(at))].income;
+        let usual = whole(&city.zones, |z| z.income * z.lived_in) / whole(&city.zones, |z| z.lived_in);
+        number(file, "townhomes.price") * lots::homes(usual, there)
+    }
 
     /// Somebody looked up the prices in five US cities. The rules have to come near them from nothing but the census.
     #[test]
@@ -200,13 +230,32 @@ mod tests {
         // The tax is the least certain: in Florida new owners pay almost twice as much as old ones.
         for (slug, home, tax, wages) in [("pea-ridge-ar", 297_500.0, 0.0046, 0.80), ("leland-nc", 398_900.0, 0.0061, 0.83), ("palm-coast-fl", 350_800.0, 0.0075, 0.70), ("chesapeake-va", 378_400.0, 0.0082, 0.94), ("durham-nc", 392_800.0, 0.0083, 1.0)] {
             let city = CityData::named(slug).unwrap();
-            let local = Local { home, tax, wages, people: super::super::whole(&city.zones, |z| z.people), abroad: None };
-            let all: toml::Table = toml::from_str(&text(&Town { name: city.name.clone(), ..Default::default() }, city, &local, "nobody")).unwrap();
+            let ours = file(city, &Local { home, tax, wages, people: whole(&city.zones, |z| z.people), abroad: None });
             let hand = toml::Table::try_from(Site::moved("deep-creek", slug).unwrap()).unwrap();
-            for (part, what, most) in [("shops", "rent", 1.2), ("shops", "cost", 1.15), ("shops", "fit_out", 1.2), ("shops", "cap_rate", 1.1), ("townhomes", "price", 1.1), ("townhomes", "cost", 1.15), ("townhomes", "size", 1.2), ("site", "property_tax", 2.0)] {
-                let [here, there] = [&all, &hand].map(|t| t[part][what].as_float().or(t[part][what].as_integer().map(|v| v as f64)).unwrap());
+            for (what, most) in [("shops.rent", 1.2), ("shops.cost", 1.15), ("shops.fit_out", 1.2), ("shops.cap_rate", 1.1), ("townhomes.price", 1.1), ("townhomes.cost", 1.15), ("townhomes.size", 1.2), ("site.property_tax", 2.0)] {
+                let here = if what == "townhomes.price" { usual_home(city, &ours) } else { number(&ours, what) };
+                let there = number(&hand, what);
                 assert!((here / there).ln().abs() < f64::ln(most), "{slug}: {what} is {here}, and by hand it was {there}");
             }
+        }
+    }
+
+    /// Homes in a usual neighborhood bring in about what they cost or a little more, in cheap towns and in dear ones.
+    #[test]
+    fn homes_pay_a_little() {
+        let city = CityData::named("durham-nc").unwrap();
+        let like = Site::deep_creek();
+        let us = |home, wages| Local { home, tax: 0.01, wages, people: 250_000.0, abroad: None };
+        let abroad = |people, income, level| Local { home: 0.0, tax: 0.0, wages: 1.0, people, abroad: Some(Abroad { income, level, tax: 0.25, rate: 1.0, money: "$".into() }) };
+        for local in [us(90_000.0, 0.9), us(250_000.0, 1.2), us(400_000.0, 1.0), us(900_000.0, 1.3), abroad(2e4, 60_000.0, 0.9), abroad(4e6, 60_000.0, 0.9), abroad(2e4, 6_000.0, 0.3), abroad(4e6, 6_000.0, 0.3)] {
+            let file = file(city, &local);
+            let price = usual_home(city, &file);
+            let (work, homes) = lots::ground();
+            let built = number(&file, "townhomes.size") * number(&file, "townhomes.cost") + work[0] * local.abroad.as_ref().map_or(1.0, |a| a.level) / homes;
+            // The loan makes it about a twentieth more.
+            let costs = built * (1.0 + like.site.soft + like.site.contingency) * 1.05 + number(&file, "lots.land.homes") * price;
+            let more = price * (1.0 - like.townhomes.selling) / costs - 1.0;
+            assert!((-0.03..0.15).contains(&more), "{local:?}: homes for {price:.0} bring in {more:.3} more than they cost");
         }
     }
 

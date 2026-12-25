@@ -128,6 +128,36 @@ fn rules(city: &str) -> Option<&'static Rules> {
     Some(ALL.lock().unwrap().entry(key).or_insert_with(|| Box::leak(Box::new(Rules::whole(own.clone()).expect("they were tried when the city was opened")))))
 }
 
+/// How good one place is next to another, to some power and within limits.
+fn next_to(here: f64, there: f64, power: f64, [low, high]: [f64; 2]) -> f64 {
+    (here / there.max(1e-9)).powf(power).clamp(low, high)
+}
+
+impl Place {
+    /// What homes sell for in one neighborhood next to another, by what people earn in each.
+    fn homes(&self, here: f64, there: f64) -> f64 {
+        next_to(here, there, self.income, self.prices)
+    }
+}
+
+/// The rules for a city that has none of its own.
+fn usual() -> &'static Rules {
+    static ALL: OnceLock<Rules> = OnceLock::new();
+    ALL.get_or_init(|| Rules::whole([("credit".to_owned(), "".into())].into_iter().collect()).expect("config/lots.toml is valid"))
+}
+
+/// What homes sell for in one neighborhood next to another, by the usual rules.
+pub(crate) fn homes(here: f64, there: f64) -> f64 {
+    usual().place.homes(here, there)
+}
+
+/// By the usual rules, what the ground costs on top of the land, for each acre, at least, and with a patio. Then how
+/// many homes go on an acre.
+pub(crate) fn ground() -> ([f64; 3], f64) {
+    let Rules { work, homes, .. } = usual();
+    ([work.per_acre, work.least, work.patio], homes.per_hectare * ACRE / 1e4)
+}
+
 /// Can lots in a city that was made from live data be built on with its prices and rules?
 pub(crate) fn check(found: &live::Found) -> Result<(), String> {
     let rules = Rules::whole(found.lots.clone())?;
@@ -139,13 +169,9 @@ pub(crate) fn check(found: &live::Found) -> Result<(), String> {
 
 /// Is there room for anything on a lot, by the usual rules?
 pub(crate) fn room(lot: &city::Lot) -> bool {
-    static USUAL: OnceLock<(Rules, &'static Site)> = OnceLock::new();
-    let (rules, like) = USUAL.get_or_init(|| {
-        let rules = Rules::whole([("credit".to_owned(), "".into())].into_iter().collect()).expect("config/lots.toml is valid");
-        let like = Site::all().into_iter().find(|s| s.id == rules.like).expect("the site is in config/sites");
-        (rules, like)
-    });
-    Ground::find(rules, like, lot).is_ok()
+    static LIKE: OnceLock<&'static Site> = OnceLock::new();
+    let like = LIKE.get_or_init(|| Site::all().into_iter().find(|s| s.id == usual().like).expect("the site is in config/sites"));
+    Ground::find(usual(), like, lot).is_ok()
 }
 
 impl Rules {
@@ -461,10 +487,9 @@ impl Site {
         let (ground, street) = Ground::find(rules, like, lot)?;
         // How good a place it is for shops and for homes, next to the site the figures are from.
         let home = city.data.local(like.at);
-        let next_to = |here: f64, there: f64, power: f64, [low, high]: [f64; 2]| (here / there.max(1e-9)).powf(power).clamp(low, high);
         let rents = next_to(city.trade(lot.at), city.trade(home), rules.place.rent, rules.place.rents);
         let income = |at| city.data.zones[city.data.zone_at(at)].income;
-        let prices = next_to(income(lot.at), income(home), rules.place.income, rules.place.prices);
+        let prices = rules.place.homes(income(lot.at), income(home));
 
         let mut s = seller.clone();
         s.townhomes = like.townhomes.clone();
