@@ -1,10 +1,12 @@
 //! Per-tick telemetry.
 
+use serde::{Deserialize, Serialize};
+
 use crate::config::NS;
 use crate::property::Portfolio;
 use crate::world::{Money, TowerWorld, credits};
 
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct TickStats {
     pub tick: u64,
     pub macro_multiplier: f32,

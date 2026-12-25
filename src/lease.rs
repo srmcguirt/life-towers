@@ -13,6 +13,8 @@
 //! The player can also hold a single office on somebody else's floor on a *head lease*:
 //! pay its landlord a fixed rent, and keep whatever the space can be made to earn.
 
+use serde::{Deserialize, Serialize};
+
 use crate::config::NS;
 use crate::evolve::Lineage;
 use crate::rng::{self, Stream};
@@ -21,7 +23,7 @@ use crate::world::{ActionError, Health, Money, Sector, TowerWorld, Traits, VACAN
 pub const YEAR: u32 = 365;
 
 /// Days here count from the day the business was founded (`BusinessSoA::lease_days`).
-#[derive(Copy, Clone, Debug, Default, PartialEq)]
+#[derive(Copy, Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Lease {
     /// For the whole office, per day.
     pub rent: Money,
@@ -37,7 +39,7 @@ pub struct Lease {
 }
 
 /// What a lease is going to say.
-#[derive(Copy, Clone, Debug, PartialEq)]
+#[derive(Copy, Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Terms {
     pub rent: Money,
     pub days: u32,
@@ -45,7 +47,7 @@ pub struct Terms {
     pub rise: f32,
 }
 
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Kind {
     /// Little money, big plans: offers more rent for a short lease.
     Ambitious,
@@ -94,7 +96,7 @@ impl Kind {
 }
 
 /// Somebody who wants one of the player's offices.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Applicant {
     /// The business this is, or will become.
     pub uid: u64,
@@ -121,7 +123,7 @@ pub struct Applicant {
     pub(crate) own: Money,
 }
 
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Answer {
     Pending,
     Agreed,
@@ -129,7 +131,7 @@ pub enum Answer {
 }
 
 /// A sitting tenant of the player whose lease is running out.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Renewal {
     pub uid: u64,
     pub office: u32,
@@ -140,7 +142,7 @@ pub struct Renewal {
 }
 
 /// An office the player rents from another landlord.
-#[derive(Copy, Clone, Debug, PartialEq)]
+#[derive(Copy, Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct HeadLease {
     pub office: u32,
     /// Per day, to the floor's owner.

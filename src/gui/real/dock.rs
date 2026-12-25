@@ -332,6 +332,7 @@ impl Real {
         }
         show_notes(&ctx, self.settings.notes);
         self.advance(&ctx);
+        self.save_along(&ctx);
         if self.draw_menus(ui) {
             return;
         }

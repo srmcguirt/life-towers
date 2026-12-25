@@ -42,7 +42,7 @@ fn main() {
                 let name = value("--menu");
                 site.page = gui::real::Page::from_name(&name);
                 if site.page.is_none() {
-                    eprintln!("unknown screen {name:?}; try one of: title, place, company, plan, settings, paused");
+                    eprintln!("unknown screen {name:?}; try one of: title, place, company, plan, saved, settings, paused");
                     std::process::exit(2);
                 }
             }

@@ -178,7 +178,7 @@ impl Real {
     }
 
     /// Show the project that has just come on screen.
-    fn arrive(&mut self) {
+    pub fn arrive(&mut self) {
         let v = &self.village.venture;
         self.site = v.site;
         let was_home = self.land.as_ref().zip(self.home.as_ref()).is_some_and(|(a, b)| Arc::ptr_eq(a, b));
@@ -198,7 +198,12 @@ impl Real {
         }
         self.asked = self.holding.asks(&self.village, self.site);
         self.known.extend(within_reach(&self.holding, &self.village));
-        self.status = self.village.venture.news.last().map_or_else(|| today(self.site), |n| n.1.clone());
+        self.status = match v.news.last() {
+            None => today(self.site),
+            Some((day, text)) if v.day <= day + 30 => text.clone(),
+            // Older news may not be true any more.
+            Some(_) => String::new(),
+        };
     }
 }
 
@@ -240,6 +245,16 @@ mod tests {
         press(&mut h, "For sale: 140");
         let (id, stage, status) = press(&mut h, "Start planning it");
         assert_eq!((id.as_str(), stage, h.state().village.number), ("deep-creek", Stage::Planning, 1), "{status}");
+    }
+
+    #[test]
+    fn news_is_only_told_again_while_it_is_new() {
+        let mut real = Real::new(Options { seed: Some(5), until: Some("building".into()), ..Default::default() });
+        real.arrive();
+        assert_eq!(Some(&real.status), real.village.venture.news.last().map(|n| &n.1));
+        real.village.venture.day += 31;
+        real.arrive();
+        assert_eq!(real.status, "");
     }
 
     #[test]

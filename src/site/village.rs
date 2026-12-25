@@ -2,6 +2,8 @@
 //! plot from the first day; when the village opens, its shops are let to businesses that were
 //! founded, grew or moved in that simulation, and they pay, struggle and fail like any other.
 
+use serde::{Deserialize, Serialize};
+
 use super::owners::{Introduction, Side};
 use super::partners::Who;
 use super::plan::{Plan, Site};
@@ -32,6 +34,7 @@ pub enum Work {
     Split,
 }
 
+#[derive(Serialize, Deserialize)]
 pub struct Village {
     /// Which of the player's projects this is, from 0 in the order they began.
     pub number: u32,

@@ -10,6 +10,8 @@
 //! As among the office towers ([`crate::career`]), the money is where the player is: in the books
 //! of the project on screen. Every other project borrows the account for its day's business.
 
+use serde::{Deserialize, Serialize};
+
 use super::lots::No;
 use super::partners::{NEUTRAL, PARTNERS};
 use super::plan::Site;
@@ -27,6 +29,7 @@ pub struct Word {
     pub text: String,
 }
 
+#[derive(Serialize, Deserialize)]
 pub struct Holding {
     seed: u64,
     /// What the player began with.
@@ -34,6 +37,7 @@ pub struct Holding {
     /// Every project but the one on screen.
     pub(super) away: Vec<Village>,
     /// Every city the player has built in or looked at, by the name of its file.
+    #[serde(deserialize_with = "super::saved::cities")]
     cities: Vec<(String, City)>,
 }
 
@@ -45,6 +49,11 @@ impl Holding {
         let first = Village::new(0, Venture::new(site, seed), h.settle(site), seed);
         h.start = first.venture.balance(Account::Holding);
         (h, first)
+    }
+
+    /// The luck of the whole game.
+    pub fn seed(&self) -> u64 {
+        self.seed
     }
 
     /// Put a project on the map of its city.

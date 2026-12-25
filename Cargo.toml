@@ -24,7 +24,9 @@ bevy_egui = "0.43.2"
 egui_plot = "0.37"
 rayon = "1.12"
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+# A saved game has to come back to the last bit.
+serde_json = { version = "1", features = ["float_roundtrip"] }
+flate2 = "1"
 toml = "1.2"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 ureq = { version = "3", features = ["platform-verifier"] }

@@ -21,7 +21,13 @@ A property-developer game on top of a simulated economy, in Rust with Bevy and e
 - The empty lot next to the school is a second place to build (`config/sites/corner-lot.toml`, laid over `deep-creek.toml`).
 - Local partners help with the shops, and each wants a promise kept by a date (`src/site/partners.rs`, `src/site/owners.rs`). Their names and terms are in the site's settings. Trust belongs to a city and is shared by the projects there. Help has a small effect, as studies of real programs find, and a project that promises nothing must play exactly as it would without partners.
 - The view stays clear. Information sits behind the dock in `src/gui/real/dock.rs`, one panel at a time.
-- The menus are in `src/gui/real/menus.rs` and their pictures in `assets/menus/`. Every choice on them must do something. There are no saved games yet, so say so before a game is lost.
+- The menus are in `src/gui/real/menus.rs` and their pictures in `assets/menus/`. Every choice on them must do something. Ask twice only when a game would be lost.
+
+### Saved games
+
+- The game saves itself (`src/gui/real/saves.rs`). A saved game holds everything, the settings of its projects and the figures and lots of its cities included, and the land around its lots lies beside it.
+- Old games must keep opening. Give every new field in a saved struct `#[serde(default)]`, with a value that plays as before. `src/site/saved.rs` says what else to do. The games in `tests/saves/` are examples of older versions. Never write one again, but add examples with what is new (`write_examples` in `tests/saves.rs` makes them).
+- `saves/` stays out of this repository, because the lists of lots in it may not be shared.
 
 ### Growing
 
@@ -47,6 +53,7 @@ A property-developer game on top of a simulated economy, in Rust with Bevy and e
 
 - **Money balances.** It is whole hundredths of a dollar or credit in `i64` (`Money`), with every payment going from one account to another. `imbalance()` must be 0 in both `src/world.rs` and `src/site/venture.rs`.
 - **Same seed, same game.** Use `src/rng.rs` for chance in the simulation, never the clock or another random source.
+- **A loaded game goes on exactly as it would have.** Leave nothing that matters out of the saved game, and test it when you add something (`tests/saves.rs`).
 - **One tick is one day.** The minutes seen on screen are only for show. In a development, a month is 30 days.
 - **Two currencies.** The local economy counts in credits and a development counts in dollars. `src/site/village.rs` joins them, at the rate set by `credit` in the site's settings.
 - **Projects share only the player.** One holding company (`src/site/holding.rs`) shares its cash, calendar, economy and tax return between projects. A bank that takes one project cannot reach another, and which project is on screen changes nothing.
@@ -100,7 +107,7 @@ If you changed anything on screen, take a picture and look at it:
 cargo run --release -- --until loan --seed 5 --screenshot target/loan.png
 ```
 
-`--small` begins on the empty lot. `--map FOLDER` looks around in another place from `assets/sites/`. `--city` opens the city map, `--in CITY` does so for another city, and `--lot ID` buys an empty lot from the list and looks at it. Together they pick the lot on the map without buying it. `--until` also takes `building`, `open`, `settled` (ready to build more) and `trouble`. `--menu SCREEN` opens `title`, `place`, `company`, `plan`, `settings` or `paused`. `--art` leaves out the panels and turns the light up, for menu art. `--open TAB`, `--color rent` and `--place` open parts of the dock. Pictures need a graphics card or a software renderer, so they may not work on a cloud machine. If you could not look, say so.
+`--small` begins on the empty lot. `--map FOLDER` looks around in another place from `assets/sites/`. `--city` opens the city map, `--in CITY` does so for another city, and `--lot ID` buys an empty lot from the list and looks at it. Together they pick the lot on the map without buying it. `--until` also takes `building`, `open`, `settled` (ready to build more) and `trouble`. `--menu SCREEN` opens `title`, `place`, `company`, `plan`, `saved`, `settings` or `paused`. `--art` leaves out the panels and turns the light up, for menu art. `--open TAB`, `--color rent` and `--place` open parts of the dock. Pictures need a graphics card or a software renderer, so they may not work on a cloud machine. If you could not look, say so.
 
 ## Words on screen
 

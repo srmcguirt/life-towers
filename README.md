@@ -49,7 +49,9 @@ cargo test --release                                # all tests
 
 The first step also leads to the office towers in made-up cities and to a look around New Lynn.
 
-The menu button at the top right, or Esc when nothing is open, pauses the game. Games are not saved yet, so quitting or starting another one ends yours, and the game asks before it does that. Settings are kept in `config/settings.toml`. Delete the file to go back to the usual ones.
+The menu button at the top right, or Esc when nothing is open, pauses the game. Settings are kept in `config/settings.toml`. Delete the file to go back to the usual ones.
+
+The game saves itself while you play and when you stop, so you can quit at any time. **Continue** on the title screen goes on with the last game, and **Saved games** lists all of them. Each has a folder of its own in `saves/`, which you can copy to another computer. If a game cannot be saved, for example because the disk is full, the pause menu says so and the game asks before anything is lost. The office towers are not saved.
 
 The dock along the bottom has three groups. One panel is open at a time, and Esc shuts it.
 
@@ -124,7 +126,7 @@ The lists are not part of this repository, because not every map they come from 
 
 Rents, prices, building costs and taxes differ by city (`config/sites/cities/`). In Auckland all prices are in US dollars, at a fixed exchange rate.
 
-When you start planning on a lot, the game downloads the real land around it: buildings, roads, water, woods and shops in a square of 3 km. That needs the web and takes a few seconds, and happens once for each lot. The copy stays in the city's own folder, such as `assets/cities/chesapeake-va/around/`, and is not updated, so a place does not change while you build there. Delete a lot's file there to fetch it again. The ground is drawn level, and trees stand where satellites saw woods, not each in its real place. Buildings without a known height get a usual one for their size.
+When you start planning on a lot, the game downloads the real land around it: buildings, roads, water, woods and shops in a square of 3 km. That needs the web and takes a few seconds, and happens once for each lot. The copy stays in the city's own folder, such as `assets/cities/chesapeake-va/around/`, and is not updated, so a place does not change while you build there. Delete a lot's file there to fetch it again. A saved game has a copy of its own, and keeps the list of lots it began with. The ground is drawn level, and trees stand where satellites saw woods, not each in its real place. Buildings without a known height get a usual one for their size.
 
 ## Map data and credits
 

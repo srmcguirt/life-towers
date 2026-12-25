@@ -2,8 +2,9 @@
 //! pause menu. White gaps, dark panels and painted scenes at full strength, unlike the map.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
-use bevy_egui::egui::{self, Align2, Color32, CornerRadius, FontId, Key, Pos2, Rect, Sense, Shape, Stroke, TextureHandle, pos2, vec2};
+use bevy_egui::egui::{self, Align2, Color32, CornerRadius, FontId, Galley, Key, Pos2, Rect, Sense, Shape, Stroke, TextureHandle, pos2, vec2};
 use life_towers::site::{Plan, Site, Stage, usd};
 
 use super::dock::head;
@@ -38,13 +39,14 @@ pub enum Page {
     Place,
     Company,
     Plan,
+    Saved,
     Settings,
     Paused,
 }
 
 impl Page {
     pub fn from_name(name: &str) -> Option<Page> {
-        [Page::Title, Page::Place, Page::Company, Page::Plan, Page::Settings, Page::Paused].into_iter().find(|p| format!("{p:?}").eq_ignore_ascii_case(name))
+        [Page::Title, Page::Place, Page::Company, Page::Plan, Page::Saved, Page::Settings, Page::Paused].into_iter().find(|p| format!("{p:?}").eq_ignore_ascii_case(name))
     }
 }
 
@@ -77,13 +79,25 @@ pub struct Menus {
     offers: Option<[Offer; 2]>,
     /// A button that has been pressed once and asks again.
     sure: Option<&'static str>,
+    /// The saved game whose button to delete it has been pressed once.
+    unwanted: Option<String>,
+    /// Why a saved game could not be opened.
+    failed: Option<String>,
     quit: bool,
     art: HashMap<&'static str, Option<TextureHandle>>,
 }
 
 impl Menus {
     pub fn at(page: Option<Page>) -> Menus {
-        Menus { page, playing: !matches!(page, Some(Page::Title | Page::Place | Page::Company | Page::Plan)), ..Default::default() }
+        Menus { page, playing: !matches!(page, Some(Page::Title | Page::Place | Page::Company | Page::Plan | Page::Saved)), ..Default::default() }
+    }
+
+    pub fn is_playing(&self) -> bool {
+        self.playing
+    }
+
+    pub fn stop_playing(&mut self) {
+        self.playing = false;
     }
 
     pub fn wants_to_quit(&self) -> bool {
@@ -156,12 +170,19 @@ impl<'a> Sheet<'a> {
         self.ui.painter().text(self.zero + vec2(x, y) * self.k, align, text, font, color)
     }
 
-    /// Text that goes on over several lines. Returns its height.
-    fn wrapped(&self, x: f32, y: f32, w: f32, text: &str, font: FontId, color: Color32) -> f32 {
+    /// Text that goes on over several lines, still to be drawn, and its height.
+    fn lines(&self, w: f32, text: &str, font: FontId, color: Color32) -> (Arc<Galley>, f32) {
         let g = self.ui.painter().layout(text.to_owned(), font, color, w * self.k);
         let high = g.size().y / self.k;
-        self.ui.painter().galley(self.zero + vec2(x, y) * self.k, g, color);
-        high
+        (g, high)
+    }
+
+    fn draw(&self, x: f32, y: f32, lines: Arc<Galley>) {
+        self.ui.painter().galley(self.zero + vec2(x, y) * self.k, lines, Color32::WHITE);
+    }
+
+    fn wrapped(&self, x: f32, y: f32, w: f32, text: &str, font: FontId, color: Color32) {
+        self.draw(x, y, self.lines(w, text, font, color).0);
     }
 
     /// Letters like the ones on the title: cream with a pink edge, and a little askew.
@@ -283,10 +304,23 @@ impl<'a> Sheet<'a> {
         back
     }
 
-    fn row(&self, x: f32, y: f32, w: f32, name: &str, value: &str) {
+    /// A button that says less than its name, where several do the same to different things.
+    fn named(&mut self, r: Rect, name: &str, text: &str, size: f32, fill: Fill) -> bool {
+        let hit = self.press(r, name, fill);
+        self.ui.painter().text(r.center(), Align2::CENTER_CENTER, text.to_uppercase(), self.big(size), Self::ink(fill));
+        hit
+    }
+
+    /// Large letters on one line, smaller if they would be too long.
+    fn fitting(&self, x: f32, y: f32, w: f32, text: &str, size: f32) {
+        let wide = self.ui.painter().layout_no_wrap(text.to_owned(), self.big(size), Color32::WHITE).size().x / self.k;
+        self.text(x, y, Align2::LEFT_CENTER, text, self.big(size * (w / wide).min(1.0)), Color32::WHITE);
+    }
+
+    fn row(&self, x: f32, y: f32, w: f32, name: &str, value: &str, color: Color32) {
         self.fill(x, y, w, 1.0, FAINT);
         self.text(x, y + 21.0, Align2::LEFT_CENTER, name, self.body(18.0), SOFT);
-        self.text(x + w, y + 21.0, Align2::RIGHT_CENTER, value, self.body(18.0), Color32::WHITE);
+        self.text(x + w, y + 21.0, Align2::RIGHT_CENTER, value, self.body(18.0), color);
     }
 }
 
@@ -314,7 +348,11 @@ impl Real {
         if page == Page::Settings {
             self.menus.from = self.menus.page;
         }
-        self.menus.sure = None;
+        if matches!(page, Page::Paused | Page::Title | Page::Saved) {
+            self.save_now();
+            self.saves.first = 0;
+        }
+        (self.menus.sure, self.menus.unwanted, self.menus.failed) = (None, None, None);
         self.menus.page = Some(page);
     }
 
@@ -325,7 +363,15 @@ impl Real {
 
     /// Begin again with this luck: at the old school with this plan, or small on the empty lot next to it.
     pub fn begin(&mut self, seed: u64, plan: Option<Plan>) {
-        let mut old = std::mem::replace(self, Real::new(super::Options { seed: Some(seed), small: plan.is_none(), plan, ..Default::default() }));
+        self.save_now();
+        self.start_from(Real::new(super::Options { seed: Some(seed), small: plan.is_none(), plan, ..Default::default() }));
+        self.saves.new_game();
+        (self.eye, self.goal) = (Eye::over(self.site), Eye::over(self.site));
+    }
+
+    /// Put another game in the place of this one. The window, the settings and the pictures stay.
+    pub fn start_from(&mut self, new: Real) {
+        let mut old = std::mem::replace(self, new);
         self.land = old.home.clone();
         self.home = old.home;
         self.places = old.places;
@@ -333,13 +379,13 @@ impl Real {
         old.settings.last_seed = Some(self.seed);
         old.settings.save();
         self.settings = old.settings;
+        self.saves = old.saves;
         self.menus = Menus { playing: true, art: old.menus.art, ..Default::default() };
-        (self.eye, self.goal) = (Eye::over(self.site), Eye::over(self.site));
     }
 
-    /// Ask again before the game in progress is thrown away. True once it is sure.
+    /// Ask again if the game in progress would be lost, because it could not be saved. True once it is sure.
     fn certain(&mut self, name: &'static str) -> bool {
-        if !self.menus.playing || self.menus.sure == Some(name) {
+        if !self.menus.playing || self.save_now() || self.menus.sure == Some(name) {
             return true;
         }
         self.menus.sure = Some(name);
@@ -359,6 +405,7 @@ impl Real {
             Page::Place => self.place_page(&mut s),
             Page::Company => self.company_page(&mut s),
             Page::Plan => self.plan_page(&mut s),
+            Page::Saved => self.saved_page(&mut s),
             Page::Settings => self.settings_page(&mut s),
             Page::Paused => self.pause_page(&mut s),
         };
@@ -366,7 +413,7 @@ impl Real {
         if self.menus.page == Some(page) && (back || !typing && ui.input(|i| i.key_pressed(Key::Escape))) {
             match page {
                 Page::Title => {}
-                Page::Place => self.go_to(Page::Title),
+                Page::Place | Page::Saved => self.go_to(Page::Title),
                 Page::Company => self.go_to(Page::Place),
                 Page::Plan => self.go_to(Page::Company),
                 Page::Settings => {
@@ -403,7 +450,9 @@ impl Real {
         s.whole(self.menus.art(&ctx, "logo.png"), s.rect(x - 180.0, y - 146.0, 720.0, 297.0));
 
         let playing = self.menus.playing;
-        let names: &[&'static str] = if playing { &["Continue", "New game", "Settings", "Quit"] } else { &["New game", "Settings", "Quit"] };
+        let latest = if playing { None } else { self.saves.latest() };
+        let any = !self.saves.list().is_empty();
+        let names: Vec<&'static str> = [("Continue", playing || latest.is_some()), ("New game", true), ("Saved games", any), ("Settings", true), ("Quit", true)].into_iter().filter(|n| n.1).map(|n| n.0).collect();
         let one = (s.w - 2.0 * EDGE - GAP * (names.len() - 1) as f32) / (names.len() as f32 + 1.0);
         let mut at = EDGE;
         for (i, &name) in names.iter().enumerate() {
@@ -412,15 +461,22 @@ impl Real {
             at += w + GAP;
             let asked = self.menus.sure == Some(name);
             let under = match name {
-                "Continue" => format!("{}, {}", self.site.name, self.village.venture.date()),
-                "New game" if !playing => "Buy land, build, and find tenants".to_owned(),
+                "Continue" => match &latest {
+                    Some((_, card)) => format!("{}, {}", card.place, card.date),
+                    None => format!("{}, {}", self.site.name, self.village.venture.date()),
+                },
+                "New game" if i == 0 => "Buy land, build, and find tenants".to_owned(),
                 "Quit" if asked => "Press again. Your game is lost".to_owned(),
-                "Quit" if playing => "Games are not saved yet".to_owned(),
+                "Quit" if self.unsafe_game() => "Your game is not saved".to_owned(),
                 _ => String::new(),
             };
             if s.wide(r, name, &under, if i == 0 { 50.0 } else { 34.0 }, if i == 0 { Fill::Hot } else { Fill::Plain(PANEL) }) {
                 match name {
-                    "Continue" => self.back_to_the_game(),
+                    "Continue" => match &latest {
+                        Some((id, _)) => self.go_on_with(&id.clone()),
+                        None => self.back_to_the_game(),
+                    },
+                    "Saved games" => self.go_to(Page::Saved),
                     "New game" => self.go_to(Page::Place),
                     "Settings" => self.go_to(Page::Settings),
                     _ => self.menus.quit = self.certain(name),
@@ -430,9 +486,129 @@ impl Real {
         false
     }
 
+    /// Would the game in progress be lost if it ended now?
+    fn unsafe_game(&self) -> bool {
+        self.menus.playing && !self.saves.safe()
+    }
+
     /// What starting something else does to the game in progress.
     fn warning(&self) -> Option<String> {
-        self.menus.playing.then(|| format!("This ends your game in {}. Games are not saved yet.", self.site.name))
+        self.unsafe_game().then(|| format!("This ends your game in {}, which is not saved.", self.site.name))
+    }
+
+    /// Open a saved game, or say on the list of them why that does not work.
+    fn go_on_with(&mut self, id: &str) {
+        if self.menus.playing && self.saves.is_current(id) {
+            self.back_to_the_game();
+        } else if self.certain("open")
+            && let Err(e) = self.open_game(id)
+        {
+            if self.menus.page != Some(Page::Saved) {
+                self.go_to(Page::Saved);
+            }
+            self.menus.failed = Some(e);
+        }
+    }
+
+    /// Every saved game, three at a time.
+    fn saved_page(&mut self, s: &mut Sheet) -> bool {
+        const EACH: usize = 3;
+        let ctx = s.ui.ctx().clone();
+        let back = s.strip(EDGE, "Saved games", [0, 0]);
+        let count = self.saves.list().len();
+        self.saves.first = self.saves.first.min(count.saturating_sub(1) / EACH * EACH);
+        let first = self.saves.first;
+        let games: Vec<_> = self.saves.list().iter().skip(first).take(EACH).map(|e| (e.id.clone(), e.card.clone())).collect();
+        let w = (s.w - 2.0 * EDGE - GAP * (EACH - 1) as f32) / EACH as f32;
+        let end = s.h - EDGE;
+        let (line, keys) = (78.0, 72.0);
+        let foot = end - line - GAP - keys;
+        let high = foot - GAP - TOP;
+        let picture = 0.45 * high;
+        let (mut open, mut delete) = (None, None);
+        for i in 0..EACH {
+            let x = EDGE + i as f32 * (w + GAP);
+            s.fill(x, TOP, w, high, PANEL);
+            let Some((id, card)) = games.get(i) else {
+                s.fill(x, foot, w, keys, PANEL);
+                continue;
+            };
+            let number = first + i + 1;
+            let (tx, tw) = (x + 26.0, w - 52.0);
+            let y = TOP + picture;
+            let asked = self.menus.unwanted.as_deref() == Some(id);
+            let side = if card.is_ok() { 0.27 * w } else { w };
+            let r = s.rect(x + w - side, foot, side, keys);
+            if s.named(r, &format!("Delete {number}"), if asked { "Sure?" } else { "Delete" }, 26.0, Fill::Plain(PANEL)) {
+                delete = Some(id.clone());
+            }
+            match card {
+                Ok(c) => {
+                    let (art, keep, zoom) = match (c.building, c.open, c.homes) {
+                        (true, _, _) => ("building.jpg", [0.5, 0.5], 1.0),
+                        (_, true, true) => ("homes.jpg", [0.22, 0.5], 1.0),
+                        (_, true, false) => ("shops.jpg", [0.5, 0.62], 1.0),
+                        _ => ("school.jpg", [0.0, 0.36], 1.2),
+                    };
+                    s.picture(self.menus.art(&ctx, art), s.rect(x, TOP, w, picture), keep, zoom);
+                    s.fitting(tx, y + 38.0, tw, &c.place.to_uppercase(), 36.0);
+                    let more = match c.projects {
+                        0 | 1 => String::new(),
+                        2 => ", and 1 other project".to_owned(),
+                        n => format!(", and {} other projects", n - 1),
+                    };
+                    s.text(tx, y + 72.0, Align2::LEFT_CENTER, format!("{}{more}", c.date), s.body(18.0), SOFT);
+                    let company = if c.company.is_empty() { OWNER } else { &c.company };
+                    for (k, (name, value)) in [("Company", company), ("Stage", &c.stage), ("Your cash", &money(c.cash)), ("Economy", &c.economy), ("Bank", &c.bank)].into_iter().enumerate() {
+                        s.row(tx, y + 96.0 + 42.0 * k as f32, tw, name, value, if name == "Bank" && c.trouble { BAD } else { Color32::WHITE });
+                    }
+                    let r = s.rect(x, foot, w - side - GAP, keys);
+                    if s.named(r, &format!("Continue {number}"), "Continue", 32.0, if number == 1 { Fill::Hot } else { Fill::Plain(RAISED) }) {
+                        open = Some(id.clone());
+                    }
+                }
+                Err(e) => {
+                    s.text(tx, y + 38.0, Align2::LEFT_CENTER, "CANNOT BE OPENED", s.big(36.0), Color32::WHITE);
+                    s.wrapped(tx, y + 62.0, tw, e, s.body(18.0), BAD);
+                }
+            }
+        }
+        s.fill(EDGE, end - line, s.w - 2.0 * EDGE, line, PANEL);
+        let (text, color) = match (&self.menus.failed, &self.menus.unwanted) {
+            (Some(e), _) => (e.as_str(), BAD),
+            (_, Some(_)) => ("Press again to delete this game for good.", BAD),
+            _ if self.menus.sure.is_some() => ("Press again. Your game in progress is not saved.", BAD),
+            _ if count == 0 => ("There are no saved games yet.", Color32::WHITE),
+            _ => ("The game saves itself while you play, and when you stop.", Color32::WHITE),
+        };
+        let room = s.w - 2.0 * EDGE - 60.0 - if count > EACH { 480.0 } else { 0.0 };
+        let (told, tall) = s.lines(room, text, s.body(20.0), color);
+        s.draw(EDGE + 30.0, end - (line + tall) / 2.0, told);
+        if count > EACH {
+            let last = s.w - EDGE;
+            for (name, x, to) in [("Newer", last - 330.0, first.checked_sub(EACH)), ("Older", last - 161.0, Some(first + EACH).filter(|&n| n < count))] {
+                let Some(to) = to else { continue };
+                if s.button(s.rect(x, end - line, 161.0, line), name, 26.0, Fill::Plain(RAISED)) {
+                    self.saves.first = to;
+                    self.menus.unwanted = None;
+                }
+            }
+            s.text(last - 350.0, end - line / 2.0, Align2::RIGHT_CENTER, format!("{} to {} of {count}", first + 1, first + games.len()), s.body(18.0), SOFT);
+        }
+        if let Some(id) = delete {
+            (self.menus.failed, self.menus.sure) = (None, None);
+            if self.menus.unwanted.as_ref() == Some(&id) {
+                self.menus.unwanted = None;
+                self.delete_game(&id);
+            } else {
+                self.menus.unwanted = Some(id);
+            }
+        }
+        if let Some(id) = open {
+            (self.menus.failed, self.menus.unwanted) = (None, None);
+            self.go_on_with(&id);
+        }
+        back
     }
 
     fn place_page(&mut self, s: &mut Sheet) -> bool {
@@ -469,7 +645,7 @@ impl Real {
             self.leave = Some(vec!["--map".into(), "auckland-new-lynn".into()]);
         }
         if self.menus.sure == Some("tour") {
-            s.text(EDGE + w - 24.0, low - 116.0, Align2::RIGHT_CENTER, "Press again. This ends your game.", s.body(17.0), Color32::WHITE);
+            s.text(EDGE + w - 24.0, low - 116.0, Align2::RIGHT_CENTER, "Press again. Your game is not saved.", s.body(17.0), Color32::WHITE);
         }
 
         let x = s.w - EDGE - side;
@@ -501,7 +677,7 @@ impl Real {
                 self.leave = Some(vec!["--start".into(), "1".into()]);
             }
             if self.menus.sure == Some("towers") {
-                s.wrapped(tx, low - 140.0, tw, "Press again. This ends your game.", s.body(18.0), BAD);
+                s.wrapped(tx, low - 140.0, tw, "Press again. Your game is not saved.", s.body(18.0), BAD);
             }
             return back;
         }
@@ -518,7 +694,7 @@ impl Real {
             ("You start with", format!("{} or {}", cash(Site::corner_lot()), cash(site))),
             ("First day", begins),
         ].iter().enumerate() {
-            s.row(tx, y + 98.0 + 42.0 * i as f32, tw, name, value);
+            s.row(tx, y + 98.0 + 42.0 * i as f32, tw, name, value, Color32::WHITE);
         }
         if let Some(text) = self.warning() {
             s.wrapped(tx, low - 142.0, tw, &text, s.body(17.0), BAD);
@@ -723,14 +899,25 @@ impl Real {
         for (x, y, w, h) in [(0.0, 0.0, w, EDGE), (0.0, h - EDGE, w, EDGE), (w - EDGE, 0.0, EDGE, h), (0.0, 0.0, EDGE + side + GAP, h)] {
             s.fill(x, y, w, h, Color32::WHITE);
         }
-        s.fill(EDGE, EDGE, side, 206.0, PANEL);
+        let (text, color) = match &self.saves.trouble {
+            Some(e) => (format!("This game could not be saved: {e}"), BAD),
+            None if self.saves.safe() => ("Your game is saved.".to_owned(), SOFT),
+            None => ("This game is not being saved.".to_owned(), SOFT),
+        };
+        let (told, tall) = s.lines(side - 64.0, &text, s.body(17.0), color);
+        let top = 206f32.max(178.0 + tall);
+        s.fill(EDGE, EDGE, side, top, PANEL);
         s.heading(EDGE + 32.0, EDGE + 74.0, "Paused", 84.0);
         s.text(EDGE + 32.0, EDGE + 142.0, Align2::LEFT_CENTER, format!("{}, {}", self.site.name, self.village.venture.date()), s.body(19.0), Color32::WHITE);
-        s.text(EDGE + 32.0, EDGE + 170.0, Align2::LEFT_CENTER, "Games are not saved yet.", s.body(17.0), SOFT);
-        let mut y = EDGE + 206.0 + GAP;
+        s.draw(EDGE + 32.0, EDGE + 160.0, told);
+        let mut y = EDGE + top + GAP;
         for (i, name) in ["Back to the game", "Settings", "Start over with new luck"].into_iter().enumerate() {
             let high = if i == 0 { 92.0 } else { 76.0 };
-            let under = if self.menus.sure == Some(name) { "Press again. This game is lost" } else { "" };
+            let under = match i {
+                2 if self.menus.sure == Some(name) => "Press again. This game is lost",
+                2 if self.saves.safe() => "This game stays in your saved games",
+                _ => "",
+            };
             if s.wide(s.rect(EDGE, y, side, high), name, under, if i == 0 { 38.0 } else { 30.0 }, if i == 0 { Fill::Hot } else { Fill::Plain(PANEL) }) {
                 match i {
                     0 => self.back_to_the_game(),
@@ -961,7 +1148,7 @@ mod tests {
     #[test]
     fn every_screen_fits_the_smallest_and_a_very_wide_window() {
         for size in [[1100.0, 640.0], [2560.0, 1080.0], [1200.0, 1000.0]] {
-            for open in [Page::Title, Page::Place, Page::Company, Page::Plan, Page::Settings, Page::Paused] {
+            for open in [Page::Title, Page::Place, Page::Company, Page::Plan, Page::Saved, Page::Settings, Page::Paused] {
                 let h = window(Options { seed: Some(5), page: Some(open), ..Default::default() }, size);
                 let all = Rect::from_min_size(Pos2::ZERO, size.into()).expand(1.0);
                 for node in h.get_all_by(|n| matches!(n.role(), egui::accesskit::Role::Button | egui::accesskit::Role::RadioButton)) {

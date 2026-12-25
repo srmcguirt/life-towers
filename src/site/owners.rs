@@ -2,6 +2,8 @@
 //! can offer them. After that they are on their own: they earn, struggle and fail like any other
 //! business of the simulation.
 
+use serde::{Deserialize, Serialize};
+
 use super::partners::{NEUTRAL, Who};
 use super::venture::{Account, MONTH, Stage};
 use super::{Village, dollars, usd};
@@ -10,7 +12,7 @@ use crate::lease::{Applicant, business_name};
 use crate::world::{Money, credits};
 
 /// People the center has found for one empty shop. It is kept for them until the player answers.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Introduction {
     /// The shop, by its first unit.
     pub shop: usize,
@@ -30,7 +32,7 @@ pub enum Deal {
 }
 
 /// What a business owes beyond its rent.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub(super) struct Side {
     uid: u64,
     name: String,
