@@ -599,7 +599,7 @@ mod tests {
     #[test]
     fn the_list_of_countries_is_sound() {
         let all: Vec<&str> = include_str!("../../data/countries.csv").lines().skip(1).collect();
-        assert!(all.len() > 180);
+        assert!(all.len() > 240);
         for line in all {
             let c = Country::named(&line[..2]).unwrap_or_else(|| panic!("{line}"));
             assert!((0.1..1.5).contains(&c.level) && (300.0..400_000.0).contains(&c.income) && (1.5..10.0).contains(&c.household) && (0.1..0.8).contains(&c.working) && c.rate > 0.0 && (0.0..0.6).contains(&c.tax), "{line}");
