@@ -151,8 +151,10 @@ impl Town {
                 self.map(ui, city, &mine);
                 // No higher than the map, so that the credits below it stay above the dock.
                 egui::ScrollArea::vertical().max_height(HIGH).min_scrolled_height(HIGH).show(ui, |ui| {
-                    ui.set_width(250.0);
-                    buy = self.facts(ui, holding, here);
+                    ui.vertical(|ui| {
+                        ui.set_width(250.0);
+                        buy = self.facts(ui, holding, here);
+                    });
                 });
             });
             note(ui, if city.lots.is_empty() { city.data.credit.clone() } else { format!("{}. Lots: {}", city.data.credit, lots::credit(&here.venture.site.city)) });
@@ -378,8 +380,11 @@ mod tests {
         h.state_mut().town.pick = Some(Pick::Lot(0));
         h.run_steps(4);
         h.get_by_label_contains("Not yet: investors want to see your part first");
-        let credits = h.get_by_label_contains("Lots: ").rect();
-        assert!(credits.bottom() < 960.0 - super::super::dock::DOCK, "{credits:?}");
+        let free = egui::Rect::from_min_max(Pos2::ZERO, egui::pos2(1560.0, 960.0 - super::super::dock::DOCK));
+        for part in ["Lots: ", "Start planning here", "The neighborhood around your site"] {
+            let at = h.get_by_label_contains(part).rect();
+            assert!(free.contains_rect(at), "{part}: {at:?}");
+        }
         h.get_by_label("Start planning here").click();
         h.run_steps(4);
         assert_eq!(h.state().holding.projects(&h.state().village).len(), 1);
