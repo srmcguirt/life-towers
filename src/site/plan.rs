@@ -2,7 +2,7 @@
 
 use std::sync::OnceLock;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use super::lots::Ground;
 use super::{Layout, usd};
@@ -11,7 +11,7 @@ use crate::world::Money;
 
 macro_rules! table {
     ($name:ident { $($field:ident: $t:ty),* $(,)? }) => {
-        #[derive(Clone, Debug, Deserialize)]
+        #[derive(Clone, Debug, Serialize, Deserialize)]
         #[serde(deny_unknown_fields)]
         pub struct $name { $(pub $field: $t),* }
     };
@@ -51,7 +51,7 @@ table!(Partners {
 table!(Economy { credit: f64, rent: f32, scarcity: f32, demand: f32, viewings: f32, local: [f32; NS] });
 
 /// Everything known or assumed about a real plot (`config/sites/`).
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Site {
     /// Never shown. Tells the sites apart.
@@ -82,7 +82,7 @@ pub struct Site {
     pub partners: Partners,
     pub economy: Economy,
     /// The ground itself, for a lot from the city map. The other sites have theirs drawn by hand.
-    #[serde(skip)]
+    #[serde(default)]
     pub lot: Option<Ground>,
 }
 
@@ -151,7 +151,7 @@ fn lay_over(under: &mut toml::Table, over: toml::Table) {
 /// Square feet in an acre.
 const ACRE: f64 = 43_560.0;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Plan {
     /// Restore the main school building as the market hall, instead of clearing the site.
     pub keep_school: bool,
@@ -179,7 +179,7 @@ impl Default for Plan {
 }
 
 /// What the whole project costs, line by line.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Budget {
     pub land: Money,
     pub clearing: Money,

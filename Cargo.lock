@@ -4064,6 +4064,7 @@ dependencies = [
  "criterion",
  "egui_kittest",
  "egui_plot",
+ "flate2",
  "image",
  "parquet",
  "rayon",

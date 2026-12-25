@@ -76,6 +76,12 @@ fn find_with(home: &Path, city: &str, lot: &Ground, download: impl Fn(overture::
 }
 
 /// Under another name first, so that nobody ever finds half a map.
+/// Keep a copy of the land around a lot in another place too, such as a saved game.
+pub fn copy(home: &Path, city: &str, lot: &str, map: &SiteMap) -> std::io::Result<()> {
+    let to = file(home, city, lot);
+    if to.exists() { Ok(()) } else { keep(&to, map) }
+}
+
 fn keep(to: &Path, map: &SiteMap) -> std::io::Result<()> {
     std::fs::create_dir_all(to.parent().expect("a file in a folder"))?;
     let part = to.with_extension(format!("part{}", std::process::id()));

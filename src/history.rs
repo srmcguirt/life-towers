@@ -18,6 +18,8 @@
 //! hard it bites, and which sectors feel it first and worst. The shapes stay real; the
 //! timetable does not. `remix` sets how far to go: 0 is history exactly as it happened.
 
+use serde::{Deserialize, Serialize};
+
 use crate::config::{CycleSource, MacroCfg, NS};
 use crate::rng::{self, Stream};
 
@@ -30,7 +32,7 @@ const ALL: usize = NS;
 pub const RECESSIONS: [((i32, u32), (i32, u32)); 4] =
     [((1990, 7), (1991, 3)), ((2001, 3), (2001, 11)), ((2007, 12), (2009, 6)), ((2020, 2), (2020, 4))];
 
-#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Phase {
     Recession,
     /// Below normal and no longer falling.
@@ -52,7 +54,7 @@ impl Phase {
 }
 
 /// Where the economy stands on one day.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Cycle {
     /// Outside demand for each sector relative to normal: 1.0 is normal.
     pub sectors: [f32; NS],
@@ -119,7 +121,7 @@ const SEAMS: [usize; 5] = [0, 28, 59, 98, 140];
 /// Quarters of remixed history to deal out before it repeats (a century).
 const REMIX_QUARTERS: usize = 400;
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct History {
     /// Decimal year of the first entry in `deviation`.
     origin: f64,

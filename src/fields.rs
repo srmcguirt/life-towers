@@ -19,13 +19,15 @@
 //!
 //! `W` is symmetric, which the market clearing in [`crate::tick`] relies on.
 
+use serde::{Deserialize, Serialize};
+
 use crate::config::{ElevatorCfg, NS, SimConfig, TravelCfg};
 
 /// Weights below this are treated as "nobody makes that trip".
 const NEGLIGIBLE: f32 = 1e-4;
 
 /// How one tower's elevators are coping today.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct ElevatorState {
     /// Minutes for one car to run to the top and back, stopping on the way.
     pub round_trip: f32,
@@ -51,7 +53,7 @@ impl ElevatorState {
 }
 
 /// Travel times and willingness-to-travel weights for one tower on one day.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct TravelKernel {
     pub core: usize,
     pub walk: f32,

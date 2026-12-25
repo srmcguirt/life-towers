@@ -133,7 +133,7 @@ impl Real {
     }
 
     /// Show the project that has just come on screen.
-    fn arrive(&mut self) {
+    pub fn arrive(&mut self) {
         let v = &self.village.venture;
         self.site = v.site;
         let was_home = self.land.as_ref().zip(self.home.as_ref()).is_some_and(|(a, b)| Arc::ptr_eq(a, b));

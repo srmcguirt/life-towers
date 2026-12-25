@@ -17,12 +17,14 @@
 //! return follows the business cycle: buyers want more when the economy is weak, so
 //! prices fall further than rents do.
 
+use serde::{Deserialize, Serialize};
+
 use crate::config::NS;
 use crate::lease::HeadLease;
 use crate::shared::Workspace;
 use crate::world::{ActionError, Money, Sector, TowerWorld, VACANT, cents, credits};
 
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Owner {
     /// Somebody else: the city's other landlords.
     Market,
@@ -30,7 +32,7 @@ pub enum Owner {
 }
 
 /// What an office is fitted out for.
-#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Fit {
     /// Bare office space: serves anyone, suits nobody.
     #[default]
@@ -58,7 +60,7 @@ impl Fit {
 }
 
 /// The physical state of every suite. All bays of an office carry the same values.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Property {
     pub floor_owner: Vec<Owner>,
     /// Anchor of the office each bay belongs to.
@@ -95,7 +97,7 @@ impl Property {
 }
 
 /// The player's books.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Portfolio {
     pub floors: u32,
     pub suites: u32,

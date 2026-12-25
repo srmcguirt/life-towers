@@ -21,6 +21,8 @@ mod data;
 
 pub use data::{CityData, Land, Lot, LotUse, Settings, Zone};
 
+use serde::{Deserialize, Serialize};
+
 use crate::config::NS;
 use crate::rng::{self, Stream};
 
@@ -28,7 +30,7 @@ pub const DAYS: u32 = 30;
 const YEAR: f64 = 365.0 / DAYS as f64;
 
 /// Something a player has built, as the city sees it.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Project {
     /// Homes with somebody living in them.
     pub households: f64,
@@ -36,7 +38,7 @@ pub struct Project {
     pub shops: f64,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 struct Placed {
     zone: usize,
     at: [f64; 2],
@@ -46,7 +48,7 @@ struct Placed {
 }
 
 /// One neighborhood today.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Place {
     pub homes: f64,
     pub households: f64,
@@ -64,15 +66,16 @@ pub struct Place {
 }
 
 /// What the city did, for the player to read.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Vote {
     pub month: u32,
     pub zone: usize,
     pub yes: bool,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct City {
+    #[serde(deserialize_with = "data::frozen")]
     pub data: &'static CityData,
     seed: u64,
     pub month: u32,

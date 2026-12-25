@@ -3,7 +3,8 @@
 use std::path::Path;
 use std::sync::{Mutex, OnceLock};
 
-use serde::Deserialize;
+use serde::de::Error;
+use serde::{Deserialize, Deserializer, Serialize};
 
 use super::Project;
 use crate::config::NS;
@@ -53,7 +54,7 @@ fn far(a: [f64; 2], b: [f64; 2]) -> f64 {
 }
 
 /// A neighborhood as the government counted it.
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Zone {
     /// Census block group.
@@ -89,7 +90,7 @@ impl Zone {
     }
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Land {
     Acres,
@@ -106,14 +107,14 @@ impl Land {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum LotUse {
     Homes,
     Shops,
 }
 
 /// An empty lot from the city's own parcel map.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Lot {
     pub id: String,
     pub key: u64,
@@ -129,7 +130,7 @@ pub struct Lot {
     pub taken: Option<u32>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct CityData {
     pub name: String,
@@ -162,6 +163,11 @@ pub struct CityData {
     pub(super) spending: f64,
 }
 
+/// The figures of a city in a saved game, which are kept as they were when that game began.
+pub(super) fn frozen<'a, D: Deserializer<'a>>(d: D) -> Result<&'static CityData, D::Error> {
+    CityData::work_out(CityData::deserialize(d)?).map(|c| &*Box::leak(Box::new(c))).map_err(D::Error::custom)
+}
+
 /// Cities built into the game. Add one with `tools/make_city.py`.
 const BUILT_IN: [(&str, &str); 1] = [("chesapeake-va", include_str!("../../data/cities/chesapeake-va.json"))];
 
@@ -181,7 +187,11 @@ impl CityData {
 
     /// A city from the text of a file.
     pub fn read(text: &str) -> Result<CityData, String> {
-        let mut c: CityData = serde_json::from_str(text).map_err(|e| e.to_string())?;
+        CityData::work_out(serde_json::from_str(text).map_err(|e| e.to_string())?)
+    }
+
+    /// Fill in what follows from the figures.
+    fn work_out(mut c: CityData) -> Result<CityData, String> {
         if c.zones.is_empty() {
             return Err("a city needs neighborhoods".into());
         }
