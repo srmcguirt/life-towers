@@ -1,6 +1,7 @@
 //! What the player proposes, and what it would take.
 
-use std::sync::OnceLock;
+use std::collections::BTreeMap;
+use std::sync::{Mutex, OnceLock};
 
 use serde::Deserialize;
 
@@ -103,9 +104,30 @@ impl Site {
         SITE.get_or_init(|| {
             let read = |text| toml::from_str::<toml::Table>(text).expect("config/sites/ holds valid files");
             let mut all = read(DEEP_CREEK);
-            lay_over(&mut all, read(include_str!("../../config/sites/corner-lot.toml")));
+            lay_over(&mut all, read(CORNER_LOT));
             all.try_into().expect("config/sites/corner-lot.toml is valid")
         })
+    }
+
+    /// The settings of one of the plots in [`Site::all`] as they would be in another city: the same
+    /// builders and recessions, but that city's rents, prices, taxes and partners.
+    pub(super) fn moved(id: &str, city: &str) -> Option<&'static Site> {
+        static KNOWN: Mutex<BTreeMap<(String, String), &Site>> = Mutex::new(BTreeMap::new());
+        let base = Site::all().into_iter().find(|s| s.id == id)?;
+        if base.city == city {
+            return Some(base);
+        }
+        let over = CITIES.iter().find(|c| c.0 == city)?.1;
+        Some(KNOWN.lock().unwrap().entry((id.to_owned(), city.to_owned())).or_insert_with(|| {
+            let read = |text| toml::from_str::<toml::Table>(text).expect("config/sites/ holds valid files");
+            let mut all = read(DEEP_CREEK);
+            if base.id != "deep-creek" {
+                lay_over(&mut all, read(CORNER_LOT));
+            }
+            lay_over(&mut all, read(over));
+            all.insert("city".into(), city.into());
+            Box::leak(Box::new(all.try_into().expect("config/sites/cities/ holds valid files")))
+        }))
     }
 
     /// Every plot whose layout is drawn by hand.
@@ -138,8 +160,17 @@ impl Site {
 }
 
 const DEEP_CREEK: &str = include_str!("../../config/sites/deep-creek.toml");
+const CORNER_LOT: &str = include_str!("../../config/sites/corner-lot.toml");
+/// What is different in the other cities, by the name of their file in `data/cities/`.
+const CITIES: [(&str, &str); 5] = [
+    ("pea-ridge-ar", include_str!("../../config/sites/cities/pea-ridge-ar.toml")),
+    ("leland-nc", include_str!("../../config/sites/cities/leland-nc.toml")),
+    ("palm-coast-fl", include_str!("../../config/sites/cities/palm-coast-fl.toml")),
+    ("durham-nc", include_str!("../../config/sites/cities/durham-nc.toml")),
+    ("auckland-nz", include_str!("../../config/sites/cities/auckland-nz.toml")),
+];
 
-fn lay_over(under: &mut toml::Table, over: toml::Table) {
+pub(super) fn lay_over(under: &mut toml::Table, over: toml::Table) {
     for (key, value) in over {
         match (under.get_mut(&key), value) {
             (Some(toml::Value::Table(a)), toml::Value::Table(b)) => lay_over(a, b),

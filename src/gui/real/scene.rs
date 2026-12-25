@@ -71,6 +71,10 @@ pub struct Land {
 
 impl Land {
     pub fn new(map: SiteMap) -> Land {
+        Land::make(map, None)
+    }
+
+    fn make(map: SiteMap, lot: Option<Ground>) -> Land {
         let side = (2.0 * map.half / STEP) as usize + 1;
         let g = &map.ground;
         let sample = |x: f32, y: f32| {
@@ -90,14 +94,14 @@ impl Land {
                 height[j * side + i] = water_at(&map, p).map_or(h.max(RIVER + 0.15), |level| h.min(level - 0.7));
             }
         }
-        let mut land = Land { map, height, side, drives: Vec::new(), joins: Joins::new(), lot: None };
+        let mut land = Land { map, height, side, drives: Vec::new(), joins: Joins::new(), lot };
         (land.drives, land.joins) = roads::join(land.find_drives());
         land
     }
 
     /// An empty lot with everything around it, as it was downloaded.
     pub fn around(lot: &Ground, map: SiteMap) -> Land {
-        Land { lot: Some(lot.clone()), ..Land::new(map) }
+        Land::make(map, Some(lot.clone()))
     }
 
     /// The ground of an empty lot from the city map, level and without neighbors.
@@ -147,29 +151,33 @@ impl Land {
             if !main && r.kind != "residential" {
                 continue;
             }
-            let mut points: Vec<Point> = Vec::new();
-            for w in r.line.windows(2) {
-                let n = ((w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]) / 8.0).ceil().max(1.0) as usize;
-                points.extend((0..n).map(|k| k as f32 / n as f32).map(|t| [w[0][0] + t * (w[1][0] - w[0][0]), w[0][1] + t * (w[1][1] - w[0][1])]));
+            // Around a lot, nobody drives where the road is not drawn, such as across the lot.
+            let pieces: Vec<&[Point]> = r.line.windows(2).collect();
+            for run in pieces.split(|w| self.lot.is_some() && !self.shown(w)) {
+                let mut points: Vec<Point> = Vec::new();
+                for w in run {
+                    let n = ((w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]) / 8.0).ceil().max(1.0) as usize;
+                    points.extend((0..n).map(|k| k as f32 / n as f32).map(|t| [w[0][0] + t * (w[1][0] - w[0][0]), w[0][1] + t * (w[1][1] - w[0][1])]));
+                }
+                points.extend(run.last().map(|w| w[1]));
+                points.retain(|p| p[0].abs() < self.map.half - 5.0 && p[1].abs() < self.map.half - 5.0);
+                points.dedup_by(|a, b| (a[0] - b[0]).hypot(a[1] - b[1]) < 0.1);
+                if points.len() < 2 {
+                    continue;
+                }
+                let level: Vec<Option<f32>> = points.iter().map(|&p| water_at(&self.map, p)).collect();
+                let wet: Vec<bool> = level.iter().map(Option::is_some).collect();
+                let raw: Vec<f32> = points.iter().zip(&level).map(|(&p, l)| l.map_or_else(|| self.surface(p) + 0.40, |l| l - RIVER + 2.6)).collect();
+                // Bridges rise and fall gently.
+                let smooth = |k: usize| {
+                    let (a, b) = (k.saturating_sub(5), (k + 5).min(raw.len() - 1));
+                    raw[a..=b].iter().sum::<f32>() / (b - a + 1) as f32
+                };
+                let near_water = |k: usize| wet[k.saturating_sub(5)..=(k + 5).min(wet.len() - 1)].contains(&true);
+                let line: Vec<Vec3> = (0..points.len()).map(|k| at(points[k], if near_water(k) { smooth(k).max(raw[k].min(2.0)) } else { raw[k] })).collect();
+                let over = line.iter().zip(&points).map(|(p, &q)| p.y - self.surface(q) >= 0.5).collect();
+                out.push(Drive { road, line, over, main, ..default() });
             }
-            points.extend(r.line.last());
-            points.retain(|p| p[0].abs() < self.map.half - 5.0 && p[1].abs() < self.map.half - 5.0);
-            points.dedup_by(|a, b| (a[0] - b[0]).hypot(a[1] - b[1]) < 0.1);
-            if points.len() < 2 {
-                continue;
-            }
-            let level: Vec<Option<f32>> = points.iter().map(|&p| water_at(&self.map, p)).collect();
-            let wet: Vec<bool> = level.iter().map(Option::is_some).collect();
-            let raw: Vec<f32> = points.iter().zip(&level).map(|(&p, l)| l.map_or_else(|| self.surface(p) + 0.40, |l| l - RIVER + 2.6)).collect();
-            // Bridges rise and fall gently.
-            let smooth = |k: usize| {
-                let (a, b) = (k.saturating_sub(5), (k + 5).min(raw.len() - 1));
-                raw[a..=b].iter().sum::<f32>() / (b - a + 1) as f32
-            };
-            let near_water = |k: usize| wet[k.saturating_sub(5)..=(k + 5).min(wet.len() - 1)].contains(&true);
-            let line: Vec<Vec3> = (0..points.len()).map(|k| at(points[k], if near_water(k) { smooth(k).max(raw[k].min(2.0)) } else { raw[k] })).collect();
-            let over = line.iter().zip(&points).map(|(p, &q)| p.y - self.surface(q) >= 0.5).collect();
-            out.push(Drive { road, line, over, main, ..default() });
         }
         out
     }
@@ -1615,6 +1623,19 @@ mod tests {
                 assert!(kit.shapes.into_values().all(|s| s.mesh().count_vertices() > 0));
             }
         }
+    }
+
+    /// The map may still have a road across a lot. It is not drawn, so cars turn around at the edge.
+    #[test]
+    fn nobody_drives_across_a_lot() {
+        let site = super::super::tests::made_up(LotUse::Shops);
+        let lot = site.lot.as_ref().unwrap();
+        let mut map = Land::of_lot(lot).map.clone();
+        map.roads.push(Road { line: vec![[-200.0, 50.0], [-10.0, 50.0], [80.0, 50.0], [200.0, 50.0]], kind: "secondary".into(), name: None, lanes: None });
+        assert_eq!(Land::new(map.clone()).drives.len(), 1);
+        let land = Land::around(lot, map);
+        assert_eq!(land.drives.len(), 2);
+        assert!(land.drives.iter().flat_map(|d| &d.line).all(|p| !inside([p.x, -p.z], &land.map.plot)));
     }
 
     /// A hilly place abroad: ponds lie at their own height, and the plot is dry land.

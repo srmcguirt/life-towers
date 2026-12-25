@@ -1,0 +1,16 @@
+name = "Palm Coast, Florida"
+state = "FL"
+county = "12035"              # Flagler County
+place = "54200"               # five-digit town code used by the Census Bureau
+
+# Empty lots, from the statewide parcel map of the Florida Department of Revenue, which takes it from
+# the county property appraisers. Land use 000 is empty land for homes, and 010 for business. Land
+# that belongs to the public or to the neighbors together is left out.
+[lots]
+url = "https://services9.arcgis.com/Gh9awoU677aKree0/arcgis/rest/services/Florida_Statewide_Cadastral/FeatureServer/0"
+id = "PARCEL_ID"
+smallest = 0.25               # acres
+homes = "CO_NO=28 AND DOR_UC='000'"
+shops = "CO_NO=28 AND DOR_UC='010'"
+# Asked for in a second step, because the service takes too long over it for the whole state.
+only = "OWN_NAME NOT LIKE '%CITY OF%' AND OWN_NAME NOT LIKE '%COUNTY%' AND OWN_NAME NOT LIKE '%ASSOC%' AND OWN_NAME NOT LIKE '%HOA%' AND OWN_NAME NOT LIKE '%CHURCH%'"

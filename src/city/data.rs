@@ -17,14 +17,15 @@ macro_rules! table {
     };
 }
 
-table!(Travel { detour: f64, speed: f64, start: f64, reach: f64, household_trips: f64, job_trips: f64, shop_trips: f64, nearby: f64, per_lane: f64, queue: f64, queue_power: f64 });
+table!(Travel { detour: f64, speed: f64, start: f64, reach: f64, household_trips: f64, job_trips: f64, shop_trips: f64, nearby: f64, per_lane: f64, queue: f64, queue_power: f64, worst: f64 });
+table!(Growth { usual: f64, fades: f64 });
 table!(Shopping { patience: [f64; NS], at_work: f64, floor_per_job: f64 });
 table!(Homes { slump: f64, needs_room: f64, per_km2: f64, most: f64, appeal_queue: f64, appeal_services: f64 });
 table!(Services { catch_up: f64, nearby: f64 });
 table!(Zoning { tight: f64, grant: f64, usual: f64, strain: f64 });
 table!(Lots { sold: f64 });
 table!(Neighbors { queue: f64, crowding: f64 });
-table!(Settings { travel: Travel, shopping: Shopping, homes: Homes, services: Services, zoning: Zoning, lots: Lots, project: Neighbors });
+table!(Settings { travel: Travel, growth: Growth, shopping: Shopping, homes: Homes, services: Services, zoning: Zoning, lots: Lots, project: Neighbors });
 
 impl Settings {
     pub fn usual() -> &'static Settings {
@@ -39,7 +40,15 @@ impl Settings {
 
     /// Driving time next to an empty road.
     pub fn queue(&self, cars: f64, lanes: f64) -> f64 {
-        1.0 + self.travel.queue * (cars / (lanes.max(1.0) * self.travel.per_lane)).powf(self.travel.queue_power)
+        (1.0 + self.travel.queue * (cars / (lanes.max(1.0) * self.travel.per_lane)).powf(self.travel.queue_power)).min(self.travel.worst)
+    }
+
+    /// How a city that begins by growing at `rate` a year has grown after some years: its size next
+    /// to the start, and what it grows by in a year by then.
+    pub fn grown(&self, rate: f64, years: f64) -> (f64, f64) {
+        let usual = rate.min(self.growth.usual);
+        let (extra, left) = (rate - usual, (-years / self.growth.fades).exp());
+        ((1.0 + usual).powf(years) * (extra * self.growth.fades * (1.0 - left)).exp(), usual + extra * left)
     }
 
     /// Cars a day that a project brings.
@@ -56,7 +65,7 @@ fn far(a: [f64; 2], b: [f64; 2]) -> f64 {
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Zone {
-    /// Census block group.
+    /// The neighborhood's code in the census.
     pub id: String,
     /// Kilometres east and north of the middle of the city.
     pub at: [f64; 2],
@@ -139,12 +148,19 @@ pub struct CityData {
     pub currency: String,
     /// The unit land is sold in there.
     pub land: Land,
+    /// Do cars keep to the left there?
+    #[serde(default)]
+    pub drive_left: bool,
     /// Whom to thank for the figures.
     pub credit: String,
     /// Latitude and longitude of the middle.
     pub middle: [f64; 2],
     pub jobs_growth: f64,
     pub homes_growth: f64,
+    /// Where a town ends. Some of its land is in neighborhoods that are mostly outside it, and those
+    /// are not counted as part of the city. Only the map uses this.
+    #[serde(default)]
+    pub limits: Vec<Vec<Point>>,
     pub zones: Vec<Zone>,
     /// Neighborhoods whose trips share the same roads, and how much of them.
     #[serde(skip)]
@@ -162,10 +178,32 @@ pub struct CityData {
     pub(super) spending: f64,
 }
 
-/// Cities built into the game. Add one with `tools/make_city.py`.
-const BUILT_IN: [(&str, &str); 1] = [("chesapeake-va", include_str!("../../data/cities/chesapeake-va.json"))];
+/// Cities built into the game, from the smallest place to the largest. Add one with `tools/make_city.py`.
+const BUILT_IN: [(&str, &str); 6] = [
+    ("pea-ridge-ar", include_str!("../../data/cities/pea-ridge-ar.json")),
+    ("leland-nc", include_str!("../../data/cities/leland-nc.json")),
+    ("palm-coast-fl", include_str!("../../data/cities/palm-coast-fl.json")),
+    ("chesapeake-va", include_str!("../../data/cities/chesapeake-va.json")),
+    ("durham-nc", include_str!("../../data/cities/durham-nc.json")),
+    ("auckland-nz", include_str!("../../data/cities/auckland-nz.json")),
+];
 
 impl CityData {
+    /// The file and the name of every city that comes with the game.
+    pub fn all() -> &'static [(&'static str, String)] {
+        #[derive(Deserialize)]
+        struct Name {
+            name: String,
+        }
+        static ALL: OnceLock<Vec<(&str, String)>> = OnceLock::new();
+        ALL.get_or_init(|| BUILT_IN.iter().map(|(slug, text)| (*slug, serde_json::from_str::<Name>(text).expect("the city files are valid").name)).collect())
+    }
+
+    /// Is it south of the equator, where the midday sun stands in the north?
+    pub fn southern(&self) -> bool {
+        self.middle[0] < 0.0
+    }
+
     /// A city that comes with the game.
     pub fn named(slug: &str) -> Option<&'static CityData> {
         static OPEN: Mutex<Vec<(&str, &CityData)>> = Mutex::new(Vec::new());

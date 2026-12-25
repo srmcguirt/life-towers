@@ -1,0 +1,48 @@
+# Auckland, New Zealand: the first city outside the United States.
+#
+# Laid over deep-creek.toml and corner-lot.toml for lots in this city: only what differs there. "est."
+# marks a judgement made for the game. The partners are real, but none of them has agreed to anything.
+#
+# The player has one bank account, in US dollars, so prices here are in US dollars too, at 0.5366 to
+# the New Zealand dollar (FXStreet, 18 December 2026). That rate never moves in the game (est.). The
+# country's booms and slumps are taken to be America's, and so is how a project is financed (est.).
+
+at = [-36.9085, 174.6840]     # the shops of New Lynn, in the west of the city
+
+[player]
+tax_rate = 0.28               # what companies pay in New Zealand
+gains_tax = 0.28              # est.; there is no lower rate for a developer who sells
+
+[shops]
+rent = 28.0                   # est.: NZ$560 a square metre. Town centers in the west ask 200 to 350, in the south 450 to 550 and the best of the metropolitan centers 1,200 (Bayleys, first quarter of 2026)
+cost = 140                    # NZ$2,500 to 2,800 a square metre for small shops (RLB Rider Digest 2025)
+fit_out = 40                  # est.
+cap_rate = 0.065              # 6 to 7% in the west (Bayleys, same report)
+
+[townhomes]
+size = 1_270                  # 118 square metres: three bedrooms and two bathrooms (Bayleys, townhouses, first quarter of 2026)
+cost = 172                    # NZ$2,950 to 3,450 a square metre (RLB Rider Digest 2025)
+price = 410_000               # NZ$880,000 asked on average for that size (Bayleys), without the 15% sales tax
+
+[site]
+property_tax = 0.009          # est.; homes pay about 0.34% of their value (Local Matters, 2026) and businesses a good deal more
+
+[loan]
+rate = 0.0775                 # est.; the central bank's rate was 2.75% (BNZ, September 2026)
+permanent_rate = 0.064        # est.
+
+[economy]
+credit = 16.0                 # as in deep-creek.toml, but for 28 a square foot instead of 35
+# Businesses within 2 km of New Lynn in 2026 (Stats NZ, business demography), in the same eight trades.
+local = [420, 213, 75, 243, 24, 147, 231, 84]
+
+[partners.office]
+name = "Tātaki Auckland Unlimited"
+[partners.center]
+name = "Business Mentors New Zealand"
+[partners.lender]
+name = "a community lender"   # no real one was found that lends to small shops here
+[partners.street]
+name = "the local business association"
+[partners.college]
+name = "Unitec"

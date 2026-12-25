@@ -33,6 +33,7 @@ use bevy::render::render_resource::{BlendState, TextureFormat, TextureUsages};
 use bevy::window::{PresentMode, PrimaryWindow, WindowMode, WindowResizeConstraints};
 use bevy::winit::{UpdateMode, WinitSettings};
 use bevy_egui::{EguiContexts, EguiGlobalSettings, EguiPlugin, EguiPrimaryContextPass, PrimaryEguiContext, egui};
+use life_towers::city::CityData;
 use life_towers::site::layout;
 use life_towers::site::map::SiteMap;
 use life_towers::site::{Deal, Holding, Outlook, SlumpOdds, Plan, Site, Stage, Village};
@@ -71,6 +72,8 @@ pub struct Options {
     pub place: bool,
     /// Begin with the city map open.
     pub city: bool,
+    /// The city to do that in, by the name of its file, if it is not the first one.
+    pub town: Option<String>,
     /// Buy this empty lot on the first day and look at it.
     pub lot: Option<String>,
     /// A picture for menus: no panels, and the light at full strength.
@@ -220,20 +223,16 @@ impl Real {
         let clock = || std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |t| t.as_millis() as u64);
         let seed = o.seed.unwrap_or_else(clock) & 0x7fff_ffff;
         let (mut holding, mut village) = Holding::begin(site, seed);
-        // The list of lots may not be shared, so not everybody has one.
-        let lots = PathBuf::from(format!("assets/cities/{}/lots.csv", site.city));
-        if lots.exists() {
-            match holding.city(&village).data.lots(&lots) {
-                Ok(l) => holding.list_lots(&village, l),
-                Err(e) => eprintln!("{e}"),
-            }
-        }
+        holding.list_lots(&village, town::list(&site.city));
+        let visit = o.town.as_ref().and_then(|name| CityData::all().iter().find(|c| c.0 == name)).map(|c| c.0);
+        let slug = visit.unwrap_or(&site.city);
+        holding.open(&village, slug, || town::list(slug));
         let plan = o.plan.unwrap_or_default().sensible(site);
         village.venture.revise(plan).expect("a new project can have any plan");
         // The project to look at, which is the first unless a lot was asked for.
         let mut main = 0;
         if let Some(id) = o.lot.as_ref().filter(|_| !o.city) {
-            let found = holding.city(&village).lots.iter().find(|l| l.id == *id).map(|l| holding.on_lot(&village, l).map_err(|no| no.to_string()));
+            let found = holding.city_named(slug).and_then(|c| c.lots.iter().find(|l| l.id == *id)).map(|l| holding.on_lot_in(slug, &village, l).map_err(|no| no.to_string()));
             match found.unwrap_or(Err("There is no such lot.".into())) {
                 Ok(lot) => {
                     holding.start(&mut village, lot);
@@ -244,9 +243,9 @@ impl Real {
                 Err(e) => eprintln!("{id}: {e}"),
             }
         }
-        let mut town = town::Town::new(o.city);
+        let mut town = town::Town::new(o.city, visit);
         if let Some(id) = o.lot.as_ref().filter(|_| o.city) {
-            town.point_at(holding.city(&village), id);
+            town.point_at(slug, holding.city_named(slug).expect("it is open"), id);
         }
         let site = village.venture.site;
         let plan = village.venture.plan;
@@ -327,6 +326,11 @@ impl Real {
             leave: None,
             tour: None,
         }
+    }
+
+    /// Is what is on screen south of the equator? `home` is the land around the first site.
+    fn southern(&self, home: &Land) -> bool {
+        if self.site.lot.is_some() { CityData::named(&self.site.city).is_some_and(CityData::southern) } else { home.map.southern() }
     }
 
     fn step_once(&mut self) {
@@ -533,7 +537,7 @@ pub fn run(options: Options) {
         .add_systems(PreStartup, |mut s: ResMut<EguiGlobalSettings>| s.auto_create_primary_context = false)
         .add_systems(Startup, set_up)
         .init_resource::<people::Stroll>()
-        .add_systems(Update, (build, cars::drive, people::walk, aim, pace, take_picture, frame, leave))
+        .add_systems(Update, (build, cars::drive, people::walk, aim, sun, pace, take_picture, frame, leave))
         .add_systems(EguiPrimaryContextPass, windows);
     if measure {
         speed::add(&mut app);
@@ -552,12 +556,9 @@ fn set_up(
 ) {
     let ink = inks.add(Ink { drama: if real.art { 1.0 } else { DRAMA } });
     commands.spawn((Mesh3d(meshes.add(kit::Shape::sky())), MeshMaterial3d(ink.clone()), NotShadowCaster));
-    // Late in the day, when the light is warm. Lower for the key art, for longer shadows. South of
-    // the equator the sun is in the north.
-    let south = if land.0.map.southern() { -0.42 } else { 0.42 };
     commands.spawn((
         DirectionalLight { shadow_maps_enabled: true, ..default() },
-        Transform::from_xyz(-0.85, if real.art { 0.40 } else { 0.80 }, south).looking_at(Vec3::ZERO, Vec3::Y),
+        sunlight(real.art, real.southern(&land.0)),
         CascadeShadowConfigBuilder { num_cascades: 4, minimum_distance: 1.0, maximum_distance: 1100.0, first_cascade_far_bound: 70.0, ..default() }.build(),
     ));
     let mut camera = commands.spawn((
@@ -691,6 +692,20 @@ fn aim(real: Res<Real>, mut camera: Query<&mut Transform, With<Camera3d>>) {
     }
 }
 
+/// Late in the day, when the light is warm. Lower for the key art, for longer shadows. South of
+/// the equator the sun is in the north.
+fn sunlight(art: bool, southern: bool) -> Transform {
+    Transform::from_xyz(-0.85, if art { 0.40 } else { 0.80 }, if southern { -0.42 } else { 0.42 }).looking_at(Vec3::ZERO, Vec3::Y)
+}
+
+/// The next project may be on the other half of the world.
+fn sun(real: Res<Real>, land: Res<Ground>, mut lights: Query<&mut Transform, With<DirectionalLight>>) {
+    let now = sunlight(real.art, real.southern(&land.0));
+    for mut t in &mut lights {
+        t.set_if_neq(now);
+    }
+}
+
 fn windows(mut contexts: EguiContexts, mut real: ResMut<Real>) -> Result {
     if real.art {
         return Ok(());
@@ -751,7 +766,7 @@ fn take_picture(mut commands: Commands, mut real: ResMut<Real>, canvas: Option<R
 #[cfg(test)]
 mod tests {
     use super::*;
-    use life_towers::city::{City, CityData, Lot, LotUse};
+    use life_towers::city::{City, Lot, LotUse};
 
     /// A place to build on a lot that does not exist, because the real list may not be shared.
     pub fn lot(used_for: LotUse) -> Lot {
