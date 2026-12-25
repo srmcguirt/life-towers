@@ -14,6 +14,7 @@ use life_towers::{Answer, Sector, business_name};
 use super::super::office::{in_words, years};
 use super::super::theme;
 use super::dock::{BAR, GREEN, GREY, INK, LIME, RED, Tab, WARN, head, main, months, tick};
+use super::menus::Page;
 use super::settings::Names;
 use super::{Eye, Layer, Real, kit, projects};
 
@@ -192,6 +193,14 @@ impl Real {
                         self.act(r, false);
                     }
                 }
+                Stage::Open if self.just_opened() => {
+                    let v = &self.village.venture;
+                    ui.label(format!("You have nothing to pay today. The building loan of {} is due by {}, and until then rent and home sales have time to grow.", money(v.debt()), v.date_on(v.next_due().unwrap_or(v.day))));
+                    explain(ui, "Shops and homes fill over the coming months. Once they earn enough, a long-term loan pays off this one. The game tells you when it is ready.");
+                    if ui.add(main("Start filling the village")).clicked() {
+                        self.running = true;
+                    }
+                }
                 Stage::Open => {}
                 Stage::Sold if v.sale == Some(0) => {
                     ui.label(format!("All {} homes are sold. You put in {} and got back {}, besides your fees.", v.plan.townhomes, money(v.you.paid_in), money(v.you.received)));
@@ -200,7 +209,13 @@ impl Real {
                     ui.label(format!("Sold for {}. You put in {} and got back {}, besides your fees.", money(v.sale.unwrap_or(0)), money(v.you.paid_in), money(v.you.received)));
                 }
                 Stage::Lost => {
-                    ui.label("The bank owns this project now. Your holding company still has its other money.");
+                    ui.label(format!("The bank owns this project now. Your holding company still has {}, and you can build somewhere else with it.", money(v.balance(Account::Holding))));
+                    if ui.add(main("Find another site")).clicked() {
+                        self.listing = true;
+                    }
+                    if ui.button("Start a new game").clicked() {
+                        self.go_to(Page::Place);
+                    }
                 }
             }
             if stage <= Stage::Building && self.tab != Some(Tab::Neighbors) && ui.button("Win over the neighbors").clicked() {
@@ -237,9 +252,18 @@ impl Real {
                 ui.label(format!("The loan for the new building, {}, is due by {}. Owners are paid nothing until it is gone.", money(v.works.owed), v.date_on(v.works.due)));
             }
             if v.can_refinance() {
-                let short = v.short_of_new_loan();
-                ui.label(format!("A bank would lend {} for the long term on today's income.{}", money(v.permanent_offer()), if short > 0 { format!(" That is {} too little.", money(short)) } else { String::new() }));
-                if v.trouble.is_none() && ui.add_enabled(short == 0, main("Take a long-term loan")).on_hover_text("Pays off the building loan at a lower rate. Anything left over goes to the owners.").clicked() {
+                let (short, offer) = (v.short_of_new_loan(), v.permanent_offer());
+                if short > 0 && v.trouble.is_none() {
+                    title(ui, "Nothing to pay yet");
+                    ui.label("When the project earns enough, a long-term loan pays off the building loan. More rent brings it closer, and so does every home you sell.");
+                    meter(ui, offer as f64 / (offer + short) as f64, theme::SERIES_A, format!("a bank would lend {} of the {} it takes", money(offer), money(offer + short)));
+                    if self.loan_due_soon() {
+                        ui.label(RichText::new("The loan is due soon. If the project does not earn enough by then, the bank may give it one more year, or ask you for the rest. You can still fill empty shops, lower the home prices or sell the project.").color(WARN));
+                    }
+                } else {
+                    ui.label(format!("A bank would lend {} for the long term on today's income.", money(offer)));
+                }
+                if v.trouble.is_none() && ui.add_enabled(short == 0, main("Take a long-term loan")).on_disabled_hover_text("Not yet. Keep the game running while the shops and homes fill.").on_hover_text("Pays off the building loan at a lower rate. Anything left over goes to the owners.").clicked() {
                     let r = self.village.venture.refinance();
                     self.act(r, true);
                 }
@@ -251,6 +275,18 @@ impl Real {
         table(ui, "you", [("You have put in", money(v.you.paid_in)), ("You have got back", money(v.you.received)), ("Put aside for bad times", money(v.reserve))]);
         ui.add_space(8.0);
         self.companies(ui);
+    }
+
+    /// Is it opening day, with a loan that worries the player more than it should?
+    pub fn just_opened(&self) -> bool {
+        let v = &self.village.venture;
+        v.stage == Stage::Open && v.opened == Some(v.day) && v.next_due().is_some()
+    }
+
+    /// Does a building loan run out within half a year, with nothing yet to take its place?
+    pub fn loan_due_soon(&self) -> bool {
+        let v = &self.village.venture;
+        v.can_refinance() && v.short_of_new_loan() > 0 && v.next_due().is_some_and(|d| d < v.day + 180)
     }
 
     /// Selling the whole village, which asks twice.
@@ -295,6 +331,23 @@ impl Real {
         grey(ui, if theirs > 0 { format!("Your investors would add {}. You can lose this too.", money(theirs)) } else { "Your investors will not add anything: the project is worth less than it owes.".to_owned() });
         let ask = ui.add_enabled(wait, egui::Button::new("Ask the bank for a year"));
         grey(ui, if v.eased() { "The bank has already given you time once.".to_owned() } else if wait { "It agrees, because waiting beats selling now. Interest you cannot pay is added to the loan.".to_owned() } else { format!("It refuses: the project is worth {} and owes {}.", money(worth), money(v.debt())) });
+        let broke = !can && !wait;
+        if v.stage == Stage::Open {
+            let (sell, homes) = (v.addition.is_none() && v.sale_proceeds() >= 0, v.homes_sold < v.plan.townhomes as f64);
+            if sell {
+                self.sell_it(ui);
+                grey(ui, "A sale pays off the bank, and the owners share the rest.");
+            }
+            if homes {
+                self.home_prices(ui);
+                grey(ui, "Every home you sell makes the loan smaller.");
+            }
+            if t.loan_due {
+                grey(ui, "You can also keep the game running. If rent and home sales make up the difference in time, a long-term loan takes over by itself.");
+            } else if broke && !sell {
+                grey(ui, "You can also keep the game running. If enough rent comes in before the time is up, the bills get paid.");
+            }
+        }
         let give = ui.button("Give it to the bank").on_hover_text("You lose what you put in. Your holding company keeps the rest of its money.");
         ui.separator();
         if put.clicked() {
@@ -1055,6 +1108,67 @@ mod tests {
         assert_eq!(h.state().village.venture.stage, Stage::Lost);
         assert_eq!(h.state().village.world.portfolio().suites, 0);
         h.run_steps(3);
+    }
+
+    /// Every game reaches this day owing far more than the player has, which is no reason to stop.
+    #[test]
+    fn opening_day_says_that_nothing_has_to_be_paid_yet() {
+        let mut h = window(Options { seed: Some(3), until: Some("building".into()), ..Default::default() });
+        while h.state().village.venture.stage == Stage::Building {
+            if h.state().village.venture.trouble.is_some() {
+                way_out(&mut h);
+            }
+            h.state_mut().step_once();
+        }
+        h.run_steps(3);
+        let v = &h.state().village.venture;
+        assert!(v.stage == Stage::Open && !h.state().running, "{:?}", v.stage);
+        assert!(v.short_of_new_loan() > v.balance(Account::Holding));
+        h.get_by_label_contains("You have nothing to pay today");
+        press(&mut h, "Money");
+        h.get_by_label_contains("Nothing to pay yet");
+        press(&mut h, "Start filling the village");
+        assert!(h.state().running);
+        h.state_mut().running = false;
+        h.state_mut().step_once();
+        h.run_steps(3);
+        assert!(h.query_by_label_contains("You have nothing to pay today").is_none());
+    }
+
+    /// The loan is due in a slump, the bank will not wait and the player cannot pay.
+    #[test]
+    fn a_player_who_cannot_pay_still_has_somewhere_to_go() {
+        let mut h = window(Options { seed: Some(516), until: Some("trouble".into()), ..Default::default() });
+        let v = &h.state().village.venture;
+        assert!(v.stage == Stage::Open && v.trouble.is_some_and(|t| t.loan_due), "{}", h.state().status);
+        assert!(!v.bank_would_wait() && v.rescue_cost().0 > v.balance(Account::Holding), "the hard case");
+        press(&mut h, "15% off");
+        assert_eq!(h.state().village.venture.home_cut, 0.15);
+        for _ in 0..100 {
+            h.state_mut().step_once();
+        }
+        assert_eq!(h.state().village.venture.stage, Stage::Lost);
+        h.run_steps(3);
+        press(&mut h, "Start a new game");
+        assert_eq!(h.state().menus.page, Some(Page::Place));
+        h.state_mut().menus.page = None;
+        h.run_steps(3);
+        press(&mut h, "Find another site");
+        press(&mut h, "For sale");
+        press(&mut h, "Start planning it");
+        assert_eq!(h.state().village.venture.stage, Stage::Planning);
+        assert!(!h.state().over());
+    }
+
+    #[test]
+    fn a_project_in_trouble_can_be_sold_from_the_red_box() {
+        let mut h = window(Options { seed: Some(501), until: Some("trouble".into()), ..Default::default() });
+        let v = &h.state().village.venture;
+        assert!(v.stage == Stage::Open && v.trouble.is_some() && v.sale_proceeds() >= 0, "{}", h.state().status);
+        press(&mut h, "Sell this project");
+        press(&mut h, "Sell it");
+        assert_eq!(h.state().village.venture.stage, Stage::Sold);
+        assert_eq!(h.state().village.venture.imbalance(), 0);
     }
 
     #[test]
