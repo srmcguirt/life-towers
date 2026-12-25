@@ -58,8 +58,9 @@ pub struct Town {
     show: Show,
     lots: bool,
     pick: Option<Pick>,
-    /// Triangles of every neighborhood, and of the land at the edge of town.
+    /// Triangles of every neighborhood and its outline, and triangles of the land at the edge of town.
     cut: Vec<Vec<[usize; 3]>>,
+    lines: Vec<Vec<Point>>,
     edge: Vec<Vec<[usize; 3]>>,
     /// What part of the land the map shows.
     frame: [Point; 2],
@@ -107,6 +108,20 @@ fn busy(city: &City, of: impl Fn(&Zone) -> f64) -> f64 {
     let most = all.get(all.len().saturating_sub(1) * 19 / 20).map_or(1.0, |d| d.max(1.0));
     let digit = 10f64.powf(most.log10().floor() - 1.0);
     (most / digit).round() * digit
+}
+
+/// An outline to draw. Where it turns back on itself, the line would shoot out across the map.
+fn blunt(ring: &[Point]) -> Vec<Point> {
+    let mut ring = ring.to_vec();
+    let back = |r: &[Point], i: usize| {
+        let [a, b, c] = [r[(i + r.len() - 1) % r.len()], r[i], r[(i + 1) % r.len()]].map(|p| vec2(p[0], p[1]));
+        let (to, on) = (b - a, c - b);
+        to.dot(on) <= -0.97 * to.length() * on.length()
+    };
+    while ring.len() > 3 && let Some(i) = (0..ring.len()).find(|&i| back(&ring, i)) {
+        ring.remove(i);
+    }
+    ring
 }
 
 /// The part of the map that shows the town: its lower left and upper right corner. Some neighborhoods reach far out
@@ -263,6 +278,7 @@ impl Town {
         let city = holding.city_named(slug).expect("it was just opened");
         if self.cut.is_empty() {
             self.cut = city.data.zones.iter().map(|z| if z.outline.len() > 3 { triangulate(&z.outline) } else { Vec::new() }).collect();
+            self.lines = city.data.zones.iter().map(|z| blunt(&z.outline)).collect();
             self.edge = city.data.limits.iter().map(|ring| triangulate(ring)).collect();
             self.frame = frame(&city.data);
             self.dense = [busy(city, |z| z.people), busy(city, |z| z.all_jobs)];
@@ -383,9 +399,9 @@ impl Town {
         for (i, z) in zones.iter().enumerate().filter(|(_, z)| z.outline.len() > 3) {
             fill(&z.outline, &self.cut[i], self.color(city, i));
         }
-        for (i, z) in zones.iter().enumerate().filter(|(_, z)| z.outline.len() > 3) {
+        for (i, ring) in self.lines.iter().enumerate().filter(|(_, r)| r.len() > 2) {
             let line = if self.pick == Some(Pick::Zone(i)) { Stroke::new(2.0, Color32::WHITE) } else { Stroke::new(0.6, theme::GLYPH_INK) };
-            painter.add(Shape::closed_line(z.outline.iter().map(|&p| at(p)).collect(), line));
+            painter.add(Shape::closed_line(ring.iter().map(|&p| at(p)).collect(), line));
         }
         let spot = |l: &Lot| at(place(l));
         if self.lots {
@@ -769,6 +785,15 @@ mod tests {
         h.run_steps(4);
         assert_eq!((h.state().town.drawn.as_str(), h.state().town.find.open), ("leland-nc", false));
         assert!(h.state().status.contains("The empty lots in Leland, North Carolina are on the city map now."));
+    }
+
+    #[test]
+    fn an_outline_that_turns_back_on_itself_loses_only_its_spikes() {
+        let square = vec![[0.0, 0.0], [4.0, 0.0], [4.0, 4.0], [0.0, 4.0]];
+        assert_eq!(blunt(&square), square);
+        // There and back, a needle, and the same point twice.
+        assert_eq!(blunt(&[[0.0, 0.0], [4.0, 0.0], [9.0, 0.0], [4.0, 0.0], [4.0, 4.0], [0.0, 4.0]]), square);
+        assert_eq!(blunt(&[[0.0, 0.0], [4.0, 0.0], [4.0, 4.0], [2.1, 4.0], [2.0, 9.0], [1.9, 4.0], [0.0, 4.0], [0.0, 4.0]]).len(), 6);
     }
 
     #[test]

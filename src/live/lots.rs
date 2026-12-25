@@ -37,6 +37,10 @@ const FINDER: &str = "https://www.arcgis.com/sharing/rest/search";
 const CELL: f32 = 2.5;
 /// Questions to a map service at the same time, so as not to be a burden.
 const AT_ONCE: usize = 6;
+/// Empty lots that make a large town worth playing.
+const ENOUGH: f64 = 10.0;
+/// Records with fewer lots of a useful size than this in a square do not know it.
+const FEW: usize = 10;
 /// How long to go on reading the lots of one service.
 const PATIENCE: Duration = Duration::from_secs(75);
 
@@ -457,8 +461,12 @@ fn for_shops(ring: &[[f64; 2]], home: f64, trade: f64, streets: &[&Street], shop
     trade > 0.4 || if home > 0.4 { main && around(120.0) >= 4 } else { around(120.0) >= 2 || main && around(200.0) >= 1 }
 }
 
-/// The lots without a building in the records of a county or a country.
-fn real(web: &ureq::Agent, r: &Records, flat: Flat, city: &CityData, squares: &[[f64; 2]], g: &Ground, streets: &Streets, shops: &Near, say: Say) -> Result<Vec<Empty>, String> {
+fn in_square(p: [f64; 2], square: [f64; 2]) -> bool {
+    (0..2).all(|k| (p[k] - square[k]).abs() <= SQUARE / 2.0)
+}
+
+/// The lots without a building in the records of a county or a country, and the squares that these records know.
+fn real(web: &ureq::Agent, r: &Records, flat: Flat, city: &CityData, squares: &[[f64; 2]], g: &Ground, streets: &Streets, shops: &Near, say: Say) -> Result<(Vec<Empty>, Vec<[f64; 2]>), String> {
     let n = if r.shapes.is_some() { 12 } else { 2 };
     let step = SQUARE / n as f64;
     let boxes: Vec<[f64; 2]> = squares.iter().flat_map(|s| (0..n * n).map(move |k| [s[0] - SQUARE / 2.0 + (k % n) as f64 * step, s[1] - SQUARE / 2.0 + (k / n) as f64 * step])).collect();
@@ -483,6 +491,8 @@ fn real(web: &ureq::Agent, r: &Records, flat: Flat, city: &CityData, squares: &[
     }
     let mut seen = HashSet::new();
     let all: Vec<Parcel> = got.into_iter().flatten().flatten().filter(|p| (SIZES[0]..SIZES[1]).contains(&size(&p.ring)) && seen.insert(middle(&p.ring).map(|v| (v * 1000.0) as i64))).collect();
+    // A map of a few streets that somebody drew is no record of a town.
+    let known = squares.iter().copied().filter(|&s| all.iter().filter(|p| in_square(middle(&p.ring), s)).count() >= FEW).collect();
     let near = Near::new(&g.buildings.iter().map(|b| b.0).collect::<Vec<_>>());
     // Not a shed.
     let real = |k: usize| g.buildings[k].1.iter().product::<f64>() * 1e6 > 25.0;
@@ -506,7 +516,8 @@ fn real(web: &ureq::Agent, r: &Records, flat: Flat, city: &CityData, squares: &[
     let mut usual: Vec<f64> = built.iter().map(worth).collect();
     usual.sort_by(f64::total_cmp);
     let least = usual.get(usual.len() / 2).map_or(0.0, |w| w / 20.0);
-    Ok(free.into_iter().zip(says).filter(|((p, ..), built)| !built && worth(p) >= least).map(|((p, home, trade), _)| Empty { id: p.id, shops: for_shops(&p.ring, home, trade, &streets.near(&p.ring), shops), ring: p.ring }).collect())
+    let empty = free.into_iter().zip(says).filter(|((p, ..), built)| !built && worth(p) >= least).map(|((p, home, trade), _)| Empty { id: p.id, shops: for_shops(&p.ring, home, trade, &streets.near(&p.ring), shops), ring: p.ring });
+    Ok((empty.collect(), known))
 }
 
 fn inside_town(p: [f64; 2], city: &CityData) -> bool {
@@ -647,6 +658,7 @@ pub(super) fn list(web: &ureq::Agent, atlas: &Atlas, town: &Town, city: &CityDat
     let mut lots: Vec<Empty> = Vec::new();
     let mut credits: Vec<String> = Vec::new();
     let mut left = squares.clone();
+    let town = squares.iter().filter(|s| busy(&g, **s).is_some()).count();
     // Maps that turned out to be of no use.
     let mut bad: Vec<String> = Vec::new();
     // A town can lie in several counties, and each has a map of its own.
@@ -664,8 +676,8 @@ pub(super) fn list(web: &ureq::Agent, atlas: &Atlas, town: &Town, city: &CityDat
         };
         let Some(r) = records.filter(|r| !credits.contains(&r.credit)) else { break };
         say(&format!("Reading the lots: {}", r.credit));
-        let more = match real(web, &r, flat, city, &left, &g, &streets, &shops, say) {
-            Ok(m) if !m.is_empty() => m,
+        let (more, covered) = match real(web, &r, flat, city, &left, &g, &streets, &shops, say) {
+            Ok(m) if !m.0.is_empty() => m,
             nothing => {
                 eprintln!("{}: {}", r.credit, nothing.err().as_deref().unwrap_or("no empty lots"));
                 bad.push(r.url);
@@ -673,27 +685,38 @@ pub(super) fn list(web: &ureq::Agent, atlas: &Atlas, town: &Town, city: &CityDat
             }
         };
         credits.push(r.credit.clone());
-        left.retain(|&s| busy(&g, s).is_some() && !more.iter().any(|e| { let m = middle(&e.ring); (0..2).all(|k| (m[k] - s[k]).abs() <= SQUARE / 2.0) }));
+        left.retain(|s| busy(&g, *s).is_some() && !covered.contains(s));
         lots.extend(more);
-        if left.len() * 4 < squares.len() {
+        if left.len() * 4 < town {
             break;
         }
     }
-    let guess = credits.is_empty();
-    if guess {
-        say("Nobody shows its lots, so open ground stands in for them");
-        lots = web::several(&squares, 4, |&s| open(&g, s, city, &streets, &shops)).into_iter().flatten().collect();
+    // Those with room for a project.
+    let good = |lots: &[Empty]| {
+        let lines: Vec<String> = lots.iter().map(|e| line(e, &streets)).collect();
+        let mut lines: Vec<(u64, String)> = lines.into_par_iter().filter_map(|l| { let lot = city.lot(&l)?; crate::site::lots::room(&lot).then_some((lot.key, l)) }).collect();
+        // Too many are thinned out evenly, the same way every time.
+        lines.sort_unstable();
+        lines.dedup_by_key(|l| l.0);
+        lines.truncate(MOST);
+        lines
+    };
+    let mut lines = good(&lots);
+    let mut source = Source::new(EMPTY, &credits.join(", "), Sure::Counted);
+    // Open ground stands in where nobody shows most of the lots, and in a large town that is full.
+    let unknown = credits.is_empty() || left.len() * 2 > town;
+    if unknown || (lines.len() as f64) < (super::whole(&city.zones, |z| z.people) / 5000.0).min(ENOUGH) {
+        let why = if unknown { "No map of the real lots was found" } else { "Hardly a real lot is empty" };
+        say(&format!("{why}, so open ground stands in"));
+        let open = good(&web::several(&squares, 4, |&s| open(&g, s, city, &streets, &shops)).into_iter().flatten().collect::<Vec<_>>());
+        if unknown || open.len() > lines.len() {
+            // Real lots keep the number they have in the records, and these get one.
+            lines = open.into_iter().enumerate().map(|(k, (key, l))| (key, format!("{}{}", k + 1, &l[l.find(',').unwrap_or(0)..]))).collect();
+            source = Source::new(EMPTY, &format!("{why}, so these are open ground beside the streets"), Sure::Guess);
+            credits.clear();
+        }
     }
-    let lines: Vec<String> = lots.iter().map(|e| line(e, &streets)).collect();
-    let mut lines: Vec<(u64, String)> = lines.into_par_iter().filter_map(|l| { let lot = city.lot(&l)?; crate::site::lots::room(&lot).then_some((lot.key, l)) }).collect();
-    // Too many are thinned out evenly, the same way every time.
-    lines.sort_unstable();
-    lines.dedup_by_key(|l| l.0);
-    lines.truncate(MOST);
-    // Real lots keep the number they have in the records.
-    let number = |(k, (_, l)): (usize, (u64, String))| if guess { format!("{}{}", k + 1, &l[l.find(',').unwrap_or(0)..]) } else { l };
-    let text: String = std::iter::once("id,use,hectares,x,y,outline,streets".to_owned()).chain(lines.into_iter().enumerate().map(number)).map(|l| l + "\n").collect();
-    let source = if guess { Source::new(EMPTY, "No map of the real lots was found, so these are open ground beside the streets", Sure::Guess) } else { Source::new(EMPTY, &credits.join(", "), Sure::Counted) };
+    let text: String = std::iter::once("id,use,hectares,x,y,outline,streets".to_owned()).chain(lines.into_iter().map(|l| l.1)).map(|l| l + "\n").collect();
     let map = "Overture Maps Foundation, OpenStreetMap contributors".to_owned();
     credits.push(map);
     Ok((text, credits.join(", "), source))
