@@ -1,16 +1,21 @@
 //! Real places in three dimensions: the Deep Creek school site and what the player makes of it.
 //! Bevy draws the neighborhood ([`scene`]); egui lays the panels over it ([`screens`]).
 
+mod cars;
 mod dock;
+mod houses;
 mod kit;
 mod managers;
 mod menus;
 mod partners;
+mod people;
 mod projects;
+mod roads;
 mod saves;
 mod scene;
 mod screens;
 mod settings;
+mod speed;
 mod surroundings;
 mod town;
 
@@ -29,19 +34,19 @@ use bevy::light::{CascadeShadowConfigBuilder, DirectionalLightShadowMap, NotShad
 use bevy::prelude::*;
 use bevy::render::gpu_readback::{Readback, ReadbackComplete};
 use bevy::render::render_resource::{BlendState, TextureFormat, TextureUsages};
-use bevy::window::{PrimaryWindow, WindowMode, WindowResizeConstraints};
+use bevy::window::{PresentMode, PrimaryWindow, WindowMode, WindowResizeConstraints};
 use bevy::winit::{UpdateMode, WinitSettings};
 use bevy_egui::{EguiContexts, EguiGlobalSettings, EguiPlugin, EguiPrimaryContextPass, PrimaryEguiContext, egui};
 use life_towers::city::CityData;
 use life_towers::site::layout;
-use life_towers::site::map::{Lot, SiteMap};
+use life_towers::site::map::SiteMap;
 use life_towers::site::{Deal, Holding, Outlook, SlumpOdds, Plan, Site, Stage, Village};
 use life_towers::{Sector, business_name};
 
 use super::theme;
 pub use dock::{Layer, Tab};
 pub use menus::Page;
-use kit::{Ink, Kit, Lines, Tint};
+use kit::{Ink, Lines, Tint};
 use scene::{Land, Look, Phase};
 
 /// How much of the sunset the map gets. The key art has all of it, and the map stays clear to play on.
@@ -81,6 +86,8 @@ pub struct Options {
     pub art: bool,
     /// Begin on this screen instead of in the game.
     pub page: Option<Page>,
+    /// Draw for a while, say how long the graphics card took, and quit.
+    pub measure: bool,
 }
 
 /// The camera, circling a point on the ground.
@@ -290,7 +297,7 @@ impl Real {
         let eye = o.look.map_or(Eye::over(site), Eye::new);
         let mut maps = surroundings::Maps::default();
         // A picture is taken once, so it waits for the download.
-        let land = site.lot.as_ref().map(|l| maps.land(&site.city, l, o.screenshot.is_some()));
+        let land = site.lot.as_ref().map(|l| maps.land(&site.city, l, o.screenshot.is_some() || o.measure));
         let (outlook, slump) = (village.venture.outlook(plan), village.venture.slump_odds(plan));
         let status = village.venture.news.last().map_or_else(|| projects::today(site), |n| n.1.clone());
         Real {
@@ -317,7 +324,8 @@ impl Real {
             status,
             seed,
             screen: egui::vec2(1560.0, 960.0),
-            shot: o.screenshot.map(|p| (p, 150)),
+            // A measurement draws the same picture over and over, and keeps none of them.
+            shot: o.screenshot.map(|p| (p, 150)).or(o.measure.then(|| (PathBuf::new(), u32::MAX))),
             places: Vec::new(),
             land,
             home: None,
@@ -509,21 +517,6 @@ struct Away;
 /// Part of the plot, drawn again when the project moves on.
 #[derive(Component, Clone)]
 struct Project;
-#[derive(Component)]
-struct Car {
-    land: Arc<Land>,
-    road: usize,
-    along: f32,
-    speed: f32,
-    back: bool,
-}
-#[derive(Component)]
-struct Walker {
-    from: Vec2,
-    to: Vec2,
-    at: f32,
-    speed: f32,
-}
 
 pub fn run(options: Options) {
     let folder = PathBuf::from("assets/sites").join(options.map.as_deref().unwrap_or(FIRST));
@@ -542,11 +535,12 @@ pub fn run(options: Options) {
         title: format!("Life Towers: {}", if map.name.is_empty() { "Deep Creek" } else { &map.name }),
         resolution: (1560, 960).into(),
         resize_constraints: WindowResizeConstraints { min_width: 1100.0, min_height: 640.0, ..default() },
-        visible: options.screenshot.is_none(),
+        visible: options.screenshot.is_none() && !options.measure,
+        present_mode: if options.measure { PresentMode::AutoNoVsync } else { PresentMode::default() },
         ..default()
     };
     let tour = options.map.as_deref().is_some_and(|p| p != FIRST);
-    let picture = options.screenshot.is_some();
+    let (picture, measure) = (options.screenshot.is_some() || options.art || options.measure, options.measure);
     let listed = options.page == Some(Page::Saved);
     let mut real = Real::new(options);
     if !picture || listed {
@@ -571,6 +565,10 @@ pub fn run(options: Options) {
         }
         real.tour = Some(Tour { name: land.map.name.clone(), credit: land.map.credit.clone(), plot: life_towers::site::map::area(&land.map.plot), ground: real.goal.focus.y });
     }
+    if measure {
+        // Everything on the streets moves, and no days go by.
+        (real.running, real.speed) = (true, 0.0);
+    }
     let mut app = App::new();
     app.add_plugins(DefaultPlugins.set(WindowPlugin { primary_window: Some(window), ..default() }));
     embedded_asset!(app, "ink.wesl");
@@ -582,9 +580,13 @@ pub fn run(options: Options) {
         .insert_resource(real)
         .add_systems(PreStartup, |mut s: ResMut<EguiGlobalSettings>| s.auto_create_primary_context = false)
         .add_systems(Startup, set_up)
-        .add_systems(Update, (build, drive, walk, aim, sun, pace, take_picture, frame, leave))
+        .init_resource::<people::Stroll>()
+        .add_systems(Update, (build, cars::drive, people::walk, aim, sun, pace, take_picture, frame, leave))
         .add_systems(EguiPrimaryContextPass, windows);
     save_at_the_end(&mut app);
+    if measure {
+        speed::add(&mut app);
+    }
     app.run();
 }
 
@@ -611,7 +613,7 @@ fn set_up(
         // Colors come out as they were picked. The outlines need the finer alpha channel of HDR.
         Hdr,
         Tonemapping::None,
-        Lines { wide: if real.art { 1.6 } else { 1.0 } },
+        if real.art { Lines { wide: 1.6, vivid: 1.0 } } else { Lines::default() },
         ShadowFilteringMethod::Hardware2x2,
         Msaa::Off,
         Smaa::default(),
@@ -642,26 +644,14 @@ fn set_up(
     for kit in land.0.surroundings() {
         kit.spawn(&mut commands, &mut meshes, &ink, Home);
     }
-    traffic(&mut commands, &mut meshes, &ink, &land.0, Home);
+    cars::traffic(&mut commands, &mut meshes, &ink, &land.0, Home);
+    let cast = people::cast(&mut meshes);
+    people::neighbors(&mut commands, &cast, &ink, 0.0, &land.0, Home);
+    commands.insert_resource(cast);
     if real.tour.is_some() {
         land.0.border().spawn(&mut commands, &mut meshes, &ink, ());
     }
     commands.insert_resource(Paper(ink));
-}
-
-/// Cars on the main roads.
-fn traffic(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<Ink>, land: &Arc<Land>, part: impl Component + Clone) {
-    let mut r = kit::Dice(4242);
-    let mains: Vec<usize> = (0..land.drives.len()).filter(|&k| land.drives[k].1 && land.drives[k].0.len() > 12).collect();
-    for k in 0..90 {
-        let Some(&road) = mains.get((r.next() * mains.len() as f32) as usize) else { break };
-        let mut kit = Kit::default();
-        scene::car(&mut kit, &Lot::new(0.0, 0.0, 4.4, 1.8, 0.0), 0.0, k * 37 + 5);
-        for shape in kit.shapes.into_values() {
-            let car = Car { land: land.clone(), road, along: r.next(), speed: 11.0 + 7.0 * r.next(), back: k % 2 == 0 };
-            commands.spawn((Mesh3d(meshes.add(shape.mesh())), MeshMaterial3d(ink.clone()), Transform::default(), car, part.clone()));
-        }
-    }
 }
 
 /// What is drawn: the number of a project on a lot of its own and how it looks, or the plots
@@ -679,6 +669,8 @@ fn build(
     real: Res<Real>,
     land: Res<Ground>,
     paper: Res<Paper>,
+    cast: Res<people::Cast>,
+    stroll: Res<people::Stroll>,
     mut meshes: ResMut<Assets<Mesh>>,
     old: Query<Entity, With<Project>>,
     far: Query<Entity, With<Away>>,
@@ -700,9 +692,13 @@ fn build(
             for kit in land.surroundings() {
                 kit.spawn(&mut commands, &mut meshes, &paper.0, Away);
             }
-            traffic(&mut commands, &mut meshes, &paper.0, land, Away);
+            cars::traffic(&mut commands, &mut meshes, &paper.0, land, Away);
+            people::neighbors(&mut commands, &cast, &paper.0, stroll.time(), land, Away);
         }
         *around = here.cloned();
+        // What stands on the lot has to fit the new ground. A saved game can also open on another lot
+        // that is just as far along.
+        *shown = None;
     }
     let scene = if away { Scene::Lot(real.village.number, Box::new(real.look(&real.village))) } else { Scene::Home(Box::new(real.looks())) };
     if shown.as_ref() == Some(&scene) {
@@ -730,61 +726,12 @@ fn build(
             vec![(look, school), (corner, lot)]
         }
     };
-    let mut r = kit::Dice(99);
+    let ground = real.land.as_ref().unwrap_or(&land.0);
     for (look, site) in places {
         let warmth = real.holding.projects(&real.village).into_iter().find(|v| v.venture.site.id == site.id).map_or(1.0, |v| v.venture.warmth());
-        let let_shops = look.shops.iter().filter(|s| s.is_some()).count();
-        let crowd = match look.phase {
-            Phase::Done => let_shops as f32 * 2.4 * warmth as f32,
-            _ if look.plaza => 24.0,
-            _ => 0.0,
-        };
-        let ground = look.plan.layout(site);
-        for k in 0..crowd as u32 {
-            let mut kit = Kit::default();
-            scene::person(&mut kit, k + 1);
-            let mut spot = || {
-                let front = ground.shops[ground.shops.len() - 1];
-                let l = if r.next() < 0.6 { ground.plaza } else { Lot { at: front.point(0.0, front.deep / 2.0 + 1.2), deep: 1.6, ..front } };
-                let p = l.point(l.long * (r.next() - 0.5), l.deep * (r.next() - 0.5));
-                Vec2::new(p[0], p[1])
-            };
-            let (from, to) = (spot(), spot());
-            // Nobody walks through a building.
-            let to = if from.distance(to) > 60.0 { from + Vec2::new(4.0, 2.0) } else { to };
-            for shape in kit.shapes.into_values() {
-                commands.spawn((Mesh3d(meshes.add(shape.mesh())), MeshMaterial3d(paper.0.clone()), Transform::default(), Walker { from, to, at: r.next(), speed: 0.9 + 0.6 * r.next() }, Project));
-            }
-        }
+        people::crowd(&mut commands, &cast, &paper.0, stroll.time(), ground, site, look, warmth as f32, Project);
     }
     *shown = Some(scene);
-}
-
-fn drive(real: Res<Real>, time: Res<Time>, mut cars: Query<(&mut Car, &mut Transform)>) {
-    let dt = if real.running { time.delta_secs().min(0.1) } else { 0.0 };
-    for (mut c, mut t) in &mut cars {
-        let land = c.land.clone();
-        let line = &land.drives[c.road].0;
-        let length = 8.0 * (line.len() - 1) as f32;
-        c.along = (c.along + c.speed * dt / length).fract();
-        let s = if c.back { 1.0 - c.along } else { c.along } * (line.len() - 1) as f32;
-        let k = (s as usize).min(line.len() - 2);
-        let ahead = (line[k + 1] - line[k]).normalize_or(Vec3::X) * if c.back { -1.0 } else { 1.0 };
-        let right = ahead.cross(Vec3::Y).normalize_or_zero();
-        t.translation = line[k].lerp(line[k + 1], s - k as f32) + right * if land.map.drive_left { -2.4 } else { 2.4 } + Vec3::Y * 0.02;
-        t.rotation = Quat::from_rotation_y((-ahead.z).atan2(ahead.x));
-    }
-}
-
-fn walk(real: Res<Real>, land: Res<Ground>, time: Res<Time>, mut people: Query<(&mut Walker, &mut Transform)>) {
-    let dt = if real.running { time.delta_secs().min(0.1) } else { 0.0 };
-    for (mut w, mut t) in &mut people {
-        w.at = (w.at + dt * w.speed / (2.0 * w.from.distance(w.to)).max(1.0)).fract();
-        let (k, d) = if w.at < 0.5 { (2.0 * w.at, w.to - w.from) } else { (2.0 - 2.0 * w.at, w.from - w.to) };
-        let p = w.from.lerp(w.to, k);
-        t.translation = kit::at([p.x, p.y], real.land.as_ref().unwrap_or(&land.0).surface([p.x, p.y]) + 0.25 + 0.03 * (k * w.from.distance(w.to) * 4.0).sin().abs());
-        t.rotation = Quat::from_rotation_y(d.y.atan2(d.x));
-    }
 }
 
 fn aim(real: Res<Real>, mut camera: Query<&mut Transform, With<Camera3d>>) {

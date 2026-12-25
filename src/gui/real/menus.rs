@@ -439,7 +439,7 @@ impl Real {
         let (x, w) = (EDGE + left + GAP, s.w - 2.0 * EDGE - left - GAP);
         let (upper, half) = (0.495 * (high - GAP), 0.5 * (w - GAP));
         let tall = s.rect(EDGE, EDGE, left, high);
-        s.picture(self.menus.art(&ctx, "site.jpg"), tall, [0.36, 0.3], 1.16);
+        s.picture(self.menus.art(&ctx, "site.jpg"), tall, [0.84, 0.5], 1.0);
         s.picture(self.menus.art(&ctx, "shops.jpg"), s.rect(x, EDGE, w, upper), [0.5, 0.62], 1.0);
         let y = EDGE + upper + GAP;
         s.picture(self.menus.art(&ctx, "homes.jpg"), s.rect(x, y, half, high - upper - GAP), [0.22, 0.5], 1.0);

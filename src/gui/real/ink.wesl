@@ -2,9 +2,10 @@
 // and lilac haze in the distance. How strong all of that is comes from `drama`: full for key art,
 // and less while playing, so that the map stays easy to read.
 //
-// The alpha channel of a corner says which surface it belongs to, before the decimal point, and
-// what kind of thing it is, after it (`Mat::touch` in `kit.rs`). The alpha channel that comes out
-// carries what `lines.wesl` needs: the surface, and after the point how far away it is.
+// The alpha channel of a corner says which surface it belongs to, before the decimal point, and in
+// sixteenths after it what it is made of (`Mat::touch` in `kit.rs`), plus 8 for something drawn in
+// detail. The alpha channel that comes out carries what `lines.wesl` needs: the surface, and after
+// the point how far away it is.
 
 import bevy_pbr::render::{
     forward_io::VertexOutput,
@@ -20,6 +21,20 @@ struct Paint {
 
 // Metres at which the distance runs out. `lines.wesl` has the same figure.
 const REACH: f32 = 1600.0;
+// Metres within which things in detail have lines inside them, and the number for those without.
+const DETAIL: f32 = 75.0;
+const SMALL: f32 = 63.0;
+// The number in between, for a few metres. No line is drawn from one to the next.
+const ENDS: f32 = 62.0;
+
+// What a surface is made of.
+const BRICK: u32 = 1u;
+const BOARDS: u32 = 2u;
+const SHINGLE: u32 = 3u;
+const GLASS: u32 = 4u;
+const LEAVES: u32 = 5u;
+const LIGHT: u32 = 6u;
+const PAVING: u32 = 7u;
 
 // The palette of this place, in linear light. Another city would have one of its own.
 const SUN: vec3<f32> = vec3<f32>(1.75, 1.16, 0.70);
@@ -66,6 +81,39 @@ fn sky(way: vec3<f32>, sun: vec3<f32>) -> vec3<f32> {
     return mix(c, BLUE, calm * (0.45 + 0.5 * smoothstep(0.0, 0.4, up)));
 }
 
+// The marks a painter would put on a surface to say what it is made of: some of the bricks, not all.
+// They go away where they would be finer than the brush. `pixel` is how much of the world one covers.
+fn marks(stuff: u32, place: vec3<f32>, n: vec3<f32>, pixel: f32) -> f32 {
+    let along = normalize(vec3<f32>(n.z, 0.0, -n.x) + vec3<f32>(1e-5, 0.0, 0.0));
+    let u = dot(place, along);
+    // The way up a wall or a roof.
+    let v = place.y / max(sqrt(1.0 - n.y * n.y), 0.05);
+    if (stuff == BRICK) {
+        let row = floor(v / 0.24);
+        let x = u / 0.66 + 0.5 * (row - 2.0 * floor(row / 2.0));
+        let inside = step(0.05, fract(x)) * step(fract(x), 0.95) * step(0.12, fract(v / 0.24));
+        let one = hash(vec3<f32>(floor(x), row, 3.0));
+        let some = smoothstep(0.38, 0.62, noise(place * 0.55));
+        return inside * (0.20 * step(one, 0.10) - 0.24 * step(0.80, one)) * some * smoothstep(1.2, 3.5, 0.24 / pixel);
+    }
+    if (stuff == BOARDS && abs(n.y) < 0.5) {
+        return -0.20 * step(fract(v / 0.30), 0.16) * smoothstep(2.5, 7.0, 0.30 / pixel);
+    }
+    if (stuff == SHINGLE && n.y < 0.985) {
+        let row = floor(v / 0.50);
+        let one = hash(vec3<f32>(floor(u / 0.85 + 0.5 * (row - 2.0 * floor(row / 2.0))), row, 5.0));
+        let edge = step(fract(v / 0.50), 0.14);
+        return ((one - 0.5) * 0.20 - 0.16 * edge) * smoothstep(2.0, 6.0, 0.50 / pixel);
+    }
+    if (stuff == PAVING) {
+        let slab = place.xz / 1.4;
+        let one = hash(vec3<f32>(floor(slab), 9.0));
+        let gap = 1.0 - step(0.05, fract(slab.x)) * step(0.05, fract(slab.y));
+        return ((one - 0.5) * 0.10 - 0.13 * gap) * smoothstep(8.0, 22.0, 1.4 / pixel);
+    }
+    return 0.0;
+}
+
 @fragment
 fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let view = view_bindings::view;
@@ -73,8 +121,12 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let far = distance(view.world_position, place);
     let look = (place - view.world_position) / far;
     let sun = view_bindings::lights.directional_lights[0].direction_to_light;
-    let number = floor(in.color.a);
-    let kind = fract(in.color.a);
+    let code = u32(floor(fract(in.color.a) * 16.0));
+    let stuff = code & 7u;
+    var number = floor(in.color.a);
+    if (code >= 8u && far > DETAIL) {
+        number = select(SMALL, ENDS, far < DETAIL + 4.0);
+    }
     let away = 0.9 * clamp(far / REACH, 0.0, 1.0);
 
     if (number == 7.0) {
@@ -90,8 +142,9 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     }
 
     var n = normalize(in.world_normal);
-    let leaves = kind > 0.3 && kind < 0.5;
-    let glow = kind > 0.5;
+    let leaves = stuff == LEAVES;
+    let glow = stuff == LIGHT;
+    let pixel = far * 2.0 / (view.clip_from_view[1][1] * view.viewport.w);
     var c = in.color.rgb;
 
     // Leaves: a ragged edge, and dabs of light and dark.
@@ -132,6 +185,7 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let patch_ = noise(place * 0.045);
     let calm = smoothstep(900.0, 200.0, far);
     c *= 1.0 + (stroke - 0.5) * 0.22 * calm + (patch_ - 0.5) * 0.34;
+    c *= 1.0 + marks(stuff, place, n, pixel);
     if (number == 1.0 || number == 2.0) {
         // Grass goes dry in places.
         c = mix(c, c * vec3<f32>(1.5, 0.98, 0.70), 0.7 * smoothstep(0.45, 0.8, patch_));
@@ -153,8 +207,16 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         out = mix(c * mix(fill * 1.6, warm * 0.6, open), held, bend);
         out += PEACH * smoothstep(0.17, 0.30, ripple) * 0.35 * paint.drama * open;
     } else if (glow) {
-        // Brighter toward the top of the pane, where the lamp is.
-        out = c * (0.95 + 0.35 * noise(place * 0.8));
+        // Uneven, as if somebody is in there.
+        out = c * (0.80 + 0.55 * noise(place * vec3<f32>(1.3, 0.9, 1.3)));
+    } else if (stuff == GLASS && abs(n.y) < 0.8) {
+        // Panes hold a bit of the sky, in slanted strokes.
+        let back = reflect(look, n);
+        let held = sky(normalize(vec3<f32>(back.x, abs(back.y) + 0.08, back.z)), sun);
+        let slant = fract((place.x + place.z) * 0.42 + place.y * 0.55);
+        let stroke_ = smoothstep(0.10, 0.16, slant) * smoothstep(0.42, 0.36, slant) + smoothstep(0.50, 0.55, slant) * smoothstep(0.66, 0.61, slant);
+        let glint = 0.16 + 0.34 * stroke_ * smoothstep(2.0, 6.0, 0.5 / pixel) + 0.35 * pow(1.0 - clamp(-dot(look, n), 0.0, 1.0), 3.0);
+        out = mix(out, held, glint);
     } else {
         // A warm rim where the sun comes from behind.
         let rim = pow(1.0 - clamp(-dot(n, look), 0.0, 1.0), 3.0) * clamp(dot(look, sun) + 0.35, 0.0, 1.0);
