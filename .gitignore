@@ -1,6 +1,7 @@
 target/
 config/user.toml
 config/settings.toml
+/saves/
 .DS_Store
 .codemap/
 .claude/settings.local.json

@@ -16,7 +16,7 @@
 //! out before the bank takes the project.
 
 use rayon::prelude::*;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use super::partners::{Circle, Who};
 use super::plan::{Budget, Plan, Site};
@@ -33,7 +33,7 @@ pub const PATIENCE: u32 = 90;
 pub const INFLATION: f64 = 0.025;
 
 /// Everybody whose money moves. What one account loses another gains.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum Account {
     /// The player's holding company.
     Holding,
@@ -56,7 +56,36 @@ pub enum Account {
 
 const ACCOUNTS: usize = Account::Outside as usize + 1;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+impl Account {
+    const ALL: [Account; ACCOUNTS] = [
+        Account::Holding, Account::Development, Account::Management, Account::Project, Account::Investors, Account::Bank,
+        Account::City, Account::Builders, Account::Bills, Account::Customers, Account::Taxes, Account::Outside,
+    ];
+}
+
+/// Accounts are saved by name, so an account that is added later does not mix up old games.
+mod by_name {
+    use std::collections::BTreeMap;
+
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    use super::{ACCOUNTS, Account};
+    use crate::world::Money;
+
+    pub fn serialize<S: Serializer>(sums: &[Money; ACCOUNTS], s: S) -> Result<S::Ok, S::Error> {
+        s.collect_map(Account::ALL.iter().map(|&a| (a, sums[a as usize])))
+    }
+
+    pub fn deserialize<'a, D: Deserializer<'a>>(d: D) -> Result<[Money; ACCOUNTS], D::Error> {
+        let mut sums = [0; ACCOUNTS];
+        for (a, sum) in BTreeMap::<Account, Money>::deserialize(d)? {
+            sums[a as usize] = sum;
+        }
+        Ok(sums)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum Stage {
     /// Drawing up a proposal.
     Planning,
@@ -99,7 +128,7 @@ impl Stage {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Loan {
     pub limit: Money,
     pub owed: Money,
@@ -117,7 +146,7 @@ pub struct Loan {
 }
 
 /// The project owes money it does not have.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Trouble {
     pub since: u32,
     /// The day the bank takes over.
@@ -127,7 +156,7 @@ pub struct Trouble {
 }
 
 /// Something being built after opening day. The rest of the village stays open meanwhile.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Addition {
     /// The whole village once this is finished.
     pub plan: Plan,
@@ -174,7 +203,7 @@ pub struct Quote {
 }
 
 /// What somebody has put into the project and is still owed.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Stake {
     pub paid_in: Money,
     /// Capital not yet returned.
@@ -185,7 +214,7 @@ pub struct Stake {
 }
 
 /// One month of the project's life, for the charts.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
 pub struct Month {
     pub day: u32,
     /// Everything the player has got out of the project so far, less what they put in.
@@ -198,7 +227,7 @@ pub struct Month {
 }
 
 /// What the shops did today.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
 pub struct ShopDay {
     /// Rent that came in, less what the owner spent on the shops.
     pub net: Money,
@@ -256,8 +285,9 @@ impl std::fmt::Display for Refusal {
 
 type Outcome = Result<(), Refusal>;
 
-#[derive(Clone)]
+#[derive(Clone, Serialize, Deserialize)]
 pub struct Venture {
+    #[serde(deserialize_with = "super::saved::site")]
     pub site: &'static Site,
     pub seed: u64,
     pub day: u32,
@@ -268,6 +298,7 @@ pub struct Venture {
     pub left: u32,
     pub plan: Plan,
     pub budget: Budget,
+    #[serde(with = "by_name")]
     accounts: [Money; ACCOUNTS],
     pub you: Stake,
     pub investors: Stake,
@@ -333,6 +364,7 @@ pub struct Venture {
     /// The most the player and the investors have promised to put in, once there is a loan.
     promised: Option<Money>,
     /// Bills that could not be paid, by who is waiting for the money.
+    #[serde(with = "by_name")]
     behind: [Money; ACCOUNTS],
     pub trouble: Option<Trouble>,
     /// What the player has put in beyond what was promised.

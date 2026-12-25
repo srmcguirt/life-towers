@@ -133,7 +133,7 @@ impl Real {
     }
 
     /// Show the project that has just come on screen.
-    fn arrive(&mut self) {
+    pub fn arrive(&mut self) {
         let v = &self.village.venture;
         self.site = v.site;
         let was_home = self.land.as_ref().zip(self.home.as_ref()).is_some_and(|(a, b)| Arc::ptr_eq(a, b));
@@ -151,7 +151,12 @@ impl Real {
         if v.site.lot.is_some() || !was_home {
             self.eye = self.goal;
         }
-        self.status = v.news.last().map_or(format!("This is {} today. Choose a plan, then make an offer.", v.site.address), |n| n.1.clone());
+        self.status = match v.news.last() {
+            None => format!("This is {} today. Choose a plan, then make an offer.", v.site.address),
+            Some((day, text)) if v.day <= day + 30 => text.clone(),
+            // Older news may not be true any more.
+            Some(_) => String::new(),
+        };
     }
 }
 
@@ -161,6 +166,16 @@ mod tests {
     use super::*;
     use egui_kittest::Harness;
     use egui_kittest::kittest::Queryable;
+
+    #[test]
+    fn news_is_only_told_again_while_it_is_new() {
+        let mut real = Real::new(Options { seed: Some(5), until: Some("building".into()), ..Default::default() });
+        real.arrive();
+        assert_eq!(Some(&real.status), real.village.venture.news.last().map(|n| &n.1));
+        real.village.venture.day += 31;
+        real.arrive();
+        assert_eq!(real.status, "");
+    }
 
     #[test]
     fn a_player_can_buy_a_second_lot_and_switch_between_projects() {

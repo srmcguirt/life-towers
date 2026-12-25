@@ -342,7 +342,7 @@ fn across(l: &Lot, r: &mut Dice, sides: [f32; 2]) -> Vec<Point> {
 }
 
 /// A few of the neighbors, out along their own streets.
-pub fn neighbors(commands: &mut Commands, cast: &Cast, ink: &Handle<Ink>, land: &Land, part: impl Bundle + Clone) {
+pub fn neighbors(commands: &mut Commands, cast: &Cast, ink: &Handle<Ink>, time: f32, land: &Land, part: impl Bundle + Clone) {
     let mut r = Dice(717);
     let near: Vec<&Vec<Vec3>> = land.drives.iter().filter(|d| !d.main).map(|d| &d.line).filter(|l| l.iter().any(|p| p.length() < 420.0)).collect();
     for k in 0..if near.is_empty() { 0 } else { 34 } {
@@ -351,7 +351,7 @@ pub fn neighbors(commands: &mut Commands, cast: &Cast, ink: &Handle<Ink>, land: 
         // There is no sidewalk on a bridge, so they turn around before it.
         let some: Vec<Point> = line[from.min(line.len() - 2)..].iter().take(16).map(|p| ([p.x, -p.z], p.y)).take_while(|&(p, y)| y - land.surface(p) < 0.5).map(|p| p.0).collect();
         let side = if r.next() < 0.5 { 3.0 } else { -3.0 };
-        spawn(commands, ink, 0.0, Walker::new(path(land, &some, side, 0.42), r.next(), 1.0 + 0.4 * r.next(), &cast.passers[(k * 3 + 2) % cast.passers.len()]), part.clone());
+        spawn(commands, ink, time, Walker::new(path(land, &some, side, 0.42), r.next(), 1.0 + 0.4 * r.next(), &cast.passers[(k * 3 + 2) % cast.passers.len()]), part.clone());
     }
 }
 

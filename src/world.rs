@@ -1,5 +1,7 @@
 //! Persistent building grid, dense business columns and the money ledger.
 
+use serde::{Deserialize, Serialize};
+
 use crate::config::{NS, SimConfig};
 use crate::evolve::Lineage;
 use crate::fields::{ElevatorState, TravelKernel};
@@ -30,7 +32,7 @@ pub fn credits(m: Money) -> f64 {
 }
 
 #[repr(u8)]
-#[derive(Copy, Clone, PartialEq, Eq, Debug, Hash)]
+#[derive(Copy, Clone, PartialEq, Eq, Debug, Hash, Serialize, Deserialize)]
 pub enum Sector {
     RetailLobby = 0,
     TechStartup = 1,
@@ -79,7 +81,7 @@ impl Sector {
 }
 
 /// Heritable operating traits ("business DNA").
-#[derive(Copy, Clone, Debug, PartialEq)]
+#[derive(Copy, Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Traits {
     /// Highest rent-to-revenue ratio the firm tolerates before it looks to move.
     pub rent_tolerance: f32,
@@ -143,7 +145,7 @@ impl Health {
 }
 
 /// Dense SoA storage for active businesses (length == active count).
-#[derive(Default, Clone)]
+#[derive(Default, Clone, Serialize, Deserialize)]
 pub struct BusinessSoA {
     pub suite_idx: Vec<u32>,
     pub sector: Vec<Sector>,
@@ -303,7 +305,7 @@ impl BusinessSoA {
 }
 
 /// Every account money can sit in. `external_*` count what crossed the city boundary.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Ledger {
     /// The player's bank account.
     pub player: Money,
@@ -379,7 +381,9 @@ impl std::fmt::Display for ActionError {
 }
 
 /// Persistent physical building grid + continuous utility/market fields.
+#[derive(Serialize, Deserialize)]
 pub struct TowerWorld {
+    #[serde(deserialize_with = "crate::site::saved::config")]
     pub cfg: SimConfig,
     pub num_towers: usize,
     pub floors: usize,
@@ -460,7 +464,9 @@ pub struct TowerWorld {
 
     pub stats: TickStats,
     /// Wall-clock nanoseconds spent in each of the four phases, summed over all ticks.
+    #[serde(skip)]
     pub phase_nanos: [u64; 4],
+    #[serde(skip)]
     pub(crate) ws: Workspace,
 }
 

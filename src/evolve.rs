@@ -19,6 +19,8 @@
 //! code scores a trait. Businesses that carry the wrong ones for their time and place go
 //! under, and the ones left are copied.
 
+use serde::{Deserialize, Serialize};
+
 use crate::rng::{self, Stream};
 use crate::world::{Health, Money, TowerWorld, Traits, cents, credits};
 
@@ -38,7 +40,7 @@ pub const TRAIT_NAMES: [(&str, &str, &str); NUM_TRAITS] = [
 pub const TRAIT_RANGE: [(f32, f32); NUM_TRAITS] = [(0.05, 1.0), (0.7, 1.4), (0.7, 1.4), (0.1, 0.9), (0.4, 2.5), (0.05, 1.0)];
 
 /// The last thing a business changed about itself.
-#[derive(Copy, Clone, Debug, PartialEq)]
+#[derive(Copy, Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Lesson {
     pub day: u64,
     /// Index into [`TRAIT_NAMES`].
@@ -49,7 +51,7 @@ pub struct Lesson {
 }
 
 /// Where a business comes from and what it has picked up since.
-#[derive(Copy, Clone, Debug, Default, PartialEq)]
+#[derive(Copy, Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Lineage {
     /// The business whose ways its founder brought along.
     pub parent: Option<u64>,

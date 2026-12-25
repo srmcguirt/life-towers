@@ -54,6 +54,28 @@ fn level_of(map: &SiteMap, water: usize) -> f32 {
 }
 
 /// The height of the water at a point, if there is any.
+fn halfway(w: &[Point]) -> Point {
+    [(w[0][0] + w[1][0]) / 2.0, (w[0][1] + w[1][1]) / 2.0]
+}
+
+/// Points at most eight metres apart along a piece of a road, without the last one.
+fn steps(w: &[Point]) -> impl Iterator<Item = Point> + use<> {
+    let (a, b) = (w[0], w[1]);
+    let n = ((b[0] - a[0]).hypot(b[1] - a[1]) / 8.0).ceil().max(1.0);
+    (0..n as usize).map(move |k| k as f32 / n).map(move |t| [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])])
+}
+
+/// The map may still have a road across a lot. It is cut in short pieces, so that only what is on the
+/// lot is left out. A street that only touches the edge stays whole.
+fn cut_roads(map: &mut SiteMap) {
+    let edge: Vec<Point> = map.plot.iter().chain(map.plot.first()).copied().collect();
+    let deep = |p: Point| inside(p, &map.plot) && layout::along(p, &edge) > 4.0;
+    for r in &mut map.roads {
+        let last = r.line.last().copied();
+        r.line = r.line.windows(2).flat_map(|w| if steps(w).any(deep) { steps(w).collect() } else { vec![w[0]] }).chain(last).collect();
+    }
+}
+
 fn water_at(map: &SiteMap, p: Point) -> Option<f32> {
     map.water.iter().position(|w| inside(p, w)).map(|k| level_of(map, k))
 }
@@ -74,7 +96,10 @@ impl Land {
         Land::make(map, None)
     }
 
-    fn make(map: SiteMap, lot: Option<Ground>) -> Land {
+    fn make(mut map: SiteMap, lot: Option<Ground>) -> Land {
+        if lot.is_some() {
+            cut_roads(&mut map);
+        }
         let side = (2.0 * map.half / STEP) as usize + 1;
         let g = &map.ground;
         let sample = |x: f32, y: f32| {
@@ -151,14 +176,10 @@ impl Land {
             if !main && r.kind != "residential" {
                 continue;
             }
-            // Around a lot, nobody drives where the road is not drawn, such as across the lot.
+            // Nobody drives across a lot.
             let pieces: Vec<&[Point]> = r.line.windows(2).collect();
-            for run in pieces.split(|w| self.lot.is_some() && !self.shown(w)) {
-                let mut points: Vec<Point> = Vec::new();
-                for w in run {
-                    let n = ((w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]) / 8.0).ceil().max(1.0) as usize;
-                    points.extend((0..n).map(|k| k as f32 / n as f32).map(|t| [w[0][0] + t * (w[1][0] - w[0][0]), w[0][1] + t * (w[1][1] - w[0][1])]));
-                }
+            for run in pieces.split(|w| self.on_lot(w)) {
+                let mut points: Vec<Point> = run.iter().flat_map(|w| steps(w)).collect();
                 points.extend(run.last().map(|w| w[1]));
                 points.retain(|p| p[0].abs() < self.map.half - 5.0 && p[1].abs() < self.map.half - 5.0);
                 points.dedup_by(|a, b| (a[0] - b[0]).hypot(a[1] - b[1]) < 0.1);
@@ -325,13 +346,18 @@ impl Land {
     }
 
     /// Is this piece of a road drawn on the ground? It is not at the edge of the map, nor where a
-    /// bridge carries it over water. A lot is empty, so a path across one is either old or on the
-    /// wrong side of its edge.
+    /// bridge carries it over water, nor across a lot.
     pub fn shown(&self, w: &[Point]) -> bool {
         let edge = self.map.half - 5.0;
-        let middle = [(w[0][0] + w[1][0]) / 2.0, (w[0][1] + w[1][1]) / 2.0];
+        let middle = halfway(w);
         let off = |p: Point| p[0].abs() > edge || p[1].abs() > edge || self.lot.is_none() && self.wet(p);
-        ![w[0], w[1], middle].into_iter().any(off) && (self.lot.is_none() || !inside(middle, &self.map.plot))
+        ![w[0], w[1], middle].into_iter().any(off) && !self.on_lot(w)
+    }
+
+    /// Does this piece of a road cross a lot from the city map? The lot is empty, so the road is
+    /// either old or on the wrong side of the edge.
+    fn on_lot(&self, w: &[Point]) -> bool {
+        self.lot.is_some() && inside(halfway(w), &self.map.plot)
     }
 
     /// The same on the map around the first site.
@@ -1625,17 +1651,25 @@ mod tests {
         }
     }
 
-    /// The map may still have a road across a lot. It is not drawn, so cars turn around at the edge.
+    /// The map may still have a road across a lot. It is not drawn there, and cars turn around at the
+    /// edge, however far apart the points of the road are.
     #[test]
     fn nobody_drives_across_a_lot() {
         let site = super::super::tests::made_up(LotUse::Shops);
         let lot = site.lot.as_ref().unwrap();
-        let mut map = Land::of_lot(lot).map.clone();
-        map.roads.push(Road { line: vec![[-200.0, 50.0], [-10.0, 50.0], [80.0, 50.0], [200.0, 50.0]], kind: "secondary".into(), name: None, lanes: None });
-        assert_eq!(Land::new(map.clone()).drives.len(), 1);
-        let land = Land::around(lot, map);
-        assert_eq!(land.drives.len(), 2);
-        assert!(land.drives.iter().flat_map(|d| &d.line).all(|p| !inside([p.x, -p.z], &land.map.plot)));
+        let map = Land::of_lot(lot).map.clone();
+        for line in [vec![[-200.0, 50.0], [-10.0, 50.0], [80.0, 50.0], [200.0, 50.0]], vec![[-390.0, 50.0], [200.0, 50.0]], vec![[-300.0, 40.0], [35.0, 50.0], [390.0, 60.0]]] {
+            let mut map = map.clone();
+            map.roads.push(Road { line, kind: "secondary".into(), name: None, lanes: None });
+            assert_eq!(Land::new(map.clone()).drives.len(), 1);
+            let land = Land::around(lot, map);
+            let [west, east] = &land.drives[..] else { panic!("{} drives", land.drives.len()) };
+            // Half a short piece can lie across the edge.
+            let (west, east) = (west.line.last().unwrap().x, east.line[0].x);
+            assert!((-10.0..=4.0).contains(&west) && (66.0..=80.0).contains(&east), "{west} {east}");
+            let road = land.map.roads.last().unwrap();
+            assert!(road.line.windows(2).filter(|w| land.shown(w)).all(|w| w[1][0] <= west + 0.01 || w[0][0] >= east - 0.01));
+        }
     }
 
     /// A hilly place abroad: ponds lie at their own height, and the plot is dry land.

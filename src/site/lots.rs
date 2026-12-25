@@ -8,7 +8,7 @@
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use super::layout::{ALLEY, BESIDE, HOME, Layout, ROAD, STALL, WALK, along};
 use super::map::{Lot, Point, inside};
@@ -75,7 +75,7 @@ impl std::fmt::Display for No {
 }
 
 /// How the lot is filled.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 enum Fit {
     /// Buildings side by side behind each parking aisle.
     Shops { aisles: u32, abreast: u32, long: f32, deep: f32 },
@@ -84,7 +84,7 @@ enum Fit {
 }
 
 /// A lot and the part of it that can be built on. Points are in metres from the middle of the lot.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Ground {
     pub id: String,
     /// Kilometres from the middle of the city.
