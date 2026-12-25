@@ -13,12 +13,13 @@ downloaded is kept in target/country-cache:
 * names, codes and currencies: GeoNames (CC BY 4.0)
 * what people in the middle have to live on: World Bank, Poverty and Inequality Platform (CC BY 4.0). Where
   that is unknown, 35% of what the country makes per head, about as in rich countries where it is known. The column `guess` says so.
-* prices, exchange rates, work and age: World Bank, World Development Indicators (CC BY 4.0)
+* prices, exchange rates, work and age: World Bank, World Development Indicators (CC BY 4.0). Where prices are
+  unknown, as is usual in countries that make as much per head: the richer the country, the dearer it is
 * people in a household: United Nations, Household Size and Composition 2022 (CC BY 3.0 IGO)
 * company tax: Tax Foundation, Corporate Tax Rates by Country (CC BY-NC 4.0, so only the rate is used)
 * which side people drive on, and whether land is sold by the acre: common knowledge, listed below
 """
-import csv, html, io, json, pathlib, re, time, urllib.request
+import csv, html, io, json, math, pathlib, re, statistics, time, urllib.request
 
 import openpyxl
 
@@ -84,6 +85,12 @@ def main():
         if len(c) == 9 and re.fullmatch(r"[A-Z]{3}", c[0]) and re.fullmatch(r"[\d.]+%", c[3]):
             taxes[c[0]] = float(c[3][:-1]) / 100
 
+    # How dear local goods are next to the United States. Official exchange rates can be far from real ones.
+    level = lambda ppp, rate: min(max(ppp / rate, 0.15), 1.4)
+    both = [c for c in known["ppp"] if known["rate"].get(c) and known["made"].get(c)]
+    trend = statistics.linear_regression([math.log(known["made"][c]) for c in both], [math.log(level(known["ppp"][c], known["rate"][c])) for c in both])
+    usual = lambda made: math.exp(trend.intercept + trend.slope * math.log(made))
+
     euro = known["rate"]["DEU"]
     rows = []
     for line in files["countries.txt"].decode().splitlines():
@@ -96,13 +103,12 @@ def main():
             continue
         if code == "BG":  # It took the euro in 2026. Its prices are given in euros already, and its exchange rate is not.
             money, rate = "EUR", rate / 1.95583
-        # How dear local goods are next to the United States. Official exchange rates can be far from real ones.
-        level = min(max((ppp or 0.6 * rate) / rate, 0.15), 1.4)
+        dear = level(ppp or usual(made) * rate, rate)
         home = sizes.get(number, 3.5)
         each = medians.get(code3)
-        income = each * 365 * SINCE * level if each else 0.35 * made
+        income = each * 365 * SINCE * dear if each else 0.35 * made
         young, work = known["young"].get(code3, 25.0), known["work"].get(code3, 57.0)
-        rows.append((code, code3, name, SIGNS.get(money, money + " "), round(euro if money == "EUR" else rate, 5), int(code in LEFT), "acres" if code in ACRES else "hectares", round(home, 2), round(income * home), int(not each), round(level, 3), round(work / 100 * (1 - young / 100), 3), taxes.get(code3, 0.25)))
+        rows.append((code, code3, name, SIGNS.get(money, money + " "), round(euro if money == "EUR" else rate, 5), int(code in LEFT), "acres" if code in ACRES else "hectares", round(home, 2), round(income * home), int(not each), round(dear, 3), round(work / 100 * (1 - young / 100), 3), taxes.get(code3, 0.25)))
     out = ROOT / "data/countries.csv"
     with open(out, "w", newline="") as f:
         csv.writer(f, lineterminator="\n").writerows([("code", "code3", "name", "money", "rate", "left", "land", "household", "income", "guess", "level", "working", "tax"), *sorted(rows)])

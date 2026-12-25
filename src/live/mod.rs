@@ -24,7 +24,7 @@ use crate::city::{CityData, Land, Zone};
 use crate::config::NS;
 use crate::site::map::Point;
 use crate::site::overture::Atlas;
-use names::Town;
+use names::{Town, Towns};
 
 mod census;
 mod lots;
@@ -186,15 +186,28 @@ pub struct Found {
 
 const LOTS: &str = "lots.csv";
 const ABOUT: &str = "about.json";
+/// Whom to thank for a list of lots that was made for a city that comes with the game.
+const THANKS: &str = "credit.txt";
 /// In the order they are written. The last one says that all of them are there.
 const FILES: [&str; 4] = [LOTS, "prices.toml", "city.json", ABOUT];
 
+/// What the source of the empty lots is about.
+const EMPTY: &str = "Empty lots";
+
 impl Found {
+    /// Do its lots come from land records? Otherwise they are open ground on the map.
+    pub fn has_real_lots(&self) -> bool {
+        self.about.from.iter().any(|s| s.what == EMPTY && s.sure == Sure::Counted)
+    }
+
     /// A city from the text of its files. Whatever is wrong with them is found here, not in the middle of a game.
     pub fn read(slug: &str, city: &str, prices: &str, about: &str) -> Result<Found, String> {
         let mut all: toml::Table = toml::from_str(prices).map_err(|e| e.to_string())?;
         let Some(toml::Value::Table(lots)) = all.remove("lots") else { return Err("there are no rules for its lots".into()) };
         let found = Found { slug: slug.to_owned(), data: CityData::read(city)?, about: serde_json::from_str(about).map_err(|e| e.to_string())?, prices: all, lots };
+        if !found.data.zones.iter().any(|z| z.inside) {
+            return Err("it has no neighborhoods".into());
+        }
         crate::site::lots::check(&found)?;
         Ok(found)
     }
@@ -335,7 +348,7 @@ pub fn find_from(home: &Path, town: &Town, census: bool, say: Say) -> Result<&'s
     let (sheet, local, mut from) = if census && town.country[0] == "US" {
         census::town(&web, town, year, say).or_else(|e| {
             eprintln!("Nothing from the Census Bureau: {e}");
-            say("The Census Bureau does not answer, so maps of the world stand in for it");
+            say("The census has too little about this town, so maps of the world stand in for it");
             anywhere()
         })?
     } else {
@@ -357,11 +370,25 @@ pub fn find_from(home: &Path, town: &Town, census: bool, say: Say) -> Result<&'s
     Ok(&know(found, home).slug)
 }
 
+/// A city by the name of its folder, or else by the name of the town, such as "Boise, Idaho". One that is not known
+/// yet is made.
+pub fn any(name: &str, say: Say) -> Result<&'static str, String> {
+    let home = Path::new(HOME);
+    look_in(home);
+    let known = CityData::all().iter().map(|c| c.0).chain(all().into_iter().map(|c| c.0)).find(|c| *c == name);
+    known.map_or_else(|| find(home, Towns::here(home)?.look_up(name, 1).first().ok_or("no town is called that")?, say), Ok)
+}
+
 /// Make a list of empty lots for a city that is known but has none.
 pub fn find_lots(home: &Path, slug: &str, town: &Town, say: Say) -> Result<(), String> {
     let data = CityData::named(slug).ok_or("an unknown city")?;
-    let (text, ..) = lots::list(&web::agent(), &Atlas::newest()?, town, data, say)?;
-    keep(&home.join(slug).join(LOTS), text.as_bytes()).map_err(|e| e.to_string())
+    let (text, credit, _) = lots::list(&web::agent(), &Atlas::newest()?, town, data, say)?;
+    [(THANKS, &credit), (LOTS, &text)].into_iter().try_for_each(|(name, text)| keep(&home.join(slug).join(name), text.as_bytes())).map_err(|e| e.to_string())
+}
+
+/// Whom to thank for a city's empty lots.
+pub fn lots_credit(home: &Path, slug: &str) -> String {
+    std::fs::read_to_string(home.join(slug).join(THANKS)).unwrap_or_else(|_| crate::site::lots::credit(slug).to_owned())
 }
 
 #[cfg(test)]

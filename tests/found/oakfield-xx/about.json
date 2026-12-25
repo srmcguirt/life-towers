@@ -1,0 +1,22 @@
+{
+  "name": "Oakfield, Nowhere",
+  "town": 1,
+  "made": "2026-12-25",
+  "from": [
+    {
+      "what": "People",
+      "from": "Nobody: this town is made up",
+      "sure": "mapped"
+    },
+    {
+      "what": "Empty lots",
+      "from": "Nobody: this town is made up",
+      "sure": "counted"
+    },
+    {
+      "what": "Prices, rents and land",
+      "from": "Nobody: this town is made up",
+      "sure": "guess"
+    }
+  ]
+}

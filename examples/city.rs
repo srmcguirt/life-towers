@@ -3,11 +3,13 @@
 //!   cargo run --release --example city -- [city] [latitude longitude]
 
 use life_towers::city::{City, CityData, Project};
+use life_towers::live;
 use life_towers::site::Site;
 
 fn main() {
     let a: Vec<String> = std::env::args().skip(1).collect();
-    let data = CityData::named(a.first().map_or("chesapeake-va", |s| s)).expect("a city that comes with the game");
+    live::look_in(live::HOME.as_ref());
+    let data = CityData::named(a.first().map_or("chesapeake-va", |s| s)).expect("a city that comes with the game or was found");
     let at = match a.get(1..3) {
         Some([n, e]) => [n.parse().unwrap(), e.parse().unwrap()],
         _ if a.first().is_none_or(|s| *s == Site::deep_creek().city) => Site::deep_creek().at,

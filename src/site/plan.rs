@@ -119,15 +119,16 @@ impl Site {
 
     /// The settings of one of the plots in [`Site::all`] as they would be in another city: the same
     /// builders and recessions, but that city's rents, prices, taxes and partners.
-    pub(super) fn moved(id: &str, city: &str) -> Option<&'static Site> {
+    pub(crate) fn moved(id: &str, city: &str) -> Option<&'static Site> {
         static KNOWN: Mutex<BTreeMap<(String, String), &Site>> = Mutex::new(BTreeMap::new());
         let base = Site::all().into_iter().find(|s| s.id == id)?;
         if base.city == city {
             return Some(base);
         }
         let Some(&(_, over)) = CITIES.iter().find(|c| c.0 == city) else {
+            // A saved game can bring its own city of that name, so the name does not tell them apart.
             let found = live::named(city)?;
-            return Some(KNOWN.lock().unwrap().entry((id.to_owned(), city.to_owned())).or_insert_with(|| Box::leak(Box::new(base.moved_to(found).expect("it was tried when the city was opened")))));
+            return Some(KNOWN.lock().unwrap().entry((id.to_owned(), format!("{found:p}"))).or_insert_with(|| Box::leak(Box::new(base.moved_to(found).expect("it was tried when the city was opened")))));
         };
         Some(KNOWN.lock().unwrap().entry((id.to_owned(), city.to_owned())).or_insert_with(|| {
             let read = |text| toml::from_str::<toml::Table>(text).expect("config/sites/ holds valid files");

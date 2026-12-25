@@ -11,7 +11,11 @@ const KNOWN: u32 = 15_000;
 
 /// Can the game show all of these letters? Its fonts have those of Europe, America and Vietnam.
 pub fn readable(name: &str) -> bool {
-    name.chars().all(|c| matches!(c, ' '..='\u{24f}' | '\u{2bb}' | '\u{2bc}' | '\u{386}'..='\u{3ce}' | '\u{400}'..='\u{45f}' | '\u{490}'..='\u{4f9}' | '\u{1e80}'..='\u{1e85}' | '\u{1ea0}'..='\u{1ef9}' | '\u{2010}'..='\u{2027}'))
+    name.chars().all(|c| matches!(c,
+        ' '..='\u{24f}' | '\u{2bb}' | '\u{2bc}' | '\u{1e80}'..='\u{1e85}' | '\u{1ea0}'..='\u{1ef9}'
+        | '\u{386}' | '\u{388}'..='\u{38a}' | '\u{38c}' | '\u{38e}'..='\u{3a1}' | '\u{3a3}'..='\u{3ce}'
+        | '\u{400}'..='\u{45f}' | '\u{490}'..='\u{4f9}'
+        | '–'..='―' | '‘'..='‚' | '“'..='„' | '†'..='•' | '…'))
 }
 
 /// A town that can become a city in the game.
@@ -29,7 +33,8 @@ pub struct Town {
     /// Latitude and longitude.
     pub at: [f64; 2],
     pub people: u32,
-    also: String,
+    /// Names in other languages, if it is large.
+    pub(super) also: String,
 }
 
 impl Town {

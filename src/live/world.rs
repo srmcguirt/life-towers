@@ -507,3 +507,102 @@ fn tidy(z: &mut Zone, k: usize) {
     let scale = 10f64.powf(z.income.max(1.0).log10().floor() - 2.0);
     z.income = (z.income / scale).round() * scale;
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::city::CityData;
+
+    fn town(people: u32) -> Town {
+        Town { id: 7, name: "Testville".into(), plain: "Testville".into(), country: ["NZ".into(), "New Zealand".into()], at: [-40.0, 175.0], people, ..Default::default() }
+    }
+
+    /// So many people on every square for 40 kilometres around.
+    fn crowd(each: impl Fn(f64) -> f64) -> People {
+        let mut p = People { west: 174.0, north: -39.0, step: 1.0 / 120.0, all: HashMap::new() };
+        let flat = Flat { middle: town(0).at };
+        for s in (0..240).flat_map(|x| (0..240).map(move |y| [x, y])) {
+            let km = far(flat.local(p.middle(s)), [0.0; 2]);
+            if km < 40.0 && each(km) > 0.0 {
+                p.all.insert(s, each(km));
+            }
+        }
+        p
+    }
+
+    fn ring(half: f64) -> Vec<[f64; 2]> {
+        let flat = Flat { middle: town(0).at };
+        [[-half, -half], [half, -half], [half, half], [-half, half], [-half, -half]].map(|p| flat.back(p)).to_vec()
+    }
+
+    #[test]
+    fn a_town_is_made_from_maps_alone() {
+        let raw = Raw {
+            border: vec![ring(4.0)],
+            now: crowd(|km| 2400.0 * (-km / 3.0).exp()),
+            then: crowd(|km| 2000.0 * (-km / 3.0).exp()),
+            years: 10.0,
+            built: vec![Built { at: [175.0, -40.0], floor: 90.0 }],
+            work: vec![([175.001, -40.0], 0, 8.0); 200],
+            roads: vec![([175.0, -40.001], [21_000.0, 4.0])],
+        };
+        let country = Country::named("NZ").unwrap();
+        let sheet = make(&raw, &town(60_000), &country).unwrap();
+        // It can be read like any other city.
+        let city = CityData::read(&serde_json::to_string(&sheet).unwrap()).unwrap();
+        assert!(city.southern() && city.drive_left && city.name == "Testville, New Zealand");
+        let sum = |inside: bool, of: fn(&Zone) -> f64| city.zones.iter().filter(|z| z.inside == inside).map(of).sum::<f64>();
+        let rings = [Flat { middle: town(0).at }.ring(&ring(4.0))];
+        let live = raw.now.within(&rings, Flat { middle: town(0).at });
+        assert!((sum(true, |z| z.people) / live - 1.0).abs() < 0.05, "{} of {live}", sum(true, |z| z.people));
+        assert!(sum(false, |z| z.people) > 1000.0, "neighbors come to shop");
+        assert!((sum(true, |z| z.km2) / 64.0 - 1.0).abs() < 0.03 && city.zones.iter().all(|z| z.inside == (z.outline.len() > 3)));
+        // Everybody who works has a job somewhere, more of them where the businesses are.
+        let work = (sum(true, |z| z.all_jobs) + sum(false, |z| z.all_jobs)) / (sum(true, |z| z.workers) + sum(false, |z| z.workers));
+        assert!((work - 1.0).abs() < 0.01, "{work}");
+        let busiest = city.zones.iter().max_by(|a, b| a.jobs[0].total_cmp(&b.jobs[0])).unwrap();
+        assert!(far(busiest.at, [0.0; 2]) < 1.5 && busiest.cars > 15_000.0);
+        // 1.2 times as many people after ten years.
+        assert!((city.homes_growth - 0.0184).abs() < 0.001, "{}", city.homes_growth);
+
+        let nobody = Raw { now: crowd(|km| if km > 30.0 { 5.0 } else { 0.0 }), ..raw };
+        assert!(make(&nobody, &town(0), &country).is_err());
+    }
+
+    #[test]
+    fn a_town_ends_where_the_map_says_or_else_where_its_people_do() {
+        let people = crowd(|_| 1000.0);
+        let area = |name: &str, group: &str, half: f64| Feature { shape: Shape::Area(vec![ring(half)]), group: group.into(), class: "land".into(), name: Some(name.into()), height: None, floors: None, sure: None };
+        let inside = |r: &[Vec<[f64; 2]>]| { let flat = Flat { middle: town(0).at }; people.within(&r.iter().map(|r| flat.ring(r)).collect::<Vec<_>>(), flat) };
+        let all = [area("New Zealand", "region", 300.0), area("Testville", "county", 38.0), area("testville", "locality", 6.0), area("Old Town", "borough", 5.0)];
+        let found = border(&all, &town(200_000), &people).unwrap();
+        assert!((inside(&found) / 200_000.0 - 1.0).abs() < 0.2, "{}", inside(&found));
+        // One of another name will do if as many people live there, and none if not.
+        assert!(border(&all[3..], &town(150_000), &people).is_some());
+        assert!(border(&all[3..], &town(2_000_000), &people).is_none());
+        assert!(border(&all[..1], &town(200_000), &people).is_none());
+
+        assert!((inside(&circle(&town(200_000), &people)) / 200_000.0 - 1.0).abs() < 0.1);
+        // Some towns are said to have more people than there are for miles around.
+        assert!(inside(&circle(&town(50_000_000), &people)) > 2_500_000.0);
+    }
+
+    #[test]
+    fn kinds_of_businesses_are_known_by_patterns() {
+        assert!(fits("*_store", "shoe_store") && fits("bank", "bank") && fits("a*b*c", "a--b--c"));
+        assert!(!fits("bank", "banks") && !fits("*_store", "store_front") && !fits("a*b*c", "a--c"));
+        let g = Guesses::usual();
+        assert!(g.places.iter().all(|p| KINDS.contains(&p.trade.as_str()) && p.jobs > 0.0));
+        assert!(KINDS.iter().all(|k| g.usual.of_100.contains_key(*k)));
+    }
+
+    #[test]
+    fn the_list_of_countries_is_sound() {
+        let all: Vec<&str> = include_str!("../../data/countries.csv").lines().skip(1).collect();
+        assert!(all.len() > 180);
+        for line in all {
+            let c = Country::named(&line[..2]).unwrap_or_else(|| panic!("{line}"));
+            assert!((0.1..1.5).contains(&c.level) && (300.0..400_000.0).contains(&c.income) && (1.5..10.0).contains(&c.household) && (0.1..0.8).contains(&c.working) && c.rate > 0.0 && (0.0..0.6).contains(&c.tax), "{line}");
+        }
+    }
+}

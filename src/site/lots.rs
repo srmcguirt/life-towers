@@ -120,14 +120,12 @@ impl Rules {
 
 fn rules(city: &str) -> Option<&'static Rules> {
     static ALL: Mutex<BTreeMap<String, &Rules>> = Mutex::new(BTreeMap::new());
-    if let Some(r) = ALL.lock().unwrap().get(city) {
-        return Some(r);
-    }
-    let rules = match written().get(city).filter(|_| city != "usual") {
-        Some(own) => Rules::whole(own.clone()).expect("config/lots.toml is valid"),
-        None => Rules::whole(live::named(city)?.lots.clone()).expect("they were tried when the city was opened"),
+    // A saved game can bring its own city that was found, so the name does not tell those apart.
+    let (key, own) = match written().get(city).filter(|_| city != "usual") {
+        Some(own) => (city.to_owned(), own),
+        None => live::named(city).map(|found| (format!("{found:p}"), &found.lots))?,
     };
-    Some(ALL.lock().unwrap().entry(city.to_owned()).or_insert_with(|| Box::leak(Box::new(rules))))
+    Some(ALL.lock().unwrap().entry(key).or_insert_with(|| Box::leak(Box::new(Rules::whole(own.clone()).expect("they were tried when the city was opened")))))
 }
 
 /// Can lots in a city that was made from live data be built on with its prices and rules?

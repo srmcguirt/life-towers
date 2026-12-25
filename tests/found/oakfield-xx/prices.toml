@@ -1,0 +1,47 @@
+# A made-up town for tests, in the words of `src/live/prices.rs`.
+
+at = [10.0, 20.0]
+level = 0.8
+
+[player]
+tax_rate = 0.19
+gains_tax = 0.19
+
+[shops]
+rent = 24.5
+cost = 150
+fit_out = 40
+cap_rate = 0.07
+
+[townhomes]
+size = 1500
+cost = 136
+price = 285000
+
+[site]
+property_tax = 0.009
+
+[economy]
+credit = 14.0
+local = [18, 2, 14, 15, 3, 17, 23, 8]
+
+[partners.office]
+name = "Oakfield's economic development office"
+
+[partners.center]
+name = "the local advice center for small businesses"
+
+[partners.lender]
+name = "a community lender"
+
+[partners.street]
+name = "the local business association"
+
+[partners.college]
+name = "the local college"
+
+[lots]
+credit = "Nobody: this town is made up"
+note = "Prices are estimates, in US dollars."
+land = { shops = 45, homes = 0.14, spare = 36000 }
+work = { per_acre = 160000, least = 48000, patio = 16000 }

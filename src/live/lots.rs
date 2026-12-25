@@ -14,7 +14,7 @@ use serde_json::Value;
 
 use super::names::Town;
 use super::shape::{Flat, Near, far, simple};
-use super::{Say, Source, Sure, web};
+use super::{EMPTY, Say, Source, Sure, web};
 use crate::city::CityData;
 use crate::site::layout::along;
 use crate::site::map::{Cover, Point, area, inside};
@@ -341,8 +341,9 @@ fn search(web: &ureq::Agent, town: &Town) -> Vec<(String, String)> {
         let [Some(w), Some(s), Some(e), Some(n)] = [&low[0], &low[1], &high[0], &high[1]].map(Value::as_f64) else { continue };
         // One that shows half of the world shows no lots.
         if e - w < 14.0 && w <= lon && lon <= e && s <= lat && lat <= n && all.iter().all(|a| a.1 != url) {
-            let credit = [&i["accessInformation"], &i["title"]].into_iter().filter_map(|c| c.as_str()).map(|c| c.split_whitespace().collect::<Vec<_>>().join(" ")).find(|c| !c.is_empty() && !c.contains('<') && c.chars().count() < 80);
-            all.push((i["numViews"].as_u64().unwrap_or(0), url.replacen("http://", "https://", 1), credit.unwrap_or_default()));
+            let words = |of: &str| i[of].as_str().map(|c| c.split_whitespace().collect::<Vec<_>>().join(" ")).filter(|c| !c.is_empty() && !c.contains('<') && c.chars().count() < 80);
+            let credit = words("accessInformation").or_else(|| Some(format!("{} on ArcGIS", words("title")?)));
+            all.push((i["numViews"].as_u64().unwrap_or(0), url.replacen("http://", "https://", 1), credit.unwrap_or_else(|| "ArcGIS".to_owned())));
         }
     }
     all.sort_by_key(|a| std::cmp::Reverse(a.0));
@@ -463,8 +464,10 @@ fn real(web: &ureq::Agent, r: &Records, flat: Flat, city: &CityData, squares: &[
     let boxes: Vec<[f64; 2]> = squares.iter().flat_map(|s| (0..n * n).map(move |k| [s[0] - SQUARE / 2.0 + (k % n) as f64 * step, s[1] - SQUARE / 2.0 + (k / n) as f64 * step])).collect();
     let (start, done) = (Instant::now(), AtomicUsize::new(0));
     let got = web::several(&boxes, AT_ONCE, |low| {
-        // Better a few lots less than to wait for a service that is busy with others.
-        if start.elapsed() > PATIENCE {
+        // Better a few lots less than to wait for a service that is busy with others. One that has hardly begun when a
+        // quarter of the time is over will not make it.
+        let gone = start.elapsed();
+        if gone > PATIENCE || gone > PATIENCE / 4 && done.load(Relaxed) * 5 < boxes.len() {
             return Err("it takes too long".to_owned());
         }
         let got = all_in(web, r, flat, *low, low.map(|v| v + step));
@@ -690,7 +693,7 @@ pub(super) fn list(web: &ureq::Agent, atlas: &Atlas, town: &Town, city: &CityDat
     // Real lots keep the number they have in the records.
     let number = |(k, (_, l)): (usize, (u64, String))| if guess { format!("{}{}", k + 1, &l[l.find(',').unwrap_or(0)..]) } else { l };
     let text: String = std::iter::once("id,use,hectares,x,y,outline,streets".to_owned()).chain(lines.into_iter().enumerate().map(number)).map(|l| l + "\n").collect();
-    let source = if guess { Source::new("Empty lots", "No map of the real lots was found, so these are open ground beside the streets", Sure::Guess) } else { Source::new("Empty lots", &credits.join(", "), Sure::Counted) };
+    let source = if guess { Source::new(EMPTY, "No map of the real lots was found, so these are open ground beside the streets", Sure::Guess) } else { Source::new(EMPTY, &credits.join(", "), Sure::Counted) };
     let map = "Overture Maps Foundation, OpenStreetMap contributors".to_owned();
     credits.push(map);
     Ok((text, credits.join(", "), source))
@@ -829,4 +832,52 @@ fn open(g: &Ground, square: [f64; 2], city: &CityData, streets: &Streets, shops:
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_game_learns_what_the_records_call_a_lot_that_is_built_on() {
+        // A code that tells little, a word, and what the building is worth.
+        let lot = |k: usize, code: &str, word: &str, worth: usize| Parcel { id: k.to_string(), ring: Vec::new(), about: vec![code.into(), word.into(), worth.to_string()] };
+        // The map shows no building on the last ten of the free ones, but the records know better.
+        let built: Vec<Parcel> = (0..60).map(|k| lot(k, "B", if k % 9 == 0 { "" } else { "single family" }, 90_000 + k)).collect();
+        let free: Vec<Parcel> = (0..50).map(|k| lot(k, ["A", "B"][k % 2], if k < 40 { "Vacant land" } else { "Single Family" }, if k < 40 { 0 } else { 70_000 + k })).collect();
+        let says = learn(&free.iter().collect::<Vec<_>>(), &built);
+        assert_eq!(says, (0..50).map(|k| k >= 40).collect::<Vec<_>>());
+        // Records that say nothing of use change nothing.
+        let same: Vec<Parcel> = (0..50).map(|k| lot(k, "A", "", 7)).collect();
+        assert!(learn(&same.iter().collect::<Vec<_>>(), &same).iter().all(|b| !b));
+        assert!(learn(&[], &built).is_empty());
+    }
+
+    /// Streets in blocks of 200 metres. The west is built up, and there is a park in the northeast.
+    #[test]
+    fn open_ground_is_found_beside_streets_but_not_among_buildings_or_in_parks() {
+        let city = CityData::read(include_str!("../../tests/found/oakfield-xx/city.json")).unwrap();
+        let lines = || (-10..=10).map(|k| k as f64 * 0.2);
+        let street = |line: [[f64; 2]; 2]| Street { name: "Mill Street".into(), class: "residential".into(), line: line.to_vec() };
+        let ring = |[w, s, e, n]: [f64; 4]| vec![[w, s], [e, s], [e, n], [w, n]];
+        let g = Ground {
+            streets: lines().flat_map(|v| [street([[v, -2.0], [v, 2.0]]), street([[-2.0, v], [2.0, v]])]).collect(),
+            buildings: (0..50 * 100).map(|k| ([-2.0 + 0.04 * (k % 50) as f64 + 0.02, -2.0 + 0.04 * (k / 50) as f64 + 0.02], [0.012, 0.012])).collect(),
+            shops: vec![[1.0, -1.0]; 5],
+            uses: vec![("park".into(), vec![ring([0.0, 0.0, 2.0, 2.0])]), ("residential".into(), vec![ring([0.0, -2.0, 1.0, 0.0])])],
+        };
+        let (streets, shops) = (Streets::new(&g.streets), Near::new(&g.shops));
+        let lots = open(&g, [0.0, 0.0], &city, &streets, &shops);
+        assert!(lots.len() > 40, "only {}", lots.len());
+        for l in &lots {
+            let [x, y] = middle(&l.ring);
+            assert!(x > 0.0 && y < 0.0, "a lot at {x}, {y}");
+            assert!((SIZES[0]..SIZES[1]).contains(&size(&l.ring)));
+            // The rest of the game can read it, and there is a way in.
+            let read = city.lot(&line(l, &streets)).expect("a line of the list");
+            assert!(!read.streets.is_empty() && (read.hectares * 1e4 - size(&l.ring)).abs() < 1.0);
+        }
+        assert!(lots.iter().any(|l| l.shops) && lots.iter().any(|l| !l.shops));
+        assert!(lots.iter().filter(|l| l.shops).all(|l| far(middle(&l.ring), [1.0, -1.0]) < 0.5), "shops go where shops are");
+    }
 }

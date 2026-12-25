@@ -638,7 +638,7 @@ impl Real {
             s.text(px - 174.0, py + 82.0, Align2::LEFT_CENTER, "Chesapeake, Virginia", s.body(18.0), DARK);
         }
         let low = s.h - EDGE;
-        s.text(EDGE + 24.0, low - 74.0, Align2::LEFT_CENTER, &format!("Once you begin, you can also build in {} other cities. Look at the city map.", life_towers::city::CityData::all().len() - 1), s.body(19.0), Color32::WHITE);
+        s.text(EDGE + 24.0, low - 74.0, Align2::LEFT_CENTER, &format!("Once you begin, you can also build in {} other cities, or find any town in the world. Look at the city map.", life_towers::city::CityData::all().len() - 1), s.body(19.0), Color32::WHITE);
         s.text(EDGE + 24.0, low - 24.0, Align2::LEFT_CENTER, "Maps and scenes: OpenStreetMap contributors, U.S. Geological Survey, City of Chesapeake, U.S. Census Bureau", s.body(13.0), Color32::WHITE);
         let tour = s.rect(EDGE + w - 344.0, low - 100.0, 320.0, 52.0);
         if s.button(tour, "Look around New Lynn, Auckland", 21.0, Fill::Plain(PANEL)) && self.certain("tour") {

@@ -2,6 +2,7 @@
 //! Bevy draws the neighborhood ([`scene`]); egui lays the panels over it ([`screens`]).
 
 mod dock;
+mod find;
 mod kit;
 mod managers;
 mod menus;
@@ -15,7 +16,7 @@ mod surroundings;
 mod town;
 
 use std::collections::BTreeSet;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -33,6 +34,7 @@ use bevy::window::{PrimaryWindow, WindowMode, WindowResizeConstraints};
 use bevy::winit::{UpdateMode, WinitSettings};
 use bevy_egui::{EguiContexts, EguiGlobalSettings, EguiPlugin, EguiPrimaryContextPass, PrimaryEguiContext, egui};
 use life_towers::city::CityData;
+use life_towers::live;
 use life_towers::site::layout;
 use life_towers::site::map::{Lot, SiteMap};
 use life_towers::site::{Deal, Holding, Outlook, SlumpOdds, Plan, Site, Stage, Village};
@@ -229,7 +231,11 @@ impl Real {
         let seed = o.seed.unwrap_or_else(clock) & 0x7fff_ffff;
         let (mut holding, mut village) = Holding::begin(site, seed);
         holding.list_lots(&village, town::list(&site.city));
-        let visit = o.town.as_ref().and_then(|name| CityData::all().iter().find(|c| c.0 == name)).map(|c| c.0);
+        // Cities that were found before. A saved game brings those of its own.
+        if !cfg!(test) {
+            live::look_in(Path::new(live::HOME));
+        }
+        let visit = o.town.as_deref().and_then(town::by_slug);
         let slug = visit.unwrap_or(&site.city);
         holding.open(&village, slug, || town::list(slug));
         let plan = o.plan.unwrap_or_default().sensible(site);

@@ -41,6 +41,9 @@ A property-developer game on top of a simulated economy, in Rust with Bevy and e
 - A player will hold projects in several cities at once, so cities share no state.
 - The player can build on any real empty lot that has room (`src/site/lots.rs`). The lot's outline and streets decide what fits, and `config/lots.toml` holds the prices and rules, by city. A city without prices there shows its lots but cannot be built on.
 - Six cities can be built in: Pea Ridge, Leland, Palm Coast, Chesapeake, Durham and Auckland. To add one, make its file in `data/cities/`, its rents, costs, taxes and partners in `config/sites/cities/` (laid over Deep Creek's), and its land prices in `config/lots.toml`. Then name it in `src/city/data.rs` and `src/site/plan.rs`.
+- The game also makes a city out of any town by itself (`src/live/`, rules in `config/live.toml`), from live sources. No source covers every town, so each part tries the best one first and passes over what does not work there. What nobody counted is a guess and says so on screen. Never let a source that fails keep the player from getting a city if another can stand in for it.
+- Such a city is fetched once, kept in `assets/cities/` and never brought up to date. A saved game has a copy of its own, which comes before any other of that name. It behaves like the six built in, so write nothing that works only for those: ask `CityData::named`, and not a list of names.
+- Land records can hold names of owners. The game asks the service to leave out public owners, and must never download a name.
 - A city opens when the player first looks at it, and lives through all the months since the game began (`Holding::open`). When it is opened must change nothing. A saved game needs the cities that are open.
 - Money is in US dollars everywhere, at a fixed rate abroad. All countries share one economy, tax return and way to finance a project. That is a simplification.
 - The land around a lot is real. The first time somebody plans to build there, `src/site/around.rs` downloads it from Overture Maps and keeps the copy in `assets/cities/*/around/`, which stays out of this repository. Until it arrives, or without the web, only the lot's streets are drawn.
@@ -99,6 +102,8 @@ If you changed the managers, run `cargo run --release --example managers -- 96`.
 
 If you changed the partners, run `cargo run --release --example partners -- 192`. Keeping promises should earn a careful player a little more than promising nothing, breaking every promise should earn less than promising nothing, none should lose, and new owners should still fail now and then. On 2026-12-24 it was $2.13M, $1.90M and $1.73M, and 91% of tenants against 85% lasted a year.
 
+If you changed how cities are made (`src/live/`, `config/live.toml`, `data/countries.csv`), make a few, in the United States and elsewhere, with `cargo run --release --example find_city -- "Boise, Idaho"`. It needs the web and takes about a minute each. Then run `examples/lots` on them: a typical lot should pay about as much as in the six cities. On 2026-12-25 nobody lost a project in 290 games in four such cities.
+
 If you changed how lots are filled or priced, make the lists of lots (see `README.md`) and run `cargo run --release --example lots -- 96 CITY` for each city. The tests also check every real lot where a list is there. Careful play should almost never lose, and a typical lot should pay a little rather than a lot.
 
 If you changed anything on screen, take a picture and look at it:
@@ -107,7 +112,7 @@ If you changed anything on screen, take a picture and look at it:
 cargo run --release -- --until loan --seed 5 --screenshot target/loan.png
 ```
 
-`--small` begins on the empty lot. `--map FOLDER` looks around in another place from `assets/sites/`. `--city` opens the city map, `--in CITY` does so for another city, and `--lot ID` buys an empty lot from the list and looks at it. Together they pick the lot on the map without buying it. `--until` also takes `building`, `open`, `settled` (ready to build more) and `trouble`. `--menu SCREEN` opens `title`, `place`, `company`, `plan`, `saved`, `settings` or `paused`. `--art` leaves out the panels and turns the light up, for menu art. `--open TAB`, `--color rent` and `--place` open parts of the dock. Pictures need a graphics card or a software renderer, so they may not work on a cloud machine. If you could not look, say so.
+`--small` begins on the empty lot. `--map FOLDER` looks around in another place from `assets/sites/`. `--city` opens the city map, `--in CITY` does so for another city, also for a town by its name, and `--lot ID` buys an empty lot from the list and looks at it. Together they pick the lot on the map without buying it. `--until` also takes `building`, `open`, `settled` (ready to build more) and `trouble`. `--menu SCREEN` opens `title`, `place`, `company`, `plan`, `saved`, `settings` or `paused`. `--art` leaves out the panels and turns the light up, for menu art. `--open TAB`, `--color rent` and `--place` open parts of the dock. Pictures need a graphics card or a software renderer, so they may not work on a cloud machine. If you could not look, say so.
 
 ## Words on screen
 

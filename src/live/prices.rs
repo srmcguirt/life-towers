@@ -186,3 +186,32 @@ pub(super) fn sources(local: &Local) -> Vec<Source> {
         Some(_) => vec![Source::new("Prices, rents and land", "Worked out from what things cost in the country (World Bank) and the size of the town", Sure::Guess)],
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::site::Site;
+
+    /// Somebody looked up the prices in five US cities. The rules have to come near them from nothing but the census.
+    #[test]
+    fn prices_come_near_those_that_were_looked_up_by_hand() {
+        // What homes are worth and what part of that the property tax is (American Community Survey 2019-23), and
+        // builders' pay next to the whole country (Bureau of Labor Statistics, which keeps it to itself in Durham).
+        // The tax is the least certain: in Florida new owners pay almost twice as much as old ones.
+        for (slug, home, tax, wages) in [("pea-ridge-ar", 297_500.0, 0.0046, 0.80), ("leland-nc", 398_900.0, 0.0061, 0.83), ("palm-coast-fl", 350_800.0, 0.0075, 0.70), ("chesapeake-va", 378_400.0, 0.0082, 0.94), ("durham-nc", 392_800.0, 0.0083, 1.0)] {
+            let city = CityData::named(slug).unwrap();
+            let local = Local { home, tax, wages, people: super::super::whole(&city.zones, |z| z.people), abroad: None };
+            let all: toml::Table = toml::from_str(&text(&Town { name: city.name.clone(), ..Default::default() }, city, &local, "nobody")).unwrap();
+            let hand = toml::Table::try_from(Site::moved("deep-creek", slug).unwrap()).unwrap();
+            for (part, what, most) in [("shops", "rent", 1.2), ("shops", "cost", 1.15), ("shops", "fit_out", 1.2), ("shops", "cap_rate", 1.1), ("townhomes", "price", 1.1), ("townhomes", "cost", 1.15), ("townhomes", "size", 1.2), ("site", "property_tax", 2.0)] {
+                let [here, there] = [&all, &hand].map(|t| t[part][what].as_float().or(t[part][what].as_integer().map(|v| v as f64)).unwrap());
+                assert!((here / there).ln().abs() < f64::ln(most), "{slug}: {what} is {here}, and by hand it was {there}");
+            }
+        }
+    }
+
+    #[test]
+    fn figures_are_no_finer_than_anybody_knows_them() {
+        assert_eq!([round(0.0712, 2), round(1234.0, 2), round(36.68, 3), round(0.0, 3), round(-1234.0, 1)], [0.071, 1200.0, 36.7, 0.0, -1000.0]);
+    }
+}

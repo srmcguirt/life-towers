@@ -50,12 +50,13 @@ fn main() {
             "--city" => site.city = true,
             "--in" => {
                 let name = value("--in");
-                let all = life_towers::city::CityData::all();
-                if !all.iter().any(|c| c.0 == name) {
-                    eprintln!("unknown city {name:?}; try one of: {}", all.iter().map(|c| c.0).collect::<Vec<_>>().join(", "));
-                    std::process::exit(2);
+                match life_towers::live::any(&name, &|what| eprintln!("{what}")) {
+                    Ok(city) => site.town = Some(city.to_owned()),
+                    Err(e) => {
+                        eprintln!("{name}: {e}");
+                        std::process::exit(2);
+                    }
                 }
-                site.town = Some(name);
             }
             "--lot" => site.lot = Some(value("--lot")),
             "--finished" => site.preview = true,

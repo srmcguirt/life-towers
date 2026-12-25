@@ -63,7 +63,7 @@ impl Holding {
         city.place(at)
     }
 
-    /// Open a city that comes with the game, if it is not open yet, with the empty lots it had when
+    /// Open a city that the game knows, if it is not open yet, with the empty lots it had when
     /// the game began. It has lived through every month since, so it makes no difference when the
     /// player first looks at it.
     pub fn open(&mut self, here: &Village, name: &str, lots: impl FnOnce() -> Vec<Lot>) {
@@ -76,7 +76,7 @@ impl Holding {
     /// Put a city in the game that has lived through months in which the national economy was in
     /// these moods.
     fn found(&mut self, name: &str, lots: Vec<Lot>, moods: impl Iterator<Item = f64>) {
-        let mut city = City::new(CityData::named(name).expect("a city that comes with the game"), self.seed);
+        let mut city = City::new(CityData::named(name).expect("a city that the game knows"), self.seed);
         city.lots = lots;
         moods.for_each(|mood| city.step(mood));
         self.cities.push((name.to_owned(), city));
@@ -99,6 +99,17 @@ impl Holding {
     /// Say which lots of a project's city are empty. Such a list may not come with the game.
     pub fn list_lots(&mut self, of: &Village, lots: Vec<Lot>) {
         self.city_mut(&of.venture.site.city).lots = lots;
+    }
+
+    /// The same for any city that is open. Where the player has no project, it is as if the list had been there from
+    /// the start.
+    pub fn found_lots(&mut self, here: &Village, name: &str, lots: Vec<Lot>) {
+        if self.projects(here).iter().any(|v| v.venture.site.city == name) {
+            self.city_mut(name).lots = lots;
+        } else {
+            self.cities.retain(|c| c.0 != name);
+            self.open(here, name, || lots);
+        }
     }
 
     /// What could be built on an empty lot in the city of the project on screen, at today's prices.
