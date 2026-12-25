@@ -77,6 +77,8 @@ pub struct Options {
     pub city: bool,
     /// The city to do that in, by the name of its file, if it is not the first one.
     pub town: Option<String>,
+    /// Look for another city by this name.
+    pub find: Option<String>,
     /// Buy this empty lot on the first day and look at it.
     pub lot: Option<String>,
     /// A picture for menus: no panels, and the light at full strength.
@@ -258,6 +260,9 @@ impl Real {
         let mut town = town::Town::new(o.city, visit);
         if let Some(id) = o.lot.as_ref().filter(|_| o.city) {
             town.point_at(slug, holding.city_named(slug).expect("it is open"), id);
+        }
+        if let Some(words) = &o.find {
+            town.look_for(words, o.screenshot.is_some());
         }
         let site = village.venture.site;
         let plan = village.venture.plan;

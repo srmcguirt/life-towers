@@ -46,6 +46,7 @@ pub struct Find {
     /// The words that were looked up last, and the towns that fit them.
     fit: (String, Vec<Town>),
     work: Option<Work>,
+    /// What went wrong the last time, and why.
     trouble: Option<String>,
 }
 
@@ -57,6 +58,12 @@ fn known(town: &Town) -> Option<&'static str> {
 }
 
 impl Find {
+    /// The open page with these words typed in. A picture is taken once, so it waits for the list of towns.
+    pub fn with(words: &str, wait: bool) -> Find {
+        let towns = wait.then(|| Towns::here(Path::new(HOME)).inspect_err(|e| eprintln!("{e}")).ok()).flatten();
+        Find { open: true, words: words.to_owned(), towns: towns.map(Arc::new), ..Find::default() }
+    }
+
     fn start(&mut self, ctx: &egui::Context, what: &str, first: &str, job: impl FnOnce(live::Say) -> Done + Send + 'static) {
         let (send, receive): (Sender<Done>, _) = channel();
         let now = Arc::new(Mutex::new(first.to_owned()));
@@ -126,7 +133,9 @@ impl Find {
             Done::City(Ok(_)) | Done::Lots(_, Ok(())) => (self.open, self.words) = (false, String::new()),
             Done::Towns(Err(e)) | Done::City(Err(e)) | Done::Lots(_, Err(e)) => {
                 eprintln!("{what}: {e}");
-                self.trouble = Some(what);
+                // An address means that somebody did not answer.
+                let why = if e.contains("://") { "Check that you are online, and try again in a while.".to_owned() } else { format!("The reason: {e}.") };
+                self.trouble = Some(format!("This did not work: {what}. {why}"));
             }
         }
         Some(done)
@@ -135,8 +144,7 @@ impl Find {
     /// The page. Returns the city to look at if the player picks one that is known.
     pub fn draw(&mut self, ui: &mut egui::Ui) -> Option<&'static str> {
         let mut go = None;
-        ui.heading("Find another city");
-        ui.label("Type the name of any town in the world. The game makes a city out of it, with its real people, roads and empty lots.");
+        ui.label("Type the name of any town in the world. The game makes a city out of what is known about its people, roads and land.");
         ui.add_space(6.0);
         if let Some(w) = &self.work {
             ui.horizontal(|ui| {
@@ -147,8 +155,8 @@ impl Find {
             note(ui, format!("{} seconds so far. Most towns take less than a minute. You can close this and play on.", w.since.elapsed().as_secs()));
             return None;
         }
-        if let Some(what) = &self.trouble {
-            ui.label(RichText::new(format!("This did not work: {what}. Check that you are online, and try again in a while.")).color(WARN));
+        if let Some(trouble) = &self.trouble {
+            ui.label(RichText::new(trouble).color(WARN));
         }
         let Some(towns) = self.towns.clone() else {
             // Not again and again when it fails.
@@ -197,9 +205,9 @@ impl Find {
     }
 }
 
-/// What a city that was found is made from, and how sure each part is.
-pub fn sources(ui: &mut egui::Ui, found: &live::Found) {
-    egui::CollapsingHeader::new("What this city is made from").id_salt("sources").show(ui, |ui| {
+/// What a city that was found is made from, and how sure each part is. It is open where there is room for it.
+pub fn sources(ui: &mut egui::Ui, found: &live::Found, room: bool) {
+    egui::CollapsingHeader::new("What this city is made from").id_salt(("sources", room)).default_open(room).show(ui, |ui| {
         for s in &found.about.from {
             let (sure, color) = match s.sure {
                 live::Sure::Counted => ("counted", super::dock::GREEN),

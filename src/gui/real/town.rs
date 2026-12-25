@@ -61,6 +61,8 @@ pub struct Town {
     /// Triangles of every neighborhood, and of the land at the edge of town.
     cut: Vec<Vec<[usize; 3]>>,
     edge: Vec<Vec<[usize; 3]>>,
+    /// What part of the land the map shows.
+    frame: [Point; 2],
     /// People and jobs per square kilometer that get the lightest color.
     dense: [f64; 2],
     /// Which lots have room for something, by their place in the list. Working that out for all
@@ -107,6 +109,30 @@ fn busy(city: &City, of: impl Fn(&Zone) -> f64) -> f64 {
     (most / digit).round() * digit
 }
 
+/// The part of the map that shows the town: its lower left and upper right corner. Some neighborhoods reach far out
+/// into empty land, and Honolulu has islands a thousand miles away.
+fn frame(data: &CityData) -> [Point; 2] {
+    let zones = || data.zones.iter().filter(|z| z.outline.len() > 3);
+    let range = |all: &mut dyn Iterator<Item = &Point>, k: usize| all.fold([f32::MAX, f32::MIN], |r, p| [r[0].min(p[k]), r[1].max(p[k])]);
+    let [x, y] = [0, 1].map(|k| {
+        // Between which two nearly everybody lives and works.
+        let mut all: Vec<(f64, f64)> = zones().map(|z| (z.at[k], z.people + z.all_jobs)).collect();
+        all.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let most: f64 = all.iter().map(|z| z.1).sum();
+        let up_to = |share: f64| all.iter().scan(0.0, |sum, z| { *sum += z.1; Some((*sum, z.0)) }).find(|s| s.0 >= share * most).map_or(0.0, |s| s.1) as f32;
+        let mut parts = vec![[up_to(0.005), up_to(0.995)]];
+        if !data.limits.is_empty() {
+            parts.push(range(&mut data.limits.iter().flatten(), k));
+        }
+        // A little of what is around them can be seen too.
+        parts.into_iter().fold(range(&mut zones().flat_map(|z| &z.outline), k), |r, [low, high]| {
+            let more = 0.15 * (high - low) + 0.5;
+            [r[0].max(low - more), r[1].min(high + more)]
+        })
+    });
+    [[x[0], y[0]], [x[1], y[1]]]
+}
+
 fn slower(queue: f64) -> String {
     if queue < 1.05 { "no queues".to_owned() } else { format!("drives take {:.0}% longer than on an empty road", 100.0 * (queue - 1.0)) }
 }
@@ -138,6 +164,11 @@ impl Town {
     /// `visit` is the city to look at, if not the one the player builds in.
     pub fn new(open: bool, visit: Option<&'static str>) -> Town {
         Town { open, visit, lots: true, ..Town::default() }
+    }
+
+    /// Open the page for finding another city, with these words typed in.
+    pub fn look_for(&mut self, words: &str, wait: bool) {
+        self.find = Find::with(words, wait);
     }
 
     /// Show the city of the project on screen again.
@@ -233,6 +264,7 @@ impl Town {
         if self.cut.is_empty() {
             self.cut = city.data.zones.iter().map(|z| if z.outline.len() > 3 { triangulate(&z.outline) } else { Vec::new() }).collect();
             self.edge = city.data.limits.iter().map(|ring| triangulate(ring)).collect();
+            self.frame = frame(&city.data);
             self.dense = [busy(city, |z| z.people), busy(city, |z| z.all_jobs)];
         }
         self.look(ctx, city, slug);
@@ -244,7 +276,8 @@ impl Town {
         let mine: Vec<(usize, &str)> = holding.projects(here).into_iter().filter(|v| v.venture.site.city == slug).map(|v| (v.spot, v.venture.site.name.as_str())).collect();
         let mut want = Want::Nothing;
         let mut open = true;
-        egui::Window::new(&city.data.name).id("town".into()).open(&mut open).collapsible(false).default_size([860.0, 600.0]).anchor(egui::Align2::CENTER_CENTER, vec2(0.0, 0.5 * (TOP + 12.0 - DOCK))).show(ctx, |ui| {
+        let title = if self.find.open { "Find another city" } else { &city.data.name };
+        egui::Window::new(title).id("town".into()).open(&mut open).collapsible(false).default_size([860.0, 600.0]).anchor(egui::Align2::CENTER_CENTER, vec2(0.0, 0.5 * (TOP + 12.0 - DOCK))).show(ctx, |ui| {
             self.cities(ui, slug);
             ui.separator();
             if self.find.open {
@@ -331,10 +364,10 @@ impl Town {
         painter.rect_filled(r.rect, 4.0, theme::SURFACE);
         let zones = &city.data.zones;
         let place = |l: &Lot| [l.at[0] as f32, l.at[1] as f32];
-        // Everything the player can click has to be on the map.
-        let points = || zones.iter().flat_map(|z| z.outline.iter().copied()).chain(city.lots.iter().map(place));
-        let low = points().fold([f32::MAX; 2], |a, p| [a[0].min(p[0]), a[1].min(p[1])]);
-        let high = points().fold([f32::MIN; 2], |a, p| [a[0].max(p[0]), a[1].max(p[1])]);
+        // Every lot has to be on the map, and so has every project.
+        let points = || city.lots.iter().map(place).chain(mine.iter().map(|m| city.spot(m.0).map(|v| v as f32)));
+        let low = points().fold(self.frame[0], |a, p| [a[0].min(p[0]), a[1].min(p[1])]);
+        let high = points().fold(self.frame[1], |a, p| [a[0].max(p[0]), a[1].max(p[1])]);
         let area = r.rect.shrink(12.0);
         let k = (area.width() / (high[0] - low[0])).min(area.height() / (high[1] - low[1]));
         let mid = [(low[0] + high[0]) / 2.0, (low[1] + high[1]) / 2.0];
@@ -404,7 +437,7 @@ impl Town {
                 row(ui, "Work", if out > 0.5 { format!("{out:.0}% fewer jobs per home than at the start") } else { "about as easy to find as at the start".into() });
             });
             if let Some(found) = live::named(slug) {
-                find::sources(ui, found);
+                find::sources(ui, found, self.pick.is_none() && project.is_none());
             }
             ui.add_space(10.0);
         }
@@ -659,8 +692,7 @@ mod tests {
         h.run_steps(4);
         assert_eq!(h.state().town.drawn, slug);
         // It says what is known about the town, and how well.
-        h.get_by_label("What this city is made from").click();
-        h.run_steps(12);
+        h.get_by_label("What this city is made from");
         h.get_by_label("a guess");
         h.get_by_label("from a map");
         h.get_by_label_contains("It stays as it was on that day");
@@ -693,9 +725,9 @@ mod tests {
         h.get_by_label("Find a city").click();
         h.run_steps(3);
         // Without the web there is not even a list of towns.
-        h.state_mut().town.find.answer(Done::Towns(Err("no way".into())));
+        h.state_mut().town.find.answer(Done::Towns(Err("https://example.com: no answer".into())));
         h.run_steps(3);
-        h.get_by_label_contains("This did not work: the list of towns.");
+        h.get_by_label_contains("This did not work: the list of towns. Check that you are online");
         h.get_by_label("Try again").click();
         h.run_steps(3);
         h.state_mut().town.find.answer(Done::Towns(Ok(towns())));
@@ -715,9 +747,9 @@ mod tests {
         h.run_steps(4);
         h.get_by_label("Make this city").click();
         h.run_steps(3);
-        h.state_mut().town.find.answer(Done::City(Err("no way".into())));
+        h.state_mut().town.find.answer(Done::City(Err("hardly anybody lives there".into())));
         h.run_steps(3);
-        h.get_by_label_contains("This did not work: Oakfield, Wisconsin.");
+        h.get_by_label("This did not work: Oakfield, Wisconsin. The reason: hardly anybody lives there.");
         assert!(h.state().status.contains("could not be made"));
         assert_eq!(h.state().town.drawn, "durham-nc");
     }
@@ -737,6 +769,27 @@ mod tests {
         h.run_steps(4);
         assert_eq!((h.state().town.drawn.as_str(), h.state().town.find.open), ("leland-nc", false));
         assert!(h.state().status.contains("The empty lots in Leland, North Carolina are on the city map now."));
+    }
+
+    #[test]
+    fn the_map_shows_the_town_and_not_the_empty_land_far_around_it() {
+        for (slug, _) in CityData::all() {
+            let data = CityData::named(slug).unwrap();
+            let [low, high] = frame(data);
+            // At least a part of every neighborhood is there to be clicked.
+            for z in data.zones.iter().filter(|z| z.outline.len() > 3) {
+                assert!(z.outline.iter().any(|p| (0..2).all(|k| (low[k]..=high[k]).contains(&p[k]))), "{slug}: {} is not on the map", z.id);
+            }
+        }
+        // Hardly anybody lives on an island far away that belongs to the town.
+        let mut data = CityData::read(&std::fs::read_to_string("tests/found/oakfield-xx/city.json").unwrap()).unwrap();
+        let before = frame(&data);
+        let far = &mut data.zones[0];
+        (far.at, far.people, far.all_jobs) = ([900.0, -400.0], 4.0, 0.0);
+        far.outline.iter_mut().for_each(|p| *p = [p[0] + 902.0, p[1] - 398.0]);
+        data.limits.push(data.zones[0].outline.clone());
+        let after = frame(&data);
+        assert!((0..2).all(|k| (0..2).all(|c| (before[c][k] - after[c][k]).abs() < 1.0)), "{before:?}, {after:?}");
     }
 
     /// Whom to thank for the map has to be readable, also beside all there is to say about a lot.
@@ -762,9 +815,6 @@ mod tests {
         for (slug, name) in CityData::all().iter().map(|c| (c.0, c.1.as_str())).chain([(long.slug.as_str(), long.data.name.as_str())]) {
             if slug == long.slug {
                 h.state_mut().town.visit = Some(slug);
-                h.run_steps(3);
-                h.get_by_label("What this city is made from").click();
-                h.run_steps(12);
             } else {
                 h.get_by_label(short(name)).click();
             }

@@ -182,6 +182,8 @@ pub struct Found {
     /// Settings that are laid over Deep Creek's, and the rules for lots there.
     pub(crate) prices: toml::Table,
     pub(crate) lots: toml::Table,
+    /// What it was read from, for the folders of saved games: all of [`FILES`] but the lots.
+    text: [String; 3],
 }
 
 const LOTS: &str = "lots.csv";
@@ -204,7 +206,8 @@ impl Found {
     pub fn read(slug: &str, city: &str, prices: &str, about: &str) -> Result<Found, String> {
         let mut all: toml::Table = toml::from_str(prices).map_err(|e| e.to_string())?;
         let Some(toml::Value::Table(lots)) = all.remove("lots") else { return Err("there are no rules for its lots".into()) };
-        let found = Found { slug: slug.to_owned(), data: CityData::read(city)?, about: serde_json::from_str(about).map_err(|e| e.to_string())?, prices: all, lots };
+        let text = [prices, city, about].map(str::to_owned);
+        let found = Found { slug: slug.to_owned(), data: CityData::read(city)?, about: serde_json::from_str(about).map_err(|e| e.to_string())?, prices: all, lots, text };
         if !found.data.zones.iter().any(|z| z.inside) {
             return Err("it has no neighborhoods".into());
         }
@@ -291,12 +294,9 @@ fn know(found: Found, home: &Path) -> &'static Found {
 /// Keep a copy of a city that was found in the folder of a saved game, unless it is there. The game itself holds the
 /// lots.
 pub fn copy(slug: &str, to: &Path) -> std::io::Result<()> {
-    let Some(from) = known().iter().find(|k| k.slug == slug).map(|k| k.home.join(slug)) else { return Ok(()) };
     let to = to.join(slug);
-    if !from.join(ABOUT).exists() || to.join(ABOUT).exists() {
-        return Ok(());
-    }
-    FILES[1..].iter().try_for_each(|f| keep(&to.join(f), &std::fs::read(from.join(f))?))
+    let Some(found) = named(slug).filter(|_| !to.join(ABOUT).exists()) else { return Ok(()) };
+    FILES[1..].iter().zip(&found.text).try_for_each(|(name, text)| keep(&to.join(name), text.as_bytes()))
 }
 
 /// Write a file under another name first, so that nobody ever finds half of it.

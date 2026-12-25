@@ -496,6 +496,13 @@ mod tests {
         let next = lots.iter().find(|l| l.taken.is_none() && l.used_for == lot.used_for && l.zone == lot.zone).or(lots.iter().find(|l| l.taken.is_none() && l.used_for == lot.used_for)).unwrap();
         let there = real.holding.on_lot_in(slug, &real.village, next).unwrap().shops.rent;
         assert!((there / rent - 1.0).abs() < 0.4, "{there} next to {rent}");
+        // Whoever deletes the game while playing it, or the city, still has both when it is saved again.
+        fs::remove_dir_all(&id).unwrap();
+        fs::remove_dir_all(home.0.join(slug)).unwrap();
+        real.step_once();
+        assert!(real.save_now());
+        let again = fs::read_dir(&folder.0).unwrap().next().unwrap().unwrap().path();
+        assert!(again.join(slug).join("about.json").exists());
     }
 
     #[test]

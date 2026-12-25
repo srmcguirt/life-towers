@@ -120,7 +120,7 @@ For each part of a city the game goes to the best public source that works there
 
 | Part | United States | Everywhere else |
 |---|---|---|
-| People and incomes | Counted (Census Bureau) | People on each square kilometer, seen from space (WorldPop). Incomes are a guess from the whole country's (World Bank) |
+| People and incomes | Counted (Census Bureau) | People on each square kilometer, worked out from censuses and satellite pictures (WorldPop). Incomes are a guess from the whole country's (World Bank) |
 | Jobs | Counted (Census Bureau) | A guess from every business on the map (Overture Maps) |
 | Traffic | Counted (Federal Highway Administration) | A guess from the size of each road |
 | Empty lots | The land records of the county or state, where they are on the web | The same: national records in New Zealand, France, the Netherlands, Czechia, Estonia and most of Australia, and others where the game finds them |
