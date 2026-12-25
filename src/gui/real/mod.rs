@@ -6,6 +6,7 @@ mod kit;
 mod menus;
 mod partners;
 mod projects;
+mod saves;
 mod scene;
 mod screens;
 mod settings;
@@ -17,6 +18,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use bevy::anti_alias::smaa::Smaa;
+use bevy::app::OnAppExitSystems;
 use bevy::asset::embedded_asset;
 use bevy::camera::{CameraOutputMode, Hdr, ImageRenderTarget, RenderTarget};
 use bevy::core_pipeline::fullscreen_material::FullscreenMaterialPlugin;
@@ -161,6 +163,7 @@ pub struct Real {
     goal: Eye,
     settings: settings::Settings,
     menus: menus::Menus,
+    saves: saves::Saves,
     art: bool,
     sure: bool,
     status: String,
@@ -295,6 +298,7 @@ impl Real {
             goal: eye,
             settings: Default::default(),
             menus: menus::Menus::at(o.page),
+            saves: Default::default(),
             art: o.art,
             sure: false,
             status,
@@ -507,7 +511,11 @@ pub fn run(options: Options) {
     };
     let tour = options.map.as_deref().is_some_and(|p| p != FIRST);
     let picture = options.screenshot.is_some();
+    let listed = options.page == Some(Page::Saved);
     let mut real = Real::new(options);
+    if !picture || listed {
+        real.saves.home = Some(saves::HOME.into());
+    }
     // A picture always looks the same, whatever the player likes.
     if !picture {
         real.settings = settings::Settings::load("config/settings.toml".into());
@@ -539,8 +547,9 @@ pub fn run(options: Options) {
         .add_systems(PreStartup, |mut s: ResMut<EguiGlobalSettings>| s.auto_create_primary_context = false)
         .add_systems(Startup, set_up)
         .add_systems(Update, (build, drive, walk, aim, sun, pace, take_picture, frame, leave))
-        .add_systems(EguiPrimaryContextPass, windows)
-        .run();
+        .add_systems(EguiPrimaryContextPass, windows);
+    save_at_the_end(&mut app);
+    app.run();
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -789,6 +798,17 @@ fn pace(real: Res<Real>, mut settings: ResMut<WinitSettings>) {
     let idle = !real.running && real.shot.is_none();
     settings.focused_mode = if idle { UpdateMode::reactive(Duration::from_millis(200)) } else { UpdateMode::Continuous };
     settings.unfocused_mode = if idle { UpdateMode::reactive_low_power(Duration::from_secs(1)) } else { UpdateMode::Continuous };
+}
+
+/// However the game is left, nothing since the last save is lost. Bevy only decides to stop at the end
+/// of a frame, once the last window is closed, so this has to come after that.
+fn save_at_the_end(app: &mut App) {
+    let save = |mut real: ResMut<Real>, mut exit: MessageReader<AppExit>| {
+        if exit.read().next().is_some() {
+            real.save_now();
+        }
+    };
+    app.add_systems(Last, save.in_set(OnAppExitSystems));
 }
 
 /// Quit, or go to the other half of the game.

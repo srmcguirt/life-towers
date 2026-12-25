@@ -10,12 +10,14 @@
 //! a city, so every project there shares it ([`super::Holding`]). A project that never promises
 //! anything goes exactly as it would without partners.
 
+use serde::{Deserialize, Serialize};
+
 use super::plan::Partners;
 use super::venture::{Account, Refusal, Stage, Venture};
 use super::{dollars, usd};
 use crate::world::Money;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Who {
     Office,
     Center,
@@ -43,7 +45,7 @@ impl Who {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Promise {
     pub who: Who,
     /// The day it has to be kept by. Not known until the shops are open.
@@ -56,7 +58,7 @@ pub struct Promise {
 }
 
 /// The project's side of its dealings with the partners.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Circle {
     /// How far each partner trusts the player, 0 to 100. The same for every project in a city.
     pub trust: [f64; PARTNERS],

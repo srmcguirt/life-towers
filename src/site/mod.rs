@@ -10,6 +10,7 @@
 //! * [`layout`] - where the buildings, roads, parking and sidewalks of a plan go on the plot
 //! * [`lots`] - any empty lot of a city as a place to build
 //! * [`around`] - the real surroundings of an empty lot, downloaded once with [`overture`] and kept
+//! * [`saved`] - a whole game as a file, and back
 //! * [`map`] - streets, buildings, trees and water around the plot, as they really are
 //!
 //! Money here is in cents of a US dollar.
@@ -23,6 +24,7 @@ pub mod overture;
 pub mod owners;
 pub mod partners;
 pub mod plan;
+pub mod saved;
 pub mod venture;
 pub mod village;
 

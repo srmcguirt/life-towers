@@ -10,11 +10,13 @@
 //! More people go freelance when businesses are laying staff off, which makes this one of
 //! the few trades that holds up in a recession.
 
+use serde::{Deserialize, Serialize};
+
 use crate::config::NS;
 use crate::rng::{self, Stream};
 use crate::world::{ActionError, Money, Sector, TowerWorld, cents, credits};
 
-#[derive(Copy, Clone, Debug, PartialEq)]
+#[derive(Copy, Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Workspace {
     /// Anchor of the office.
     pub office: u32,

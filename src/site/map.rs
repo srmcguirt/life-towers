@@ -193,7 +193,7 @@ pub fn middle(ring: &[Point]) -> Point {
 }
 
 /// A rectangle on the ground: its middle, its length and depth, and how far it is turned.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Lot {
     pub at: Point,
     pub long: f32,
