@@ -88,7 +88,7 @@ If you changed how projects share money, also run `cargo run --release --example
 
 If you changed what investors ask for, or what a project costs the player, run `cargo run --release --example climb -- 48`. From the empty lot, a careful player who keeps promises should usually reach the school in 2 to 4 years, and one who promises nothing should need other places first. On 2026-12-25 they began it after 2.6 years, in 43 of 48 games, and lost nothing. Those who borrowed the most took 3.4 years and lost 2 projects.
 
-If you changed the managers, run `cargo run --release --example managers -- 96`. With four places, looking after two and hiring for the others should earn the most, then hiring for all of them, then doing it all alone. On 2026-12-25 it was $3.04M, $2.83M and $2.31M. Experienced managers earned $2.98M and broke 7 promises, where new ones broke 35.
+If you changed the managers, run `cargo run --release --example managers -- 96`. With four places, looking after two and hiring for the others should earn the most, then hiring for all of them, then doing it all alone. On 2026-12-25 it was $3.04M, $2.83M and $2.31M. Experienced managers earned $2.99M and broke 7 promises, where new ones broke 35.
 
 If you changed the partners, run `cargo run --release --example partners -- 192`. Keeping promises should earn a careful player a little more than promising nothing, breaking every promise should earn less than promising nothing, none should lose, and new owners should still fail now and then. On 2026-12-24 it was $2.13M, $1.90M and $1.73M, and 91% of tenants against 85% lasted a year.
 
