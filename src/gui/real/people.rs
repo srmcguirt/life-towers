@@ -285,22 +285,23 @@ pub fn crowd(commands: &mut Commands, cast: &Cast, ink: &Handle<Ink>, time: f32,
         let roll = r.next();
         let pace = 1.0 + 0.45 * r.next();
         // Some are out with a friend, who walks on the side of the middle.
-        let (start, side) = (r.next(), 0.9 * (r.next() - 0.5));
-        let friend = (r.next() < 0.28).then(|| if side > 0.0 { side - 0.75 } else { side + 0.75 });
+        let (start, mut side) = (r.next(), 0.9 * (r.next() - 0.5));
+        let mut friend = (r.next() < 0.28).then(|| if side > 0.0 { side - 0.75 } else { side + 0.75 });
         let line = if (roll < 0.42 || !laid) && plaza.long > 12.0 {
             across(plaza, &mut r, [side, friend.unwrap_or(side)])
         } else if roll < 0.68 && !ground.shops.is_empty() && let_shops > 0 {
             // Along the shop windows, in front or behind.
             let l = &ground.shops[(r.next() * (ground.shops.len() as f32 - 0.01)) as usize];
-            let v = (l.deep / 2.0 + 2.1) * if r.next() < 0.5 { 1.0 } else { -1.0 };
+            let way = if r.next() < 0.5 { 1.0 } else { -1.0 };
+            // On a lot from the city map, cars are parked right behind the shops.
+            let (v, room) = beside(l, if site.lot.is_some() { -1.0 } else { way }, &ground.stalls);
+            (side, friend) = (side * room, friend.map(|f| f * room));
             let (a, b) = (0.15 + 0.35 * r.next(), 0.15 + 0.35 * r.next());
             if *l == SCHOOL {
                 // There is a porch in the middle of both sides, so they stay on one side of it.
                 let s = if a > 0.32 { 1.0 } else { -1.0 };
                 vec![l.point(s * 8.0, v), l.point(s * l.long * (0.23 + 0.5 * b), v)]
             } else {
-                // On a lot from the city map, cars are parked right behind the shops.
-                let v = if site.lot.is_some() { -(l.deep / 2.0 + 1.3) } else { v };
                 vec![l.point(-l.long * a, v), l.point(l.long * b, v)]
             }
         } else {
@@ -339,6 +340,15 @@ fn across(l: &Lot, r: &mut Dice, sides: [f32; 2]) -> Vec<Point> {
     };
     let ends = (0..300).map(|_| (spot(), spot())).find(|&(a, b)| (a[0] - b[0]).hypot(a[1] - b[1]) > 7.0 && (l.long < 30.0 || clear(a, b)));
     ends.map_or_else(Vec::new, |(a, b)| vec![l.point(a[0], a[1]), l.point(b[0], b[1])])
+}
+
+/// How far from the middle of these shops people walk past them, and how much of the usual room
+/// friends have to walk side by side. The sidewalk ends where cars are parked.
+fn beside(l: &Lot, side: f32, stalls: &[Lot]) -> (f32, f32) {
+    let wall = [-0.5, 0.5].map(|u| l.point(u * l.long, side * l.deep / 2.0));
+    let wide = stalls.iter().flat_map(Lot::corners).map(|p| life_towers::site::layout::along(p, &wall)).fold(f32::MAX, f32::min);
+    let (off, room) = if wide > 3.3 { (2.1, 1.0) } else { (wide / 2.0, ((wide / 2.0 - 0.4) / 0.75).clamp(0.0, 1.0)) };
+    (side * (l.deep / 2.0 + off), room)
 }
 
 /// A few of the neighbors, out along their own streets.
@@ -404,6 +414,28 @@ mod tests {
         for (long, deep) in [(50.0, 22.3), (62.0, 16.5)] {
             let ways = (0..200).filter(|k| across(&Lot::new(0.0, 0.0, long, deep, 0.0), &mut r, [0.4, if k % 4 == 0 { -0.35 } else { 0.4 }]).len() == 2).count();
             assert!(ways > 190, "{ways} of 200");
+        }
+    }
+
+    /// Two friends side by side fit between the shops and the parked cars.
+    #[test]
+    fn nobody_walks_through_a_parked_car() {
+        use life_towers::city::LotUse;
+        use life_towers::site::Plan;
+        let abroad = super::super::tests::made_up(LotUse::Shops);
+        for (site, sides) in [(Site::deep_creek(), &[1.0, -1.0][..]), (Site::corner_lot(), &[1.0, -1.0]), (&abroad, &[-1.0])] {
+            for buildings in 1..=3 {
+                let ground = Plan { buildings, ..Plan::default() }.sensible(site).layout(site);
+                for (l, side) in ground.shops.iter().filter(|l| **l != SCHOOL).flat_map(|l| sides.iter().map(move |s| (l, *s))) {
+                    let (v, room) = beside(l, side, &ground.stalls);
+                    // As far to the side as anybody walks.
+                    let far = 0.75 * room + 0.35;
+                    assert!(v.abs() - l.deep / 2.0 > far, "they walk through the wall of {}", site.name);
+                    let line = [-0.5, 0.5].map(|u| l.point(u * l.long, v));
+                    let near = ground.stalls.iter().flat_map(Lot::corners).map(|p| life_towers::site::layout::along(p, &line)).fold(f32::MAX, f32::min);
+                    assert!(near > far, "{near} m from a parked car at {}, {buildings} buildings", site.name);
+                }
+            }
         }
     }
 
