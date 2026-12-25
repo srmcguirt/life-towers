@@ -160,7 +160,7 @@ impl Real {
             rows.push(("Places lost".to_owned(), count(r.lost)));
         }
         table(ui, "record", rows);
-        explain(ui, format!("The bank lends only some of what a project costs. Your part is what you pay of the rest, and investors pay what is left. The smaller your part, the more your cash can build. Each of these is a point, and a place the bank takes costs {}.", -self.site.record.lost));
+        explain(ui, format!("Your part is what you pay of the money the bank does not lend. Investors pay the rest. Each of these is a point, and a place the bank takes costs {}.", -self.site.record.lost));
     }
 
     /// Begin a project on this land, and look at it.

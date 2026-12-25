@@ -241,7 +241,10 @@ impl std::fmt::Display for Refusal {
         match self {
             Refusal::NotNow => write!(f, "that is not possible at this stage"),
             Refusal::Short { need, have } => write!(f, "your holding company needs {} and has {}", money(*need), money(*have)),
-            Refusal::Unproven { need, have } => write!(f, "investors want to see your part first, about {}, and you have {}", money(*need), money(*have)),
+            Refusal::Unproven { need, have } => {
+                let near = |m: Money| money((m + 50_000) / 100_000 * 100_000);
+                write!(f, "investors want to see your part first, about {}, and you have {}", near(*need), near(*have))
+            }
             Refusal::SamePlan { days } => write!(f, "the council will not look at the same plan for another {days} days; change it or wait"),
             Refusal::NotEnoughIncome { short } => write!(f, "a long-term loan would fall {} short of paying off the loan", money(*short)),
             Refusal::BankSaysNo { worth, owed } => write!(f, "the bank will not wait: it is owed {} on a project worth {}", money(*owed), money(*worth)),

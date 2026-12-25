@@ -33,7 +33,7 @@ impl Real {
             ui.radio_value(&mut who, Some(k), format!("{}: {}", p.name, fee(p.fee))).on_hover_text(format!("{quick}{fills}."));
         }
         if v.wasted() > 0.0 {
-            ui.label(RichText::new(format!("You have too little time for this place. It wastes {} of rent, and the neighbors see the mess.", part(v.wasted()))).color(WARN));
+            ui.label(RichText::new(format!("You look after {} places and have time for {}. This one wastes {} of rent, and the neighbors see the mess.", self.holding.yours(&self.village), m.yourself, part(v.wasted()))).color(WARN));
         }
         explain(ui, "A manager picks the tenants and does what you promised local partners. Loans, building and selling stay with you.");
         if who != v.manager {
