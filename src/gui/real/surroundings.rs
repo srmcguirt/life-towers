@@ -53,7 +53,8 @@ impl Maps {
         } else if wait {
             around::find(home, city, lot).inspect_err(|e| eprintln!("{e}")).ok()
         } else {
-            around::kept(home, city, lot)
+            // One from before the game knew about hills is looked for again.
+            around::kept(home, city, lot).filter(around::has_heights)
         };
         if let Some(map) = map {
             let land = Arc::new(Land::around(lot, map));

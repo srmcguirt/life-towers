@@ -207,6 +207,10 @@ impl Shape {
         self.idx.chunks_exact(3).map(|t| [0, 1, 2].map(|k| Vec3::from(self.pos[t[k] as usize])))
     }
 
+    pub fn is_empty(&self) -> bool {
+        self.idx.is_empty()
+    }
+
     pub fn mesh(self) -> Mesh {
         Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
             .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, self.pos)

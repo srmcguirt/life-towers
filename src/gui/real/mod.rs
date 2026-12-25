@@ -17,6 +17,7 @@ mod screens;
 mod settings;
 mod speed;
 mod surroundings;
+mod terrain;
 mod town;
 
 use std::collections::BTreeSet;

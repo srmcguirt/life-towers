@@ -126,13 +126,14 @@ The lists are not part of this repository, because not every map they come from 
 
 Rents, prices, building costs and taxes differ by city (`config/sites/cities/`). In Auckland all prices are in US dollars, at a fixed exchange rate.
 
-When you start planning on a lot, the game downloads the real land around it: buildings, roads, water, woods and shops in a square of 3 km. That needs the web and takes a few seconds, and happens once for each lot. The copy stays in the city's own folder, such as `assets/cities/chesapeake-va/around/`, and is not updated, so a place does not change while you build there. Delete a lot's file there to fetch it again. A saved game has a copy of its own, and keeps the list of lots it began with. The ground is drawn level, and trees stand where satellites saw woods, not each in its real place. Buildings without a known height get a usual one for their size.
+When you start planning on a lot, the game downloads the real land around it: buildings, roads, water, woods and shops in a square of 3 km. That needs the web and takes a few seconds, and happens once for each lot. The copy stays in the city's own folder, such as `assets/cities/chesapeake-va/around/`, and is not updated, so a place does not change while you build there. Delete a lot's file there to fetch it again. A saved game has a copy of its own, and keeps the list of lots it began with. Hills, streams and the slope of rivers come from public height measurements, about 10 metres apart. The lot itself is made nearly level, as builders would. Trees stand where satellites saw woods, not each in its real place. Buildings without a known height get a usual one for their size.
 
 ## Map data and credits
 
 - Streets, buildings, water and shops: © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright). `assets/sites/deep-creek/map.json` contains data from OpenStreetMap, available under the [Open Database License](https://opendatacommons.org/licenses/odbl/).
 - Aerial photo, used to place the trees: USGS and USDA, The National Map.
 - Heights of ground, buildings and trees: USGS 3D Elevation Program.
+- Heights of the ground around lots: [Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) by Mapzen. They join data from many countries, each with [its own credit](https://github.com/tilezen/joerd/blob/master/docs/attribution.md). For the cities here: United States 3DEP and global GMTED2010 and SRTM terrain data courtesy of the U.S. Geological Survey, and New Zealand terrain data Copyright 2011 Crown copyright (c) Land Information New Zealand and the New Zealand Government (All rights reserved).
 - Outline of the United States on the menus: U.S. Census Bureau, by way of [us-atlas](https://github.com/topojson/us-atlas) (ISC license).
 - People, homes, incomes and jobs: U.S. Census Bureau (American Community Survey and LEHD).
 - Cars a day on main roads: Federal Highway Administration (HPMS).

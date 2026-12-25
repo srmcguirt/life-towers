@@ -14,10 +14,8 @@ use super::cars::car;
 use super::kit::{Care, Dice, Kit, Mat, Openings, Tint, at};
 use super::people::{Pose, Role, person};
 use super::roads::{self, Drive, Joins, is_main};
+use super::terrain::{RIVER, Terrain};
 
-const STEP: f32 = 10.0;
-/// Height of the river, which rises and falls with the tide around here.
-const RIVER: f32 = -0.55;
 /// Trees and buildings nearer than this are drawn with more care.
 pub const CLOSE: f32 = 430.0;
 /// Height of a shop floor, and of a floor of flats above it.
@@ -36,8 +34,6 @@ const BRICK: Tint = [0.60, 0.37, 0.30];
 const SHOP_ROOF: Tint = [0.98, 0.76, 0.30];
 const HOME_ROOF: Tint = [0.92, 0.36, 0.30];
 pub const COUNTRY: Tint = [0.46, 0.64, 0.32];
-/// Beyond the map.
-const FOREST: Tint = [0.20, 0.38, 0.26];
 pub const ROAD: Tint = [0.67, 0.63, 0.65];
 
 /// Where the trees on the plaza stand, along it. There are two rows, 6 metres from its middle.
@@ -49,11 +45,6 @@ pub const PLAZA_POSTS: [Point; 7] = [[-24.0, -4.4], [-16.0, 4.4], [-8.0, -4.4], 
 /// Where friends stand and talk.
 pub const PLAZA_FRIENDS: [Point; 3] = [[-19.0, 7.0], [4.5, -7.2], [18.5, 3.4]];
 
-fn level_of(map: &SiteMap, water: usize) -> f32 {
-    map.water_level.get(water).copied().unwrap_or(RIVER)
-}
-
-/// The height of the water at a point, if there is any.
 fn halfway(w: &[Point]) -> Point {
     [(w[0][0] + w[1][0]) / 2.0, (w[0][1] + w[1][1]) / 2.0]
 }
@@ -76,15 +67,9 @@ fn cut_roads(map: &mut SiteMap) {
     }
 }
 
-fn water_at(map: &SiteMap, p: Point) -> Option<f32> {
-    map.water.iter().position(|w| inside(p, w)).map(|k| level_of(map, k))
-}
-
 pub struct Land {
     pub map: SiteMap,
-    /// Heights at the corners of a grid of ten-metre squares, from the south-west.
-    height: Vec<f32>,
-    side: usize,
+    pub terrain: Terrain,
     pub drives: Vec<Drive>,
     pub joins: Joins,
     /// An empty lot from the city map, for which there is no aerial photo.
@@ -100,26 +85,8 @@ impl Land {
         if lot.is_some() {
             cut_roads(&mut map);
         }
-        let side = (2.0 * map.half / STEP) as usize + 1;
-        let g = &map.ground;
-        let sample = |x: f32, y: f32| {
-            let n = g.cells as f32 - 1.0;
-            let (c, r) = (((x + map.half) / g.step - 0.5).clamp(0.0, n), ((map.half - y) / g.step - 0.5).clamp(0.0, n));
-            let (c0, r0) = (c as usize, r as usize);
-            let (c1, r1) = ((c0 + 1).min(g.cells - 1), (r0 + 1).min(g.cells - 1));
-            let (a, b) = (c - c0 as f32, r - r0 as f32);
-            let h = |r: usize, c: usize| g.height[r * g.cells + c];
-            (h(r0, c0) * (1.0 - a) + h(r0, c1) * a) * (1.0 - b) + (h(r1, c0) * (1.0 - a) + h(r1, c1) * a) * b
-        };
-        let mut height = vec![0.0; side * side];
-        for j in 0..side {
-            for i in 0..side {
-                let p = [i as f32 * STEP - map.half, j as f32 * STEP - map.half];
-                let h = sample(p[0], p[1]);
-                height[j * side + i] = water_at(&map, p).map_or(h.max(RIVER + 0.15), |level| h.min(level - 0.7));
-            }
-        }
-        let mut land = Land { map, height, side, drives: Vec::new(), joins: Joins::new(), lot };
+        let terrain = Terrain::new(&map, lot.is_some());
+        let mut land = Land { map, terrain, drives: Vec::new(), joins: Joins::new(), lot };
         (land.drives, land.joins) = roads::join(land.find_drives());
         land
     }
@@ -133,17 +100,12 @@ impl Land {
     pub fn of_lot(lot: &Ground) -> Land {
         let roads = lot.streets.iter().map(|s| Road { line: s.1.clone(), kind: "street".into(), name: Some(s.0.clone()), lanes: None }).collect();
         let ground = map::Ground { step: 400.0, cells: 2, height: vec![0.0; 4] };
-        Land::around(lot, SiteMap { name: String::new(), middle: None, drive_left: false, water_level: Vec::new(), half: 400.0, near: 400.0, plot: lot.ring.clone(), buildings: Vec::new(), roads, water: Vec::new(), places: Vec::new(), trees: Vec::new(), ground, credit: String::new(), release: String::new(), cover: None })
+        Land::around(lot, SiteMap { name: String::new(), middle: None, drive_left: false, water_level: Vec::new(), streams: Vec::new(), water_in_ground: false, half: 400.0, near: 400.0, plot: lot.ring.clone(), buildings: Vec::new(), roads, water: Vec::new(), places: Vec::new(), trees: Vec::new(), ground, credit: String::new(), release: String::new(), cover: None })
     }
 
     /// Height of the drawn ground, which is made of flat triangles.
     pub fn surface(&self, p: Point) -> f32 {
-        let n = self.side as f32 - 1.001;
-        let (x, y) = (((p[0] + self.map.half) / STEP).clamp(0.0, n), ((p[1] + self.map.half) / STEP).clamp(0.0, n));
-        let (i, j) = (x as usize, y as usize);
-        let (a, b) = (x - i as f32, y - j as f32);
-        let h = |di: usize, dj: usize| self.height[(j + dj) * self.side + i + di];
-        if a >= b { h(0, 0) + a * (h(1, 0) - h(0, 0)) + b * (h(1, 1) - h(1, 0)) } else { h(0, 0) + b * (h(0, 1) - h(0, 0)) + a * (h(1, 1) - h(0, 1)) }
+        self.terrain.surface(p)
     }
 
     /// Is this an empty lot from the city map?
@@ -156,7 +118,7 @@ impl Land {
     }
 
     pub fn wet(&self, p: Point) -> bool {
-        water_at(&self.map, p).is_some()
+        self.terrain.water(p).is_some()
     }
 
     /// A bright line around the plot, for a place that has nothing planned on it yet.
@@ -189,7 +151,7 @@ impl Land {
                 if points.len() < 2 {
                     continue;
                 }
-                let level: Vec<Option<f32>> = points.iter().map(|&p| water_at(&self.map, p)).collect();
+                let level: Vec<Option<f32>> = points.iter().map(|&p| self.terrain.water(p)).collect();
                 let wet: Vec<bool> = level.iter().map(Option::is_some).collect();
                 let raw: Vec<f32> = points.iter().zip(&level).map(|(&p, l)| l.map_or_else(|| self.surface(p) + 0.40, |l| l - RIVER + 2.6)).collect();
                 // Bridges rise and fall gently.
@@ -286,7 +248,6 @@ impl Land {
     /// known, and the edge of the lot.
     fn field(&self, lot: &Ground) -> Kit {
         let mut kit = Kit::default();
-        let (half, far) = (self.map.half, 14_000.0);
         // Close to one shade of green, so that the map stays calm: only as different as it takes to
         // tell a wood from a field.
         let color = |p: Point| match self.map.cover.as_ref().map_or(b'.', |c| c.at(p)) {
@@ -298,30 +259,11 @@ impl Land {
             b'b' => [0.60, 0.64, 0.42],
             _ => COUNTRY,
         };
-        let shape = kit.of(Mat::Land);
-        let n = self.side;
-        for j in 0..n {
-            for i in 0..n {
-                let p = [i as f32 * STEP - half, j as f32 * STEP - half];
-                // A little of each neighbor, so that a wood does not end in steps.
-                let near = [[-4.0, -4.0], [4.0, -4.0], [4.0, 4.0], [-4.0, 4.0]].map(|d: Point| color([p[0] + d[0], p[1] + d[1]]));
-                let tint = std::array::from_fn(|c| near.iter().map(|t| t[c]).sum::<f32>() / 4.0);
-                shape.vertex(at(p, self.surface(p)), Vec3::Y, Mat::Land.ground(), tint);
-            }
-        }
-        for j in 0..n - 1 {
-            for i in 0..n - 1 {
-                let [a, b] = [j * n + i, (j + 1) * n + i].map(|k| k as u32);
-                shape.triangle(a, a + 1, b + 1);
-                shape.triangle(a, b + 1, b);
-            }
-        }
-        for (x0, x1, y0, y1) in [(-far, far, half, far), (-far, far, -far, -half), (-far, -half, -half, half), (half, far, -half, half)] {
-            kit.level(Mat::Land, &[at([x0, y0], 0.0), at([x1, y0], 0.0), at([x1, y1], 0.0), at([x0, y1], 0.0)], FOREST, true);
-        }
-        for (k, w) in self.map.water.iter().enumerate() {
-            self.water(&mut kit, w, level_of(&self.map, k));
-        }
+        self.terrain.draw(&mut kit, |p| {
+            // A little of each neighbor, so that a wood does not end in steps.
+            let near = [[-4.0, -4.0], [4.0, -4.0], [4.0, 4.0], [-4.0, 4.0]].map(|d: Point| color([p[0] + d[0], p[1] + d[1]]));
+            std::array::from_fn(|c| near.iter().map(|t| t[c]).sum::<f32>() / 4.0)
+        });
         for r in &self.map.roads {
             // Wider roads lie on top of the ones that join them.
             let Some((stuff, wide, up, tint)) = lot_width(r) else { continue };
@@ -387,37 +329,10 @@ impl Land {
         }
     }
 
-    fn water(&self, kit: &mut Kit, ring: &[Point], level: f32) {
-        kit.level(Mat::Water, &ring.iter().map(|&p| at(p, level)).collect::<Vec<_>>(), [1.0; 3], true);
-    }
-
     fn ground(&self) -> Kit {
         let mut kit = Kit::default();
-        let half = self.map.half;
-        let shape = kit.of(Mat::Land);
-        let n = self.side;
-        for j in 0..n {
-            for i in 0..n {
-                let p = [i as f32 * STEP - half, j as f32 * STEP - half];
-                // The ground is close to level, and one shade of green is calmer than many.
-                shape.vertex(at(p, self.surface(p)), Vec3::Y, Mat::Land.ground(), COUNTRY);
-            }
-        }
-        for j in 0..n - 1 {
-            for i in 0..n - 1 {
-                let [a, b] = [j * n + i, (j + 1) * n + i].map(|k| k as u32);
-                shape.triangle(a, a + 1, b + 1);
-                shape.triangle(a, b + 1, b);
-            }
-        }
-        for (k, w) in self.map.water.iter().enumerate() {
-            self.water(&mut kit, w, level_of(&self.map, k));
-        }
-        // The country beyond the map.
-        let far = 14_000.0;
-        for (x0, x1, y0, y1) in [(-far, far, half, far), (-far, far, -far, -half), (-far, -half, -half, half), (half, far, -half, half)] {
-            kit.level(Mat::Land, &[at([x0, y0], 0.0), at([x1, y0], 0.0), at([x1, y1], 0.0), at([x0, y1], 0.0)], FOREST, true);
-        }
+        // The ground is close to level, and one shade of green is calmer than many.
+        self.terrain.draw(&mut kit, |_| COUNTRY);
         kit
     }
 }
@@ -1535,7 +1450,7 @@ impl Land {
     fn finish_grounds(&self, kit: &mut Kit, ground: &Layout, look: &Look) {
         self.marks(kit, ground, look, &self.map.plot);
         let mut r = Dice(5);
-        kit.level(Mat::Water, &layout::POND.map(|p| at(p, self.surface(p) + 0.35)), [1.0; 3], true);
+        self.terrain.pond(kit, &layout::POND, 0.25);
         // Street trees, and lamps between them.
         for (s, road) in ground.roads.iter().enumerate().filter(|(_, r)| r.street) {
             for w in road.line.windows(2) {

@@ -18,6 +18,7 @@
 //! Money here is in cents of a US dollar.
 
 pub mod around;
+pub mod heights;
 pub mod holding;
 pub mod layout;
 pub mod lots;

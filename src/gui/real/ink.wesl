@@ -198,9 +198,9 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
 
     if (number == 3.0) {
         // Water holds the sky, broken up by ripples.
-        let ripple = noise(vec3<f32>(place.x * 0.35, 0.0, place.z * 0.9)) - 0.5;
+        let ripple = noise(vec3<f32>(place.x * 0.13 + place.z * 0.05, 0.0, place.z * 1.0)) - 0.5;
         let wave = noise(vec3<f32>(place.x * 0.06 + 9.0, 0.0, place.z * 0.10)) - 0.5;
-        let m = normalize(vec3<f32>(ripple * 0.16, 1.0, wave * 0.18));
+        let m = normalize(vec3<f32>(ripple * 0.12, 1.0, wave * 0.18));
         let back = reflect(look, m);
         let bend = 0.10 + mix(0.45, 0.85, paint.drama) * pow(1.0 - clamp(-dot(look, m), 0.0, 1.0), 2.0);
         let held = sky(normalize(vec3<f32>(back.x, abs(back.y), back.z)), sun);

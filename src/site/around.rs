@@ -6,8 +6,9 @@
 
 use std::path::{Path, PathBuf};
 
+use super::heights;
 use super::lots::Ground;
-use super::map::{self, Building, Cover, Point, Road, Shop, SiteMap, area, inside};
+use super::map::{self, Building, Cover, Point, Road, Shop, SiteMap, Stream, area, inside};
 use super::overture::{self, Feature, Raw, Shape};
 use crate::city::CityData;
 use crate::rng::philox2;
@@ -15,6 +16,8 @@ use crate::rng::philox2;
 /// Half the width of the map in metres, and the fineness of what covers the ground.
 const HALF: f32 = 1500.0;
 const STEP: f32 = 10.0;
+/// Heights along one side of the map.
+const CELLS: usize = (2.0 * HALF / STEP) as usize;
 /// Keeps the trees apart from every other use of chance.
 const TREES: u64 = 0x7ee5;
 const CREDIT: &str = "OpenStreetMap contributors, Overture Maps Foundation, ESA WorldCover";
@@ -35,6 +38,12 @@ impl Flat {
     fn point(&self, p: [f64; 2]) -> Point {
         let k = self.scale();
         [((p[0] - self.middle[1]) * k[0] - self.at[0]) as f32 * 1000.0, ((p[1] - self.middle[0]) * k[1] - self.at[1]) as f32 * 1000.0]
+    }
+
+    /// The way back: longitude and latitude.
+    fn place(&self, p: Point) -> [f64; 2] {
+        let k = self.scale();
+        [self.middle[1] + (self.at[0] + p[0] as f64 / 1000.0) / k[0], self.middle[0] + (self.at[1] + p[1] as f64 / 1000.0) / k[1]]
     }
 
     fn bounds(&self) -> overture::Bounds {
@@ -61,17 +70,41 @@ pub fn kept(home: &Path, city: &str, lot: &Ground) -> Option<SiteMap> {
 
 /// The surroundings of a lot: the kept copy, or else a new one from the web, which is then kept.
 pub fn find(home: &Path, city: &str, lot: &Ground) -> Result<SiteMap, String> {
-    find_with(home, city, lot, overture::download)
+    find_with(home, city, lot, overture::download, heights::download)
 }
 
-fn find_with(home: &Path, city: &str, lot: &Ground, download: impl Fn(overture::Bounds) -> Result<Raw, String>) -> Result<SiteMap, String> {
-    if let Some(map) = kept(home, city, lot) {
-        return Ok(map);
+/// Are the heights of the ground known? Copies from before the game asked for them have none.
+pub fn has_heights(map: &SiteMap) -> bool {
+    map.ground.cells > 2
+}
+
+fn find_with(home: &Path, city: &str, lot: &Ground, download: impl Fn(overture::Bounds) -> Result<Raw, String>, heights: impl Fn(&[[f64; 2]]) -> Result<Vec<f32>, String> + Sync) -> Result<SiteMap, String> {
+    let old = kept(home, city, lot);
+    if let Some(map) = old.as_ref().filter(|m| has_heights(m)) {
+        return Ok(map.clone());
     }
     let data = CityData::named(city).ok_or("an unknown city")?;
     let flat = Flat { middle: data.middle, at: lot.at };
-    let map = SiteMap { middle: Some(data.middle), drive_left: data.drive_left, ..make(&download(flat.bounds())?, flat, lot) };
-    keep(&file(home, city, &lot.id), &map).unwrap_or_else(|e| eprintln!("The map around the lot could not be kept: {e}"));
+    let mut spots = Vec::new();
+    for r in 0..CELLS {
+        spots.extend((0..CELLS).map(|c| flat.place(spot(r, c))));
+    }
+    let (raw, heights) = std::thread::scope(|s| {
+        let high = s.spawn(|| heights(&spots).inspect_err(|e| eprintln!("The heights of the ground are not here: {e}")).ok().filter(|h| h.len() == CELLS * CELLS));
+        (download(flat.bounds()), high.join().unwrap_or(None))
+    });
+    let raw = match (raw, old) {
+        (Ok(raw), _) => raw,
+        // The old copy, without hills, is better than nothing.
+        (Err(_), Some(old)) => return Ok(old),
+        (Err(e), None) => return Err(e),
+    };
+    let hills = heights.is_some();
+    let map = SiteMap { middle: Some(data.middle), drive_left: data.drive_left, ..make(&raw, flat, lot, heights) };
+    // A map without its hills is good for now, and the next game tries again.
+    if hills {
+        keep(&file(home, city, &lot.id), &map).unwrap_or_else(|e| eprintln!("The map around the lot could not be kept: {e}"));
+    }
     Ok(map)
 }
 
@@ -97,8 +130,85 @@ fn round(p: Point) -> Point {
     p.map(|v| (v * 10.0).round() / 10.0)
 }
 
+/// The middle of a square of the ground, in rows from the north-west corner.
+fn spot(row: usize, column: usize) -> Point {
+    [(column as f32 + 0.5) * STEP - HALF, HALF - (row as f32 + 0.5) * STEP]
+}
+
+/// The ground around a lot, from metres above the sea to metres above the lot. The water is made
+/// smooth: a lake is level, and a river runs down with the land.
+fn ground(mut high: Vec<f32>, water: &[(bool, Vec<Point>)], streams: &[Stream], lot: &Ground) -> map::Ground {
+    let near = |k: usize, reach: i32| {
+        let (r, c) = ((k / CELLS) as i32, (k % CELLS) as i32);
+        (-reach..=reach).flat_map(move |i| (-reach..=reach).map(move |j| (r + i, c + j))).filter(|(r, c)| *r >= 0 && *c >= 0 && *r < CELLS as i32 && *c < CELLS as i32).map(|(r, c)| r as usize * CELLS + c as usize)
+    };
+    let middle = |mut v: Vec<f32>, part: f32| {
+        v.sort_by(f32::total_cmp);
+        v.get((v.len() as f32 * part) as usize).copied()
+    };
+    // Single wild points are mistakes.
+    let was = high.clone();
+    for (k, h) in high.iter_mut().enumerate() {
+        let usual = middle(near(k, 1).map(|n| was[n]).collect(), 0.5).unwrap_or(0.0);
+        if (*h - usual).abs() > 6.0 || !h.is_finite() {
+            *h = usual;
+        }
+    }
+    let cell = |p: Point| {
+        let at = |v: f32| (v / STEP).clamp(0.0, CELLS as f32 - 1.0) as usize;
+        at(HALF - p[1]) * CELLS + at(p[0] + HALF)
+    };
+    let along = |line: &[Point]| -> Vec<usize> {
+        line.windows(2).flat_map(|w| {
+            let n = ((w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]) / 4.0).ceil().max(1.0);
+            let (a, b) = (w[0], w[1]);
+            (0..=n as usize).map(move |k| k as f32 / n).map(move |t| [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])])
+        }).filter(|&p| !off(p)).map(cell).collect()
+    };
+    let mut wet = vec![false; high.len()];
+    let bodies: Vec<(bool, Vec<usize>)> = water.iter().map(|(still, ring)| {
+        let mut all = Cover { step: STEP, cells: CELLS, kinds: vec![b'.'; CELLS * CELLS] };
+        all.paint(b'x', std::slice::from_ref(ring));
+        let mut inner: Vec<usize> = (0..high.len()).filter(|&k| { let [x, y] = spot(k / CELLS, k % CELLS); all.at([x, y]) == b'x' }).collect();
+        if inner.is_empty() {
+            inner = along(ring);
+        }
+        (*still, inner)
+    }).chain(streams.iter().map(|s| (false, along(&s.line)))).collect();
+    bodies.iter().flat_map(|b| &b.1).for_each(|&k| wet[k] = true);
+    // Off a coast the measurements go on along the bottom of the sea.
+    let sea = middle((0..high.len()).filter(|&k| !wet[k]).map(|k| high[k]).collect(), 0.05).unwrap_or(0.0).min(0.0);
+    for (k, h) in high.iter_mut().enumerate() {
+        if wet[k] {
+            *h = h.max(sea);
+        }
+    }
+    // The lowest point nearby is the water and not its bank.
+    let low: Vec<f32> = (0..high.len()).map(|k| if wet[k] { near(k, 1).map(|n| high[n]).fold(f32::MAX, f32::min).max(sea) } else { high[k] }).collect();
+    let smooth: Vec<f32> = (0..high.len()).map(|k| if wet[k] { let v: Vec<f32> = near(k, 4).filter(|&n| wet[n]).map(|n| low[n]).collect(); v.iter().sum::<f32>() / v.len() as f32 } else { high[k] }).collect();
+    let mut out = smooth.clone();
+    for (still, cells) in &bodies {
+        let all: Vec<f32> = cells.iter().map(|&k| smooth[k]).collect();
+        let (Some(a), Some(b)) = (middle(all.clone(), 0.1), middle(all, 0.9)) else { continue };
+        if *still || b - a < 0.6 {
+            let level = middle(cells.iter().map(|&k| low[k]).collect(), 0.5).unwrap_or(a);
+            cells.iter().for_each(|&k| out[k] = level);
+        }
+    }
+    // Heights between two points are drawn from both, so the shore of the water is as high as the water.
+    let done = out.clone();
+    for k in 0..out.len() {
+        if !wet[k] && let Some(n) = near(k, 1).filter(|&n| wet[n]).min_by(|&a, &b| done[a].total_cmp(&done[b])) {
+            out[k] = out[k].max(done[n] + 0.3);
+        }
+    }
+    let on: Vec<f32> = (0..out.len()).filter(|&k| inside(spot(k / CELLS, k % CELLS), &lot.ring)).map(|k| out[k]).collect();
+    let zero = middle(on, 0.5).unwrap_or(out[CELLS / 2 * CELLS + CELLS / 2]);
+    map::Ground { step: STEP, cells: CELLS, height: out.into_iter().map(|h| ((h - zero) * 10.0).round() / 10.0).collect() }
+}
+
 /// Turn what was downloaded into a map the game can draw.
-fn make(raw: &Raw, flat: Flat, lot: &Ground) -> SiteMap {
+fn make(raw: &Raw, flat: Flat, lot: &Ground, heights: Option<Vec<f32>>) -> SiteMap {
     let ring = |r: &Vec<[f64; 2]>| r.iter().map(|&p| flat.point(p)).collect::<Vec<Point>>();
     let areas = |all: &[Feature]| -> Vec<(String, Vec<Vec<Point>>)> {
         all.iter().filter_map(|f| if let Shape::Area(rings) = &f.shape { Some((if f.class.is_empty() { f.group.clone() } else { f.class.clone() }, rings.iter().map(ring).collect())) } else { None }).collect()
@@ -111,8 +221,30 @@ fn make(raw: &Raw, flat: Flat, lot: &Ground) -> SiteMap {
         .filter(|f| f.group == "road")
         .filter_map(|f| if let Shape::Line(l) = &f.shape { Some(Road { line: ring(l).into_iter().map(round).collect(), kind: f.class.clone(), name: f.name.clone(), lanes: None }) } else { None })
         .collect();
-    let mut water: Vec<Vec<Point>> = areas(&raw.water).into_iter().filter_map(|(_, rings)| pool(rings)).collect();
-    water.sort_by(|a, b| area(b).total_cmp(&area(a)));
+    let still = |kind: &str| !matches!(kind, "river" | "stream" | "canal" | "ditch" | "drain" | "drainage" | "fairway");
+    let mut water: Vec<(bool, Vec<Point>)> = areas(&raw.water).into_iter().filter_map(|(kind, rings)| Some((still(&kind), pool(rings)?))).collect();
+    water.sort_by(|a, b| area(&b.1).total_cmp(&area(&a.1)));
+    // Streams that are drawn as a line. Without heights nobody knows where they would lie.
+    let streams: Vec<Stream> = raw
+        .water
+        .iter()
+        .filter(|_| heights.is_some())
+        .filter_map(|f| {
+            let wide = match (f.class.as_str(), f.group.as_str()) {
+                ("river", _) | (_, "river") => 8.0,
+                ("canal", _) | (_, "canal") => 7.0,
+                ("stream" | "ditch" | "drain", _) | (_, "stream") => 5.0,
+                _ => return None,
+            };
+            let Shape::Line(l) = &f.shape else { return None };
+            let line: Vec<Point> = ring(l).into_iter().map(round).collect();
+            // One that runs under or beside the lot was moved long ago, or will be.
+            let away = |w: &[Point]| !lot.ring.iter().any(|&p| super::layout::along(p, w) < 8.0) && !w.iter().any(|&p| inside(p, &lot.ring));
+            line.windows(2).all(away).then_some(Stream { line, wide })
+        })
+        .collect();
+    let ground = heights.map(|h| ground(h, &water, &streams, lot));
+    let water: Vec<Vec<Point>> = water.into_iter().map(|w| w.1).collect();
 
     // The kinds are painted over each other, so the most telling comes last.
     let cells = (2.0 * HALF / STEP) as usize;
@@ -128,6 +260,12 @@ fn make(raw: &Raw, flat: Flat, lot: &Ground) -> SiteMap {
     for ring in buildings.iter().map(|b| &b.outline).chain(&water) {
         busy.paint(b'x', std::slice::from_ref(ring));
         ring.iter().for_each(|&p| busy.set(p, b'x'));
+    }
+    for s in &streams {
+        for w in s.line.windows(2) {
+            let n = ((w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]) / 3.0).ceil().max(1.0);
+            (0..=n as usize).map(|k| k as f32 / n).for_each(|t| busy.set([w[0][0] + t * (w[1][0] - w[0][0]), w[0][1] + t * (w[1][1] - w[0][1])], b'x'));
+        }
     }
     for r in &roads {
         for w in r.line.windows(2) {
@@ -192,11 +330,12 @@ fn make(raw: &Raw, flat: Flat, lot: &Ground) -> SiteMap {
         buildings,
         roads,
         water,
+        streams,
+        water_in_ground: ground.is_some(),
         places,
         trees,
-        // Nothing is known about hills here.
-        ground: map::Ground { step: HALF, cells: 2, height: vec![0.0; 4] },
-        credit: CREDIT.to_owned(),
+        credit: if ground.is_some() { format!("{CREDIT}, {}", heights::CREDIT) } else { CREDIT.to_owned() },
+        ground: ground.unwrap_or_else(|| map::Ground { step: HALF, cells: 2, height: vec![0.0; 4] }),
         release: raw.release.clone(),
         cover: Some(cover),
     }
@@ -302,6 +441,10 @@ mod tests {
         Feature { shape, group: group.into(), class: class.into(), name: None, height: None, floors: None, sure: None }
     }
 
+    fn level(spots: &[[f64; 2]]) -> Result<Vec<f32>, String> {
+        Ok(vec![12.0; spots.len()])
+    }
+
     fn lot() -> Lot {
         let site = Site::deep_creek();
         let data = CityData::named(&site.city).unwrap();
@@ -331,7 +474,7 @@ mod tests {
     fn a_download_becomes_a_map_in_metres_from_the_lot() {
         let lot = ground();
         let flat = Flat { middle: CityData::named(&Site::deep_creek().city).unwrap().middle, at: lot.at };
-        let m = make(&raw(flat, 25.0), flat, &lot);
+        let m = make(&raw(flat, 25.0), flat, &lot, None);
         let near = |p: Point, q: Point| (p[0] - q[0]).abs() < 0.6 && (p[1] - q[1]).abs() < 0.6;
         assert_eq!((m.buildings.len(), m.roads.len(), m.water.len()), (2, 1, 1));
         assert!(near(m.buildings[0].outline[0], [200.0, 0.0]) && area(&m.buildings[0].outline) > 0.0);
@@ -343,7 +486,7 @@ mod tests {
         // Trees stand in the wood and nowhere else, and always in the same places.
         assert!(m.trees.len() > 1000);
         assert!(m.trees.iter().all(|t| t[0] < -99.0 && t[1] > 99.0 && !(-389.0..-311.0).contains(&t[0]) | !(311.0..389.0).contains(&t[1])));
-        assert_eq!(m.trees, make(&raw(flat, 25.0), flat, &lot).trees);
+        assert_eq!(m.trees, make(&raw(flat, 25.0), flat, &lot, None).trees);
     }
 
     /// Real data that changes later must not reach a project that has begun.
@@ -358,7 +501,7 @@ mod tests {
         let ground = village.venture.site.lot.clone().unwrap();
         let data = CityData::named(&site.city).unwrap();
         let flat = Flat { middle: data.middle, at: ground.at };
-        let first = find_with(&home, &site.city, &ground, |_| Ok(raw(flat, 25.0))).unwrap();
+        let first = find_with(&home, &site.city, &ground, |_| Ok(raw(flat, 25.0)), level).unwrap();
         let plan = Plan::default().sensible(village.venture.site);
         let (layout, people) = (plan.layout(village.venture.site), holding.city(&village).data.zones.iter().map(|z| z.people).sum::<f64>());
 
@@ -366,7 +509,7 @@ mod tests {
         let mut other = lot();
         other.ring[2] = [40.0, 60.0];
         holding.list_lots(&village, vec![other]);
-        let later = find_with(&home, &site.city, village.venture.site.lot.as_ref().unwrap(), |_| panic!("it is here already")).unwrap();
+        let later = find_with(&home, &site.city, village.venture.site.lot.as_ref().unwrap(), |_| panic!("it is here already"), level).unwrap();
         assert_eq!(serde_json::to_string(&first).unwrap(), serde_json::to_string(&later).unwrap());
         assert_eq!(village.venture.site.lot.as_ref(), Some(&ground));
         assert_eq!(plan.layout(village.venture.site), layout);
@@ -383,16 +526,55 @@ mod tests {
             let lot = Lot { at: data.zones[0].at, zone: 0, ..lot() };
             let ground = Site::on_lot(slug, &City::new(data, 1), &lot).unwrap().lot.unwrap();
             let flat = Flat { middle: data.middle, at: ground.at };
-            let map = find_with(&home, slug, &ground, |_| Ok(raw(flat, 25.0))).unwrap();
+            let map = find_with(&home, slug, &ground, |_| Ok(raw(flat, 25.0)), level).unwrap();
             assert_eq!((map.drive_left, map.southern(), data.southern()), (abroad, abroad, abroad), "{slug}");
         }
+        std::fs::remove_dir_all(&home).unwrap();
+    }
+
+    /// Heights are counted from the lot. A lake is level, a river runs down, the sea has no hole in it, and
+    /// a single wild point is left out.
+    #[test]
+    fn water_lies_in_the_hills_around_a_lot() {
+        let lot = ground();
+        let box_ = |x: f32, y: f32, w: f32, h: f32| vec![[x, y], [x + w, y], [x + w, y + h], [x, y + h]];
+        let mut high: Vec<f32> = (0..CELLS * CELLS).map(|k| 40.0 + spot(k / CELLS, k % CELLS)[1] / 50.0).collect();
+        for (k, h) in high.iter_mut().enumerate() {
+            if spot(k / CELLS, k % CELLS)[0] < -1200.0 {
+                *h = -30.0;
+            }
+        }
+        high[150 * CELLS + 200] = 900.0;
+        let water = [(true, box_(-1500.0, -1500.0, 300.0, 3000.0)), (true, box_(300.0, 300.0, 200.0, 200.0)), (false, box_(800.0, -1400.0, 40.0, 2800.0))];
+        let g = super::ground(high, &water, &[Stream { line: vec![[1200.0, 1000.0], [1200.0, -1000.0]], wide: 4.0 }], &lot);
+        let at = |x: f32, y: f32| g.height[((HALF - y) / STEP) as usize * CELLS + ((x + HALF) / STEP) as usize];
+        assert!(at(35.0, 55.0).abs() < 0.3);
+        assert_eq!(at(305.0, 305.0), at(495.0, 495.0));
+        assert!(at(820.0, 1200.0) - at(820.0, -1200.0) > 40.0 && at(1200.0, 900.0) - at(1200.0, -900.0) > 30.0);
+        assert!((at(-1400.0, 0.0) + 41.0).abs() < 1.5, "{}", at(-1400.0, 0.0));
+        assert!(g.height.iter().all(|h| (-80.0..80.0).contains(h)));
+    }
+
+    /// Without heights the map is good for now, and is asked for again the next time.
+    #[test]
+    fn a_map_without_hills_is_not_kept() {
+        let home = std::env::temp_dir().join(format!("life-towers-flat-{}", std::process::id()));
+        let (site, lot) = (Site::deep_creek(), ground());
+        let flat = Flat { middle: CityData::named(&site.city).unwrap().middle, at: lot.at };
+        let map = find_with(&home, &site.city, &lot, |_| Ok(raw(flat, 25.0)), |_| Err("no web".into())).unwrap();
+        assert!(!has_heights(&map) && kept(&home, &site.city, &lot).is_none());
+        // A copy from an older version is replaced as soon as the web is there.
+        keep(&file(&home, &site.city, &lot.id), &map).unwrap();
+        assert!(!has_heights(&find_with(&home, &site.city, &lot, |_| Err("no web".into()), |_| Err("no web".into())).unwrap()));
+        assert!(has_heights(&find_with(&home, &site.city, &lot, |_| Ok(raw(flat, 25.0)), level).unwrap()));
+        assert!(has_heights(&kept(&home, &site.city, &lot).unwrap()));
         std::fs::remove_dir_all(&home).unwrap();
     }
 
     #[test]
     fn a_failed_download_leaves_nothing_behind() {
         let home = std::env::temp_dir().join(format!("life-towers-nothing-{}", std::process::id()));
-        assert!(find_with(&home, &Site::deep_creek().city, &ground(), |_| Err("no web".into())).is_err());
+        assert!(find_with(&home, &Site::deep_creek().city, &ground(), |_| Err("no web".into()), level).is_err());
         assert!(!home.exists());
     }
 }
