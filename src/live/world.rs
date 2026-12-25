@@ -282,7 +282,7 @@ fn circle(t: &Town, people: &People) -> Vec<Vec<[f64; 2]>> {
     let mut near: Vec<(f64, f64)> = people.all.iter().map(|(s, n)| (far(flat.local(people.middle(*s)), [0.0; 2]), *n)).collect();
     near.sort_by(|a, b| a.0.total_cmp(&b.0));
     let mut left = t.people.max(500) as f64;
-    let reach = near.iter().find(|n| { left -= n.1; left <= 0.0 }).map_or(3.0, |n| n.0).clamp(1.5, 30.0);
+    let reach = near.iter().find(|n| { left -= n.1; left <= 0.0 }).map_or(30.0, |n| n.0).clamp(1.5, 30.0);
     vec![(0..=48).map(|k| { let a = std::f64::consts::TAU * k as f64 / 48.0; flat.back([reach * a.cos(), reach * a.sin()]) }).collect()]
 }
 
@@ -339,7 +339,7 @@ pub(super) fn town(web: &ureq::Agent, atlas: &Atlas, t: &Town, this: u32, say: S
 
     say("Dividing it into neighborhoods");
     let sheet = make(&raw, t, &country)?;
-    let local = Local { home: 0.0, above: 1.0, tax: 0.0, wages: 1.0, people: super::whole(&sheet.zones, |z| z.people), abroad: Some(Abroad { income: country.income, level: country.level, tax: country.tax, rate: country.rate, money: country.money.clone() }) };
+    let local = Local { home: 0.0, tax: 0.0, wages: 1.0, people: super::whole(&sheet.zones, |z| z.people), abroad: Some(Abroad { income: country.income, level: country.level, tax: country.tax, rate: country.rate, money: country.money.clone() }) };
     let map = format!("Overture Maps, {}", &atlas.release[..10.min(atlas.release.len())]);
     let from = vec![
         if drawn { Source::new("Where the town ends", &map, Sure::Mapped) } else { Source::new("Where the town ends", "No map says so: a circle with as many people as the town has", Sure::Guess) },

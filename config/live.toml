@@ -150,6 +150,7 @@ never = ["own", "name", "addr", "mail", "situs", "street", "city", "zip", "phone
 # Words in those fields that mean that a lot is not for sale.
 stays = ["reserve", "road", "right of way", "right-of-way", "hydro", "railway", "railroad", "esplanade", "church", "religious", "school", "education", "cemeter", "exempt", "government", "municipal", "public", "utilit", "common area", "open space", "conservation", "recreation", "drainage", "wetland", "water", "park and", "parks"]
 worth = ["landval", "landvalue", "lndval", "lndvalue", "landmarket", "landassessed", "landappr", "landmkt", "landamt"]
+size = ["area", "acre"]
 owner = ["own", "name1", "taxpayer"]
 not_owner = ["addr", "city", "zip", "state", "town", "down", "mail", "date", "phone", "type", "occ", "code", "country", "ship", "num", "id"]
 # Owners that do not sell, or not for this.

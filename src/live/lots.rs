@@ -5,6 +5,8 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+use std::time::{Duration, Instant};
 
 use rayon::prelude::*;
 use serde::Deserialize;
@@ -35,6 +37,8 @@ const FINDER: &str = "https://www.arcgis.com/sharing/rest/search";
 const CELL: f32 = 2.5;
 /// Questions to a map service at the same time, so as not to be a burden.
 const AT_ONCE: usize = 6;
+/// How long to go on reading the lots of one service.
+const PATIENCE: Duration = Duration::from_secs(75);
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -63,6 +67,8 @@ struct Search {
     never: Vec<String>,
     /// Names of the field with the value of the land, without its building.
     worth: Vec<String>,
+    /// Parts of the names of fields that could hold the size of a lot.
+    size: Vec<String>,
     /// Words in those fields that tell that a lot is not for sale.
     stays: Vec<String>,
     /// Parts of the names of fields that hold the owner, and of those that only look like it.
@@ -275,8 +281,9 @@ fn try_out(web: &ureq::Agent, url: &str, credit: &str, flat: Flat, spot: [f64; 2
     let id = about["objectIdField"].as_str().or_else(|| fields.iter().find(|f| f.1 == "esriFieldTypeOID").map(|f| f.0))?.to_owned();
     // It becomes part of a question to the service, so it had better be a plain name.
     let plain = |f: &str| f.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '(' | ')'));
-    let size_of = about["geometryProperties"]["shapeAreaFieldName"].as_str().filter(|f| plain(f) && fields.iter().any(|g| g.0 == *f));
-    let mut r = Records { url: url.to_owned(), credit: credit.to_owned(), id, tell: size_of.map(str::to_owned).into_iter().collect(), worth: false, only: "1=1".into(), shapes: None };
+    let number = |f: &(&str, &str)| matches!(f.1, "esriFieldTypeDouble" | "esriFieldTypeSingle" | "esriFieldTypeInteger");
+    let sizes: Vec<&str> = about["geometryProperties"]["shapeAreaFieldName"].as_str().into_iter().filter(|a| fields.iter().any(|f| f.0 == *a)).chain(fields.iter().filter(|f| number(f) && has(f.0, &rules.size)).map(|f| f.0)).filter(|f| plain(f)).take(4).collect();
+    let mut r = Records { url: url.to_owned(), credit: credit.to_owned(), id, tell: sizes.iter().map(|f| f.to_string()).collect(), worth: false, only: "1=1".into(), shapes: None };
     let [low, high] = [-0.5, 0.5].map(|k| spot.map(|v| v + k * TRIAL));
     let here = parcels(web, &r, flat, low, high).ok()?.0;
     let built: Vec<[f64; 2]> = g.buildings.iter().map(|b| b.0).filter(|b| (0..2).all(|k| b[k] > low[k] && b[k] < high[k])).collect();
@@ -289,12 +296,13 @@ fn try_out(web: &ureq::Agent, url: &str, credit: &str, flat: Flat, spot: [f64; 2
         return None;
     }
     // The size of a lot can be in any unit, so it is learned from these.
-    if let Some(field) = size_of {
-        let mut unit: Vec<f64> = lots.iter().filter_map(|p| Some(p.0.about.first()?.parse::<f64>().ok()? / p.1)).filter(|u| *u > 0.0).collect();
+    for (k, field) in sizes.iter().enumerate() {
+        let mut unit: Vec<f64> = lots.iter().filter_map(|p| Some(p.0.about[k].parse::<f64>().ok()? / p.1)).filter(|u| *u > 0.0).collect();
         unit.sort_by(f64::total_cmp);
-        if unit.len() * 10 > lots.len() * 9 && unit[unit.len() * 9 / 10] < 1.1 * unit[unit.len() / 10] {
+        if unit.len() * 10 > lots.len() * 9 && unit[unit.len() * 9 / 10] < 1.15 * unit[unit.len() / 10] {
             let [least, most] = SIZES.map(|m2| m2 * unit[unit.len() / 2]);
             r.only = format!("{field} > {least:.12} AND {field} < {most:.12}");
+            break;
         }
     }
     // Cities, churches and schools do not sell. The service leaves them out, and never sends a name.
@@ -449,11 +457,23 @@ fn for_shops(ring: &[[f64; 2]], home: f64, trade: f64, streets: &[&Street], shop
 }
 
 /// The lots without a building in the records of a county or a country.
-fn real(web: &ureq::Agent, r: &Records, flat: Flat, city: &CityData, squares: &[[f64; 2]], g: &Ground, streets: &Streets, shops: &Near) -> Result<Vec<Empty>, String> {
+fn real(web: &ureq::Agent, r: &Records, flat: Flat, city: &CityData, squares: &[[f64; 2]], g: &Ground, streets: &Streets, shops: &Near, say: Say) -> Result<Vec<Empty>, String> {
     let n = if r.shapes.is_some() { 12 } else { 2 };
     let step = SQUARE / n as f64;
     let boxes: Vec<[f64; 2]> = squares.iter().flat_map(|s| (0..n * n).map(move |k| [s[0] - SQUARE / 2.0 + (k % n) as f64 * step, s[1] - SQUARE / 2.0 + (k / n) as f64 * step])).collect();
-    let got = web::several(&boxes, AT_ONCE, |low| all_in(web, r, flat, *low, low.map(|v| v + step)));
+    let (start, done) = (Instant::now(), AtomicUsize::new(0));
+    let got = web::several(&boxes, AT_ONCE, |low| {
+        // Better a few lots less than to wait for a service that is busy with others.
+        if start.elapsed() > PATIENCE {
+            return Err("it takes too long".to_owned());
+        }
+        let got = all_in(web, r, flat, *low, low.map(|v| v + step));
+        let n = done.fetch_add(1, Relaxed) + 1;
+        if n * 4 % boxes.len() < 4 && n < boxes.len() {
+            say(&format!("Reading the lots: {}, {}% done", r.credit, 100 * n / boxes.len()));
+        }
+        got
+    });
     let failed = got.iter().filter(|g| g.is_err()).count();
     if failed * 4 > boxes.len() {
         return Err(got.into_iter().find_map(Result::err).unwrap_or_default());
@@ -624,22 +644,30 @@ pub(super) fn list(web: &ureq::Agent, atlas: &Atlas, town: &Town, city: &CityDat
     let mut lots: Vec<Empty> = Vec::new();
     let mut credits: Vec<String> = Vec::new();
     let mut left = squares.clone();
+    // Maps that turned out to be of no use.
+    let mut bad: Vec<String> = Vec::new();
     // A town can lie in several counties, and each has a map of its own.
-    for _ in 0..3 {
+    for _ in 0..4 {
         let Some(spot) = left.iter().find_map(|&s| busy(&g, s)) else { break };
         say("Looking for a map of its lots");
         let records = match known {
+            Some(_) if !bad.is_empty() => None,
             Some(k) if k.shapes.is_some() => Some(Records { url: k.url.clone(), credit: k.credit.clone(), id: String::new(), tell: Vec::new(), worth: false, only: String::new(), shapes: k.shapes }),
             Some(k) => try_out(web, &k.url, &k.credit, flat, spot, &g).map(|r| r.1),
-            None => best(&quick, &found, flat, spot, &g),
+            None => {
+                let found: Vec<_> = found.iter().filter(|f| !bad.iter().any(|b| b.starts_with(&f.0))).cloned().collect();
+                best(&quick, &found, flat, spot, &g)
+            }
         };
         let Some(r) = records.filter(|r| !credits.contains(&r.credit)) else { break };
         say(&format!("Reading the lots: {}", r.credit));
-        let more = match real(web, &r, flat, city, &left, &g, &streets, &shops) {
+        let more = match real(web, &r, flat, city, &left, &g, &streets, &shops, say) {
             Ok(m) if !m.is_empty() => m,
-            Ok(_) => break,
-            Err(e) if lots.is_empty() => return Err(e),
-            Err(_) => break,
+            nothing => {
+                eprintln!("{}: {}", r.credit, nothing.err().as_deref().unwrap_or("no empty lots"));
+                bad.push(r.url);
+                continue;
+            }
         };
         credits.push(r.credit.clone());
         left.retain(|&s| busy(&g, s).is_some() && !more.iter().any(|e| { let m = middle(&e.ring); (0..2).all(|k| (m[k] - s[k]).abs() <= SQUARE / 2.0) }));
@@ -659,7 +687,9 @@ pub(super) fn list(web: &ureq::Agent, atlas: &Atlas, town: &Town, city: &CityDat
     lines.sort_unstable();
     lines.dedup_by_key(|l| l.0);
     lines.truncate(MOST);
-    let text: String = std::iter::once("id,use,hectares,x,y,outline,streets".to_owned()).chain(lines.into_iter().map(|l| l.1)).map(|l| l + "\n").collect();
+    // Real lots keep the number they have in the records.
+    let number = |(k, (_, l)): (usize, (u64, String))| if guess { format!("{}{}", k + 1, &l[l.find(',').unwrap_or(0)..]) } else { l };
+    let text: String = std::iter::once("id,use,hectares,x,y,outline,streets".to_owned()).chain(lines.into_iter().enumerate().map(number)).map(|l| l + "\n").collect();
     let source = if guess { Source::new("Empty lots", "No map of the real lots was found, so these are open ground beside the streets", Sure::Guess) } else { Source::new("Empty lots", &credits.join(", "), Sure::Counted) };
     let map = "Overture Maps Foundation, OpenStreetMap contributors".to_owned();
     credits.push(map);

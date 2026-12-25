@@ -479,7 +479,7 @@ impl Site {
         s.site.park = rules.work.patio;
         s.site.streets = (ground.set_back * ROAD) as f64 * FEET;
         let spare = rules.land.spare * (acres - ground.used()).max(0.0);
-        let street = if street.is_empty() { "a street without a name".to_owned() } else { street };
+        let street = if street.is_empty() { format!("Lot {}", lot.id) } else { street };
         s.address = format!("{street}, {}", city.data.name);
         match ground.fit {
             Fit::Shops { aisles, abreast, long, deep } => {

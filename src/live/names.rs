@@ -9,6 +9,11 @@ const HOME: &str = "https://download.geonames.org/export/dump";
 /// Towns from this size on can also be found by the names they have in other languages.
 const KNOWN: u32 = 15_000;
 
+/// Can the game show all of these letters? Its fonts have those of Europe, America and Vietnam.
+pub fn readable(name: &str) -> bool {
+    name.chars().all(|c| matches!(c, ' '..='\u{24f}' | '\u{2bb}' | '\u{2bc}' | '\u{386}'..='\u{3ce}' | '\u{400}'..='\u{45f}' | '\u{490}'..='\u{4f9}' | '\u{1e80}'..='\u{1e85}' | '\u{1ea0}'..='\u{1ef9}' | '\u{2010}'..='\u{2027}'))
+}
+
 /// A town that can become a city in the game.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Town {
@@ -77,7 +82,7 @@ impl Towns {
             let of = |all: &std::collections::HashMap<String, String>, key: &str| all.get(key).cloned().unwrap_or_default();
             Some(Town {
                 id: id.parse().ok()?,
-                name: name.to_owned(),
+                name: if readable(name) { name } else { plain }.to_owned(),
                 plain: plain.to_owned(),
                 region: [region.to_owned(), of(&regions, &format!("{country}.{region}"))],
                 country: [country.to_owned(), of(&countries, country)],
@@ -134,5 +139,15 @@ mod tests {
         let boise = all.look_up("boise", 1)[0];
         assert_eq!((boise.full(), boise.slug()), ("Boise, Idaho".into(), "boise-id".into()));
         assert_eq!((all.look_up("köln", 1)[0].full(), all.look_up("köln", 1)[0].slug()), ("Köln, Germany".into(), "koeln-de".into()));
+    }
+
+    #[test]
+    fn names_come_in_letters_that_the_game_can_show() {
+        for good in ["Vídeňská", "Ελλάδα", "Улица Ленина", "Đường Láng", "Kapiʻolani Boulevard", "Queen’s Road"] {
+            assert!(readable(good), "{good}");
+        }
+        for bad in ["شارع عمان", "代官町通り", "ถนนสุขุมวิท", "Al Jazīrah al Ḩamrā’"] {
+            assert!(!readable(bad), "{bad}");
+        }
     }
 }

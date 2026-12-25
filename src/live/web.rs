@@ -18,7 +18,7 @@ pub(crate) fn hasty() -> ureq::Agent {
 
 fn waiting(seconds: u64) -> ureq::Agent {
     let tls = ureq::tls::TlsConfig::builder().root_certs(ureq::tls::RootCerts::PlatformVerifier).build();
-    ureq::Agent::config_builder().tls_config(tls).user_agent("life-towers-game/0.1").timeout_connect(Some(Duration::from_secs(10))).timeout_global(Some(Duration::from_secs(seconds))).build().into()
+    ureq::Agent::config_builder().tls_config(tls).user_agent("life-towers-game/0.1").timeout_connect(Some(Duration::from_secs(10))).timeout_recv_response(Some(Duration::from_secs(25))).timeout_global(Some(Duration::from_secs(seconds))).build().into()
 }
 
 /// How many seconds to wait before each time that something is tried.

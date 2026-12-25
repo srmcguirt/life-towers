@@ -15,6 +15,7 @@ use parquet::file::metadata::RowGroupMetaData;
 use parquet::file::reader::{ChunkReader, FileReader, Length, RowGroupReader, SerializedFileReader};
 use parquet::file::statistics::Statistics;
 
+use crate::live::names::readable;
 use crate::live::web::{self, get, json};
 
 const CATALOG: &str = "https://stac.overturemaps.org";
@@ -38,6 +39,7 @@ pub struct Feature {
     pub shape: Shape,
     pub group: String,
     pub class: String,
+    /// In letters that the game can show. Where people write in others, it is the English name if there is one.
     pub name: Option<String>,
     pub height: Option<f64>,
     pub floors: Option<f64>,
@@ -168,6 +170,32 @@ fn read(file: &Remote, rows: &dyn RowGroupReader, name: &str) -> Result<Option<C
     got.map(Some).map_err(|e| format!("{name}: {e}"))
 }
 
+/// Every text of a column that holds a list in each row, and the row it is in, with a gap where one is missing.
+fn lists(file: &Remote, rows: &dyn RowGroupReader, name: &str) -> Result<Vec<(usize, Option<ByteArray>)>, String> {
+    let Some(i) = position(rows.metadata(), name) else { return Ok(Vec::new()) };
+    let part = rows.metadata().column(i);
+    let (start, long) = part.byte_range();
+    file.from(start, long as usize).map_err(|e| e.to_string())?;
+    let ColumnReader::ByteArrayColumnReader(mut c) = rows.get_column_reader(i).map_err(|e| e.to_string())? else { return Err(format!("{name}: not a text")) };
+    let (mut values, mut deep, mut again) = (Vec::new(), Vec::new(), Vec::new());
+    while c.read_records(rows.metadata().num_rows() as usize, Some(&mut deep), Some(&mut again), &mut values).map_err(|e| format!("{name}: {e}"))?.0 > 0 {}
+    let (deepest, mut values, mut row) = (part.column_descr().max_def_level(), values.into_iter(), 0);
+    Ok(deep.into_iter().zip(again).enumerate().map(|(k, (deep, again))| {
+        // A zero says that the next row begins.
+        row += (again == 0 && k > 0) as usize;
+        (row, if deep == deepest { values.next() } else { None })
+    }).collect())
+}
+
+/// What things are called in English, by row.
+fn english(file: &Remote, rows: &dyn RowGroupReader) -> Result<HashMap<usize, String>, String> {
+    let [languages, names] = ["key", "value"].map(|part| lists(file, rows, &format!("names.common.key_value.{part}")));
+    Ok(languages?.into_iter().zip(names?).filter_map(|((row, language), (_, name))| {
+        let name = String::from_utf8_lossy(name?.data()).into_owned();
+        (language?.data() == b"en" && readable(&name)).then_some((row, name))
+    }).collect())
+}
+
 /// Could a group of rows hold anything within the bounds?
 fn near(group: &RowGroupMetaData, b: Bounds) -> bool {
     let limits = |name: &str| {
@@ -291,6 +319,9 @@ fn rows<T>(file: &Remote, g: usize, layer: Layer, areas: &[Bounds], keep: impl F
     let [group_of, class, other, height, floors, sure, below] = ["subtype", "class", layer.class, "height", "num_floors", "confidence", "level"].map(get);
     let (group_of, class, other, height, floors, sure, below) = (group_of?, class?, other?, height?, floors?, sure?, below?);
     let name = if layer.names { get("names.primary")? } else { None };
+    let called = |k: usize| name.as_ref().and_then(|c| c.text(k));
+    // That takes a few more seconds, so only where people write in other letters.
+    let english = if wanted.iter().any(|&k| called(k).is_some_and(|n| !readable(&n))) { english(file, &*group)? } else { HashMap::new() };
     for k in wanted {
         // Tunnels and basements are out of sight.
         if below.as_ref().and_then(|c| c.number(k)).is_some_and(|v| v < 0.0) {
@@ -306,7 +337,7 @@ fn rows<T>(file: &Remote, g: usize, layer: Layer, areas: &[Bounds], keep: impl F
             }
         };
         for shape in found {
-            out.extend(keep(Feature { shape, group: text(&group_of).unwrap_or_default(), class: text(&class).or_else(|| text(&other)).unwrap_or_default(), name: text(&name), height: number(&height), floors: number(&floors), sure: number(&sure) }));
+            out.extend(keep(Feature { shape, group: text(&group_of).unwrap_or_default(), class: text(&class).or_else(|| text(&other)).unwrap_or_default(), name: called(k).filter(|n| readable(n)).or_else(|| english.get(&k).cloned()), height: number(&height), floors: number(&floors), sure: number(&sure) }));
         }
     }
     Ok(out)

@@ -89,9 +89,8 @@ struct Sheet {
 /// What prices can be worked out from.
 #[derive(Clone, Debug)]
 struct Local {
-    /// What a typical home is worth, in US dollars, and next to the whole country.
+    /// What a typical home is worth, in US dollars.
     home: f64,
-    above: f64,
     /// Property tax a year, as a share of that.
     tax: f64,
     /// What builders earn next to the whole country.
@@ -185,7 +184,10 @@ pub struct Found {
     pub(crate) lots: toml::Table,
 }
 
-const FILES: [&str; 4] = ["lots.csv", "prices.toml", "city.json", "about.json"];
+const LOTS: &str = "lots.csv";
+const ABOUT: &str = "about.json";
+/// In the order they are written. The last one says that all of them are there.
+const FILES: [&str; 4] = [LOTS, "prices.toml", "city.json", ABOUT];
 
 impl Found {
     /// A city from the text of its files. Whatever is wrong with them is found here, not in the middle of a game.
@@ -199,15 +201,17 @@ impl Found {
 
     fn open(home: &Path, slug: &str) -> Result<Found, String> {
         let text = |name: &str| std::fs::read_to_string(home.join(slug).join(name)).map_err(|e| format!("{name}: {e}"));
-        Found::read(slug, &text("city.json")?, &text("prices.toml")?, &text("about.json")?)
+        Found::read(slug, &text("city.json")?, &text("prices.toml")?, &text(ABOUT)?)
     }
 }
 
-/// A city that was found: its slug, its name, and the rest once somebody has asked for it. They last as long as the
-/// program, as those that come with the game do.
+/// A city that was found, and the rest of it once somebody has asked for it. They last as long as the program, as
+/// those that come with the game do.
 struct Known {
     slug: &'static str,
     name: &'static str,
+    /// The town's number and the day it was made. A city that was made again is not the same.
+    made: (u32, String),
     home: PathBuf,
     open: Option<&'static Found>,
 }
@@ -218,16 +222,18 @@ fn known() -> std::sync::MutexGuard<'static, Vec<Known>> {
     KNOWN.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// Look for cities that were found before in a folder, such as [`HOME`] or that of a saved game.
+/// Look for cities that were found before in a folder, such as [`HOME`] or that of a saved game. They take the
+/// place of others by the same name, so a saved game goes on with the cities it began with.
 pub fn look_in(home: &Path) {
     let all = std::fs::read_dir(home).into_iter().flatten().flatten().filter_map(|e| {
-        let about: About = serde_json::from_slice(&std::fs::read(e.path().join("about.json")).ok()?).ok()?;
-        Some((e.file_name().into_string().ok()?, about.name))
+        let about: About = serde_json::from_slice(&std::fs::read(e.path().join(ABOUT)).ok()?).ok()?;
+        Some((e.file_name().into_string().ok()?, about))
     });
-    for (slug, name) in all.collect::<Vec<_>>() {
-        let mut known = known();
-        if known.iter().all(|k| k.slug != slug) {
-            known.push(Known { slug: slug.leak(), name: name.leak(), home: home.to_owned(), open: None });
+    for (slug, about) in all.collect::<Vec<_>>() {
+        let (made, mut known) = ((about.town, about.made), known());
+        if known.iter().all(|k| k.slug != slug || k.made != made) {
+            known.retain(|k| k.slug != slug);
+            known.push(Known { slug: slug.leak(), name: about.name.leak(), made, home: home.to_owned(), open: None });
         }
     }
 }
@@ -256,22 +262,28 @@ pub fn named(slug: &str) -> Option<&'static Found> {
     k.open
 }
 
-/// Let the game know a city.
+/// Let the game know a city that is only held in memory.
 pub fn add(found: Found) -> &'static Found {
+    know(found, Path::new(""))
+}
+
+fn know(found: Found, home: &Path) -> &'static Found {
     let found: &'static Found = Box::leak(Box::new(found));
     let mut known = known();
     known.retain(|k| k.slug != found.slug);
-    known.push(Known { slug: &found.slug, name: &found.data.name, home: PathBuf::new(), open: Some(found) });
+    known.push(Known { slug: &found.slug, name: &found.data.name, made: (found.about.town, found.about.made.clone()), home: home.to_owned(), open: Some(found) });
     found
 }
 
-/// Keep a copy of a city that was found with something that needs it, such as a saved game.
-pub fn copy(home: &Path, slug: &str, to: &Path) -> std::io::Result<()> {
-    let (from, to) = (home.join(slug), to.join(slug));
-    if !from.join("about.json").exists() || to.join("about.json").exists() {
+/// Keep a copy of a city that was found in the folder of a saved game, unless it is there. The game itself holds the
+/// lots.
+pub fn copy(slug: &str, to: &Path) -> std::io::Result<()> {
+    let Some(from) = known().iter().find(|k| k.slug == slug).map(|k| k.home.join(slug)) else { return Ok(()) };
+    let to = to.join(slug);
+    if !from.join(ABOUT).exists() || to.join(ABOUT).exists() {
         return Ok(());
     }
-    FILES.iter().filter(|f| from.join(f).exists()).try_for_each(|f| keep(&to.join(f), &std::fs::read(from.join(f))?))
+    FILES[1..].iter().try_for_each(|f| keep(&to.join(f), &std::fs::read(from.join(f))?))
 }
 
 /// Write a file under another name first, so that nobody ever finds half of it.
@@ -339,18 +351,17 @@ pub fn find_from(home: &Path, town: &Town, census: bool, say: Say) -> Result<&'s
     let about = About { name: sheet.name, town: town.id, made: format!("{year}-{month:02}-{day:02}"), from };
     let about = serde_json::to_string_pretty(&about).map_err(|e| e.to_string())?;
     let found = Found::read(&slug, &city, &prices, &about)?;
-    // The last one says that all of them are there.
     for (name, text) in FILES.iter().zip([&lots, &prices, &city, &about]) {
         keep(&home.join(&slug).join(name), text.as_bytes()).map_err(|e| format!("{name} could not be written: {e}"))?;
     }
-    Ok(&add(found).slug)
+    Ok(&know(found, home).slug)
 }
 
 /// Make a list of empty lots for a city that is known but has none.
 pub fn find_lots(home: &Path, slug: &str, town: &Town, say: Say) -> Result<(), String> {
     let data = CityData::named(slug).ok_or("an unknown city")?;
     let (text, ..) = lots::list(&web::agent(), &Atlas::newest()?, town, data, say)?;
-    keep(&home.join(slug).join("lots.csv"), text.as_bytes()).map_err(|e| e.to_string())
+    keep(&home.join(slug).join(LOTS), text.as_bytes()).map_err(|e| e.to_string())
 }
 
 #[cfg(test)]

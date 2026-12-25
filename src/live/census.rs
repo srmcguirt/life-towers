@@ -175,7 +175,7 @@ pub(super) fn town(web: &ureq::Agent, t: &Town, this: u32, say: Say) -> Result<(
         pages(web, &format!("{TIGER}/{}", known("Census Block Groups")?), &[&within[..], &[("where", &here), ("outFields", "GEOID,CENTLAT,CENTLON,AREALAND"), ("maxAllowableOffset", "0.0012"), ("geometryPrecision", "5")]].concat(), 200)
     };
     let jobs = |kind: &str, year: u32| web::get(web, &format!("{LODES}/{post}/{kind}/{post}_{kind}_S000_JT00_{year}.csv.gz"), None);
-    let traffic = || roads(web, &post.to_uppercase(), &within, flat);
+    let traffic = || roads(web, &post.to_uppercase(), &within);
     let (areas, work, live, cross, traffic) = std::thread::scope(|s| {
         let areas = s.spawn(areas);
         let work = s.spawn(|| newest(this, 5, |y| jobs("wac", y)).and_then(|(y, now)| Ok((y, now, jobs("wac", y - 10)?))));
@@ -223,7 +223,6 @@ pub(super) fn town(web: &ureq::Agent, t: &Town, this: u32, say: Say) -> Result<(
 
     let county = areas.iter().map(|f| text(f, "GEOID")).find(|c| c.parse().is_ok_and(|c: u64| ours.contains(&c))).ok_or("no neighborhood belongs to the town")?[..5].to_owned();
     let place = format!("{}US{code}", if code.len() == 7 { "1600000" } else { "0600000" });
-    let nation = "0100000US".to_owned();
     let (here, wide) = (place.as_str(), format!("0500000US{county}"));
     let typical = |table: &Table| table.first(here).or_else(|| table.first(&wide));
     let usual = typical(&income).ok_or("nobody knows what people earn there")?;
@@ -289,7 +288,6 @@ pub(super) fn town(web: &ureq::Agent, t: &Town, this: u32, say: Say) -> Result<(
     let worth = Table::open(web, year, "b25077")?;
     let value = typical(&worth).ok_or("nobody knows what homes are worth there")?;
     let tax = Table::open(web, year, "b25103").ok().and_then(|t| typical(&t)).map_or(0.011, |paid| paid / value);
-    let value_here = value / worth.first(&nation).unwrap_or(value);
     let wage = |area: &str| -> Option<f64> {
         let (_, text) = newest(this, 1, |y| (1..=4).rev().find_map(|q| web::get(web, &format!("{WAGES}/{y}/{q}/area/{area}.csv"), None).ok()).ok_or_else(|| "no wages".to_owned())).ok()?;
         builders(&String::from_utf8_lossy(&text))
@@ -320,7 +318,7 @@ pub(super) fn town(web: &ureq::Agent, t: &Town, this: u32, say: Say) -> Result<(
         from.push(Source::new("What builders earn", "U.S. Bureau of Labor Statistics", Sure::Counted));
     }
     let people = whole(&sheet.zones, |z| z.people);
-    Ok((sheet, Local { home: value, above: value_here, tax, wages: pay.unwrap_or(1.0), people, abroad: None }, from))
+    Ok((sheet, Local { home: value, tax, wages: pay.unwrap_or(1.0), people, abroad: None }, from))
 }
 
 /// The cells of a line in which some texts stand in quotes, with commas of their own.
@@ -345,7 +343,7 @@ fn builders(table: &str) -> Option<f64> {
 type Stretch = ([f64; 2], f64, f64);
 
 /// Cars a day and lanes of the main roads, but for the interstates, in the newest year there is.
-fn roads(web: &ureq::Agent, state: &str, within: &[(&str, &str)], _: Flat) -> Result<(u32, Vec<Stretch>), String> {
+fn roads(web: &ureq::Agent, state: &str, within: &[(&str, &str)]) -> Result<(u32, Vec<Stretch>), String> {
     let list = json(web, &format!("{HPMS}?f=json"))?;
     let start = format!("Hosted/HPMS_FULL_{state}_");
     let mut years: Vec<u32> = list["services"].as_array().ok_or("the list of roads has changed")?.iter().filter_map(|s| s["name"].as_str()?.strip_prefix(&start)?.parse().ok()).collect();
