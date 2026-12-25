@@ -14,6 +14,9 @@ price = 530_000               # asking price, same listing
 ready = true                  # a private seller, zoned B-3 (same listing). That shops need no vote there is est.
 old_floor_area = 0
 
+[player]
+cash = 1_000_000              # for a player who starts small, est.
+
 [shops]
 most = 1
 building = 5_200              # as much as 26 parking spaces allow (src/site/layout.rs)

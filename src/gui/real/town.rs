@@ -7,13 +7,13 @@ use bevy_egui::egui::{self, Color32, Mesh, Pos2, RichText, Sense, Shape, Stroke,
 use life_towers::city::{City, CityData, Lot, LotUse, Place, Zone};
 use life_towers::site::lots::{self, No};
 use life_towers::site::map::{Point, inside};
-use life_towers::site::{Holding, Site, Village, usd};
+use life_towers::site::{Holding, Plan, Site, Village, usd};
 
 use super::super::office::note;
 use super::super::theme;
-use super::dock::{DOCK, TOP, WARN, main};
+use super::dock::{DOCK, TOP, WARN};
 use super::kit::triangulate;
-use super::projects::{most, your_part};
+use super::projects::start_button;
 use super::screens::money;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -188,7 +188,6 @@ impl Town {
             self.offer = Some((i, city.month, Box::new(holding.on_lot_in(slug, here, &city.lots[i]))));
         }
         let mine: Vec<(usize, &str)> = holding.projects(here).into_iter().filter(|v| v.venture.site.city == slug).map(|v| (v.spot, v.venture.site.name.as_str())).collect();
-        let project = (slug == home).then_some(here.spot);
         let mut buy = None;
         let mut open = true;
         egui::Window::new(&city.data.name).id("town".into()).open(&mut open).collapsible(false).default_size([860.0, 600.0]).anchor(egui::Align2::CENTER_CENTER, vec2(0.0, 0.5 * (TOP + 12.0 - DOCK))).show(ctx, |ui| {
@@ -224,7 +223,7 @@ impl Town {
                 ui.vertical(|ui| {
                     ui.set_width(250.0);
                     // Never taller than the map, or the window would reach below the dock.
-                    egui::ScrollArea::vertical().id_salt((slug, format!("{:?}", self.pick))).max_height(MAP.y).show(ui, |ui| buy = self.facts(ui, city, slug, project));
+                    egui::ScrollArea::vertical().id_salt((slug, format!("{:?}", self.pick))).max_height(MAP.y).show(ui, |ui| buy = self.facts(ui, holding, here, slug));
                 });
             });
             note(ui, if city.lots.is_empty() { city.data.credit.clone() } else { format!("{}. Lots: {}", city.data.credit, lots::credit(slug)) });
@@ -291,7 +290,9 @@ impl Town {
         }
     }
 
-    fn facts(&self, ui: &mut egui::Ui, city: &City, slug: &str, project: Option<usize>) -> Option<Site> {
+    fn facts(&self, ui: &mut egui::Ui, holding: &Holding, here: &Village, slug: &str) -> Option<Site> {
+        let city = holding.city_named(slug)?;
+        let project = (slug == here.venture.site.city).then_some(here.spot);
         let mut buy = None;
         let row = |ui: &mut egui::Ui, name: &str, value: String| {
             ui.label(RichText::new(name).color(theme::TEXT_SECONDARY));
@@ -317,7 +318,7 @@ impl Town {
                 ui.label(format!("{}, meant for {}.", city.data.land.of(l.hectares), if l.used_for == LotUse::Shops { "shops or offices" } else { "homes" }));
                 match self.offer.as_ref().filter(|o| o.0 == i).map(|o| &*o.2) {
                     Some(Ok(site)) => {
-                        let plan = most(site);
+                        let plan = Plan::first(site);
                         let room = match (plan.buildings, plan.townhomes) {
                             (0, n) => format!("{n} homes"),
                             (1, _) => format!("1 building, {} sq ft", count(plan.floor_space(site))),
@@ -328,14 +329,14 @@ impl Town {
                             row(ui, "Room for", room);
                             row(ui, "Land, a guess", money(usd(site.land.price)));
                             row(ui, "Whole project", money(plan.budget(site).total()));
-                            row(ui, "You bring about", money(your_part(site)));
+                            row(ui, "You bring about", money(holding.your_part(here, site)));
                             if plan.buildings > 0 {
                                 row(ui, "Shops rent for", format!("${:.0} per sq ft", site.shops.rent));
                             } else {
                                 row(ui, "Homes sell for", money(usd(site.townhomes.price)));
                             }
                         });
-                        if ui.add(main("Start planning here")).clicked() {
+                        if start_button(ui, holding, here, site, "Start planning here") {
                             buy = Some(site.clone());
                         }
                         note(ui, "The lot is real, but nobody has said it is for sale.");
@@ -533,5 +534,27 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// The most there is to say about a lot must not push the credits behind the dock.
+    #[test]
+    fn a_lot_out_of_reach_says_why_and_leaves_the_credits_in_sight() {
+        let mut real = Real::new(Options { seed: Some(5), small: true, city: true, ..Default::default() });
+        let mut large = lot(LotUse::Homes);
+        large.ring.iter_mut().for_each(|p| *p = [3.0 * p[0], 9.0 + 3.0 * (p[1] - 9.0)]);
+        large.hectares *= 9.0;
+        real.holding.list_lots(&real.village, vec![large]);
+        let mut h = Harness::builder().with_size([1560.0, 960.0]).build_ui_state(|ui, real: &mut Real| real.draw(ui), real);
+        h.state_mut().town.pick = Some(Pick::Lot(0));
+        h.run_steps(4);
+        h.get_by_label_contains("Not yet: investors want to see your part first");
+        let free = egui::Rect::from_min_max(Pos2::ZERO, egui::pos2(1560.0, 960.0 - super::super::dock::DOCK));
+        for part in ["Lots: ", "Start planning here", "The neighborhood around your site"] {
+            let at = h.get_by_label_contains(part).rect();
+            assert!(free.contains_rect(at), "{part}: {at:?}");
+        }
+        h.get_by_label("Start planning here").click();
+        h.run_steps(4);
+        assert_eq!(h.state().holding.projects(&h.state().village).len(), 1);
     }
 }

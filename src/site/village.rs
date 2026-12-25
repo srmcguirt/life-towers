@@ -123,6 +123,7 @@ impl Village {
             self.hand_over();
         }
         self.partners_day();
+        self.managers_day();
     }
 
     /// The city has moved on by a month: more or fewer customers, and neighbors who sit in traffic.
@@ -138,7 +139,7 @@ impl Village {
         let mut cfg = self.world.cfg.clone();
         cfg.sectors.output_per_head = self.skill.map(|s| s * trained);
         cfg.sectors.external_demand = std::array::from_fn(|s| self.demand[s] * warmth * custom[s] as f32);
-        cfg.lease.applicant_rate = self.venture.site.economy.viewings * self.venture.haste() as f32;
+        cfg.lease.applicant_rate = self.venture.site.economy.viewings * self.venture.pace() as f32;
         self.world.set_config(cfg);
         // Tenants bargain harder with a landlord who breaks promises.
         let ask = 1.0 - self.venture.rent_lost() as f32;

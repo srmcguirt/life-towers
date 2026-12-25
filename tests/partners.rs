@@ -87,7 +87,7 @@ fn the_city_wants_its_grant_back_without_the_jobs() {
 fn a_broken_promise_is_heard_all_over_the_city() {
     let (mut h, mut here) = opened(3, &[Who::Center]);
     let lot = h.offers(&here).remove(0);
-    h.start(&mut here, lot);
+    h.start(&mut here, lot).unwrap();
     h.go(&mut here, 0);
     let due = here.venture.promise(Who::Center).unwrap().due.unwrap();
     while here.venture.day <= due + 1 && here.venture.promise(Who::Center).is_some() {

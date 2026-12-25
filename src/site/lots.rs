@@ -438,6 +438,7 @@ impl Site {
 
         let mut s = seller.clone();
         s.townhomes = like.townhomes.clone();
+        s.player = like.player.clone();
         let acres = lot.hectares * 1e4 / ACRE;
         s.id = format!("{slug} {}", lot.id);
         s.city = slug.to_owned();

@@ -35,7 +35,7 @@ use crate::config::SimConfig;
 use crate::world::Money;
 
 /// Goes up with everything new that is saved. A game with a higher number comes from a newer version.
-pub const FORMAT: u32 = 1;
+pub const FORMAT: u32 = 2;
 
 /// What the list of saved games says about one.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

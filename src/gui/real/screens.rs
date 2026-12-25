@@ -52,7 +52,7 @@ pub fn title(ui: &mut egui::Ui, text: &str) {
 }
 
 /// Names on the left, figures on the right.
-fn table<K: Into<String>>(ui: &mut egui::Ui, id: &str, rows: impl IntoIterator<Item = (K, String)>) {
+pub fn table<K: Into<String>>(ui: &mut egui::Ui, id: &str, rows: impl IntoIterator<Item = (K, String)>) {
     egui::Grid::new(id).num_columns(2).spacing([10.0, 2.0]).show(ui, |ui| {
         for (k, value) in rows {
             grey(ui, k);
@@ -154,7 +154,8 @@ impl Real {
                     }));
                     let cost = dollars(v.budget.to_fund());
                     let most = 100.0 * dollars(offer) / cost;
-                    let [mut borrow, mut aside] = [(100.0 * v.borrow_share).min(most), 100.0 * v.reserve_share];
+                    let [mut borrow, mut aside, mut bring] = [(100.0 * v.borrow_share).min(most), 100.0 * v.reserve_share, 100.0 * v.share()];
+                    let (least, all) = (100.0 * v.asked, 100.0 * v.site.player.most);
                     egui::Grid::new("loan").num_columns(2).spacing([8.0, 5.0]).show(ui, |ui| {
                         grey(ui, "Borrow, share of cost");
                         if ui.add(egui::Slider::new(&mut borrow, 40.0..=most).step_by(1.0).suffix("%").fixed_decimals(0)).on_hover_text("A smaller loan is easier to replace if the economy turns, but ties up more of your own cash.").changed() {
@@ -164,6 +165,11 @@ impl Real {
                         grey(ui, "Put aside for bad times");
                         if ui.add(egui::Slider::new(&mut aside, 0.0..=10.0).step_by(1.0).suffix("%").fixed_decimals(0)).on_hover_text("Cash in the project's account, paid in by you and your investors on signing. It pays bills when rents cannot.").changed() {
                             let _ = self.village.venture.set_reserve(aside / 100.0);
+                        }
+                        ui.end_row();
+                        grey(ui, "Your part of the rest");
+                        if ui.add(egui::Slider::new(&mut bring, least..=all).step_by(1.0).suffix("%").fixed_decimals(0)).on_hover_text(format!("Your part of what the bank does not lend. Investors ask for at least {least:.0}% and pay what is left. Bring more and you own more of the project, but more of your own cash is at stake.")).changed() {
+                            let _ = self.village.venture.bring(bring / 100.0);
                         }
                         ui.end_row();
                     });
@@ -209,7 +215,7 @@ impl Real {
                     ui.label(format!("Sold for {}. You put in {} and got back {}, besides your fees.", money(v.sale.unwrap_or(0)), money(v.you.paid_in), money(v.you.received)));
                 }
                 Stage::Lost => {
-                    ui.label(format!("The bank owns this project now. Your holding company still has {}, and you can build somewhere else with it.", money(v.balance(Account::Holding))));
+                    ui.label(format!("The bank owns this project now. Your holding company still has {}. If that covers your part, you can build somewhere else.", money(v.balance(Account::Holding))));
                     if ui.add(main("Find another site")).clicked() {
                         self.listing = true;
                     }
@@ -678,9 +684,12 @@ impl Real {
         }
         meter(ui, p.let_suites as f64 / p.suites as f64, GREEN, format!("{} of {} units let", p.let_suites, p.suites));
         self.introduced(ui);
+        self.managers(ui);
         let agent = &mut self.village.world.letting_agent;
-        ui.radio_value(agent, true, "A letting agent picks the tenants").on_hover_text("Takes the best bet for each shop, renews at fair rents, and charges a fee for every new tenant.");
-        ui.radio_value(agent, false, "I pick them myself").on_hover_text("The game stops when somebody applies.");
+        if self.village.venture.managed().is_none() {
+            ui.radio_value(agent, true, "A letting agent picks the tenants").on_hover_text("Takes the best bet for each shop, renews at fair rents, and charges a fee for every new tenant.");
+            ui.radio_value(agent, false, "I pick them myself").on_hover_text("The game stops when somebody applies.");
+        }
         if !*agent {
             self.renewals(ui);
             self.applicants(ui);
@@ -952,7 +961,7 @@ impl Real {
         };
         line(ui, 0.0, self.company(), v.balance(Account::Holding), "Owns the others. Lenders to a project cannot reach it.");
         line(ui, 1.0, "Development company", v.balance(Account::Development), "Earns a fee for getting the project built. More than half of it goes to staff.");
-        line(ui, 1.0, "Management company", v.balance(Account::Management), "Earns a share of the rents for running the place.");
+        line(ui, 1.0, "Management company", v.balance(Account::Management), if v.managed().is_some() { "Earns nothing here while a manager looks after the place." } else { "Earns a share of the rents for running the place." });
         line(ui, 1.0, &format!("{} LLC", self.site.name), v.balance(Account::Project), "Owns the land and the buildings and owes the bank. If it fails, only it fails.");
         ui.horizontal(|ui| {
             ui.add_space(32.0);
@@ -1265,6 +1274,70 @@ mod tests {
         h.run_steps(3);
         assert!(h.state().village.owners.is_none(), "{}", h.state().status);
         assert_eq!(h.state().village.venture.promise(Who::Center).unwrap().done, 1);
+    }
+
+    /// Investors never take less than they ask for, and a player who brings more owns more.
+    #[test]
+    fn a_player_can_bring_more_of_the_owners_money() {
+        let mut h = window(Options { seed: Some(5), until: Some("loan".into()), ..Default::default() });
+        let v = &h.state().village.venture;
+        let (asked, still) = (v.asked, v.still_to_pay());
+        assert_eq!(v.share(), asked);
+        for key in [egui::Key::ArrowLeft, egui::Key::ArrowRight, egui::Key::ArrowRight] {
+            h.get_all_by(|n| n.role() == egui::accesskit::Role::Slider).nth(2).unwrap().focus();
+            h.run_steps(1);
+            h.key_press(key);
+            h.run_steps(2);
+            assert!(h.state().village.venture.share() >= asked);
+        }
+        let v = &h.state().village.venture;
+        assert!((v.share() - asked - 0.02).abs() < 1e-6 && v.still_to_pay() > still, "{} {}", v.share(), v.still_to_pay());
+        press(&mut h, "Sign the loan and build");
+        while h.state().village.venture.stage < Stage::Building {
+            h.state_mut().step_once();
+        }
+        assert!((h.state().village.venture.owned() - asked - 0.02).abs() < 1e-3, "{}", h.state().village.venture.owned());
+    }
+
+    /// Two places are enough for one person. A third makes the game ask for a manager.
+    #[test]
+    fn a_manager_can_be_hired_once_there_is_too_much_to_look_after() {
+        let mut h = window(Options { seed: Some(5), until: Some("open".into()), second: true, ..Default::default() });
+        let real = h.state_mut();
+        real.holding.list_lots(&real.village, vec![super::super::tests::lot(life_towers::city::LotUse::Shops)]);
+        let third = real.holding.on_lot(&real.village, &real.holding.city(&real.village).lots[0]).unwrap();
+        real.buy(third);
+        assert_eq!(real.village.number, 2, "{}", real.status);
+        for _ in 0..6 * 365 {
+            let v = &mut h.state_mut().village.venture;
+            match v.stage {
+                Stage::Planning | Stage::Refused => drop(v.submit()),
+                Stage::Ready => drop(v.close_loan()),
+                Stage::Open => break,
+                _ => {}
+            }
+            h.state_mut().step_once();
+        }
+        h.state_mut().step_once();
+        h.state_mut().running = false;
+        h.state_mut().tab = None;
+        assert_eq!(h.state().holding.yours(&h.state().village), 3, "{}", h.state().status);
+        h.run_steps(3);
+        h.get_by_role_and_label(egui::accesskit::Role::Button, "Too little time for this place").click();
+        h.run_steps(3);
+        assert_eq!(h.state().tab, Some(Tab::Tenants));
+        h.get_by_label_contains("a month of rent, and the neighbors");
+        press(&mut h, "An experienced manager");
+        assert_eq!(h.state().village.venture.manager, Some(1), "{}", h.state().status);
+        assert!(h.query_by_label("I pick them myself").is_none(), "a manager picks the tenants");
+        h.state_mut().step_once();
+        h.run_steps(3);
+        assert!(h.query_by_label_contains("a month of rent, and the neighbors").is_none() && h.query_by_label("Too little time for this place").is_none());
+        press(&mut h, "You do");
+        assert_eq!(h.state().village.venture.manager, None);
+        press(&mut h, "I pick them myself");
+        assert!(!h.state().village.world.letting_agent);
+        assert_eq!(h.state().holding.imbalance(&h.state().village), 0);
     }
 
     #[test]

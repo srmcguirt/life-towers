@@ -41,7 +41,7 @@ fn two(seed: u64) -> (Holding, Village) {
         h.step(&mut here);
     }
     let site = corner(&h, &here);
-    h.start(&mut here, site);
+    h.start(&mut here, site).unwrap();
     (h, here)
 }
 
@@ -134,7 +134,7 @@ fn a_later_project_starts_at_the_prices_of_its_day() {
     let (then, today) = (plan.budget(&later), plan.budget(&now));
     assert!((then.total() as f64 / today.total() as f64 - up).abs() < 1e-3);
     assert_eq!(plan.build_months(&later, then.building()), plan.build_months(&now, today.building()));
-    h.start(&mut here, later);
+    h.start(&mut here, later).unwrap();
     assert!(h.offers(&here).is_empty(), "one project to a plot");
     assert_eq!(here.venture.date(), h.projects(&here)[0].venture.date());
 }

@@ -27,6 +27,7 @@ That opens the title screen. Anything after the `--` goes straight to the game:
 
 ```bash
 cargo run --release -- --seed 5                     # Deep Creek from the first day, with the same luck every time
+cargo run --release -- --small                      # start small, on the empty lot next to the school
 cargo run --release -- --until open                 # Deep Creek, a year after opening
 cargo run --release -- --until settled              # Deep Creek, ready for a third building
 cargo run --release -- --until open --second        # the same, with shops on the lot next door
@@ -39,7 +40,14 @@ cargo test --release                                # all tests
 
 ## Playing Deep Creek
 
-**New game** has three steps: the place, your company and what happens to the old school. The figures beside each plan come from the game you are about to play. The first step also leads to the office towers in made-up cities and to a look around New Lynn.
+**New game** starts with the place, and then your company and how you want to start:
+
+| Start | You have | First project |
+|---|---|---|
+| Small | $1 million | Shops on the empty lot next to the school. Work up to the school from there |
+| Big | $4 million | The old school. One more step asks what happens to it, with figures from the game you are about to play |
+
+The first step also leads to the office towers in made-up cities and to a look around New Lynn.
 
 The menu button at the top right, or Esc when nothing is open, pauses the game. Settings are kept in `config/settings.toml`. Delete the file to go back to the usual ones.
 
@@ -55,7 +63,24 @@ The dock along the bottom has three groups. One panel is open at a time, and Esc
 
 Drag the map to move, right-drag or press Q and E to turn it, and scroll to zoom. Space runs and pauses the game. The round pieces on the map open the panel they stand for.
 
-Press the project's name at the top left for your other projects and land for sale. All projects share your cash, the calendar and the economy, but each has its own company and loan. The empty lot next to the school is the second place to build.
+Press the project's name at the top left for your other projects and land for sale. All projects share your cash, the calendar and the economy, but each has its own company and loan. The school and the empty lot next to it are both there, whichever you begin with.
+
+### Your record
+
+The bank lends part of what a project costs, and its owners pay the rest. Investors ask somebody new to bring 20% of the owners' money. A good record brings that down, so the same cash builds more.
+
+| What counts | Points |
+|---|---|
+| A place that opened | 1 |
+| Its building loan, paid off | 1 |
+| A local partner in the same city who trusts you | 1 |
+| A place that the bank took | -2 |
+
+With 3 points they ask for 10%, and with 5 for 5%. You can always bring more, and then you own more. Your points are in the list of projects.
+
+### Managers
+
+You have time to look after two open places with shops. With more, each of them wastes part of its rent, and the neighbors see the mess. Under **Tenants** you can pay somebody a share of the rent to look after a place. A new manager is cheap but can miss a promise, and an experienced one costs more and seldom does. They pick the tenants and do what you promised local partners. Loans, building and selling stay with you.
 
 ### Local partners
 

@@ -5,6 +5,7 @@ mod cars;
 mod dock;
 mod houses;
 mod kit;
+mod managers;
 mod menus;
 mod partners;
 mod people;
@@ -18,6 +19,7 @@ mod speed;
 mod surroundings;
 mod town;
 
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -61,7 +63,9 @@ pub struct Options {
     pub warmup: u32,
     /// Play until this stage instead: "building" or "open".
     pub until: Option<String>,
-    /// Buy the corner lot too, once building has begun.
+    /// Begin with the empty lot next to the school and less money.
+    pub small: bool,
+    /// Buy the next place too, once building has begun.
     pub second: bool,
     pub plan: Option<Plan>,
     pub preview: bool,
@@ -158,8 +162,12 @@ pub struct Real {
     outlook: Outlook,
     /// How the same plan does in a hundred slumps.
     slump: SlumpOdds,
-    /// What those two were worked out for: plan, month, loan and reserve in percent.
-    planned: (Plan, u32, [u32; 2]),
+    /// What those two were worked out for: plan, month, and loan, reserve and the player's part in percent.
+    planned: (Plan, u32, [u32; 3]),
+    /// What investors last asked the player to bring to a new project in this city.
+    asked: f64,
+    /// Plots for sale that the player has already heard they could start on.
+    known: BTreeSet<String>,
     running: bool,
     /// Days per second.
     speed: f32,
@@ -215,14 +223,15 @@ struct Tour {
     ground: f32,
 }
 
-/// The most the player will borrow and what they put aside, in percent of the cost.
-fn percents(village: &Village) -> [u32; 2] {
-    [village.venture.borrow_share, village.venture.reserve_share].map(|s| (100.0 * s).round() as u32)
+/// The most the player will borrow and what they put aside, in percent of the cost, and their part of
+/// what the owners bring.
+fn percents(village: &Village) -> [u32; 3] {
+    [village.venture.borrow_share, village.venture.reserve_share, village.venture.share()].map(|s| (100.0 * s).round() as u32)
 }
 
 impl Real {
     pub fn new(o: Options) -> Self {
-        let site = Site::deep_creek();
+        let site = if o.small { Site::corner_lot() } else { Site::deep_creek() };
         let clock = || std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |t| t.as_millis() as u64);
         let seed = o.seed.unwrap_or_else(clock) & 0x7fff_ffff;
         let (mut holding, mut village) = Holding::begin(site, seed);
@@ -237,12 +246,13 @@ impl Real {
         if let Some(id) = o.lot.as_ref().filter(|_| !o.city) {
             let found = holding.city_named(slug).and_then(|c| c.lots.iter().find(|l| l.id == *id)).map(|l| holding.on_lot_in(slug, &village, l).map_err(|no| no.to_string()));
             match found.unwrap_or(Err("There is no such lot.".into())) {
-                Ok(lot) => {
-                    holding.start(&mut village, lot);
-                    let all = Plan { buildings: 3, townhomes: 99, ..Plan::default() };
-                    village.venture.revise(all).expect("a new project can have any plan");
-                    main = 1;
-                }
+                Ok(lot) => match holding.start(&mut village, lot) {
+                    Ok(()) => {
+                        village.venture.revise(Plan::first(village.venture.site)).expect("a new project can have any plan");
+                        main = 1;
+                    }
+                    Err(e) => eprintln!("{id}: {e}"),
+                },
                 Err(e) => eprintln!("{id}: {e}"),
             }
         }
@@ -274,8 +284,9 @@ impl Real {
             holding.go(&mut village, main);
             if o.second && count == 1 && stage >= Stage::Building {
                 let lot = holding.offers(&village).remove(0);
-                holding.start(&mut village, lot);
-                holding.go(&mut village, main);
+                if holding.start(&mut village, lot).is_ok() {
+                    holding.go(&mut village, main);
+                }
             }
             holding.step(&mut village);
             days = days.saturating_sub(1);
@@ -288,9 +299,11 @@ impl Real {
         // A picture is taken once, so it waits for the download.
         let land = site.lot.as_ref().map(|l| maps.land(&site.city, l, o.screenshot.is_some() || o.measure));
         let (outlook, slump) = (village.venture.outlook(plan), village.venture.slump_odds(plan));
-        let status = village.venture.news.last().map_or("This is the site today. Choose what to build, then send the plan to the city.".to_owned(), |n| n.1.clone());
+        let status = village.venture.news.last().map_or_else(|| projects::today(site), |n| n.1.clone());
         Real {
             site,
+            asked: holding.asks(&village, site),
+            known: projects::within_reach(&holding, &village),
             planned: (plan, village.venture.day / 30, percents(&village)),
             outlook,
             slump,
@@ -357,6 +370,27 @@ impl Real {
         // Time also stops when another project needs the player.
         if let Some(word) = words.last() {
             self.status = word.text.clone();
+            self.running = false;
+        }
+        // Better terms open bigger places, so the player should hear of them.
+        let mut notes = Vec::new();
+        let asked = self.holding.asks(&self.village, self.site);
+        if asked != self.asked {
+            let more = if asked < self.asked { "Investors trust you more" } else { "Investors trust you less" };
+            notes.push(format!("{more}: in your next project you pay {:.0}% of what the bank does not lend, not {:.0}%.", 100.0 * asked, 100.0 * self.asked));
+            self.asked = asked;
+        }
+        for place in projects::within_reach(&self.holding, &self.village) {
+            if self.known.insert(place.clone()) {
+                notes.push(format!("You have your part for {place} now. Start on it from the list of your projects."));
+            }
+        }
+        if !notes.is_empty() {
+            // It goes after the rest of today's news.
+            if self.village.venture.news.len() > told || !words.is_empty() {
+                notes.insert(0, std::mem::take(&mut self.status));
+            }
+            self.status = notes.join(" ");
             self.running = false;
         }
     }
@@ -440,7 +474,7 @@ impl Real {
                 let shops = Real::tenants(village).into_iter().map(|t| t.map(|(s, _)| tint(theme::SECTOR_COLORS[s.idx()]))).collect();
                 show(v.plan, Phase::Done, shops, v.homes_sold as u32)
             }
-            _ => show(v.plan, Phase::Before, Vec::new(), 0),
+            _ => show(v.plan, Phase::Planned, Vec::new(), 0),
         }
     }
 }
@@ -676,22 +710,25 @@ fn build(
             *v = if away { Visibility::Hidden } else { Visibility::Inherited };
         }
     }
-    let (look, site, warmth) = match &scene {
+    let places = match &scene {
         Scene::Lot(_, look) => {
             let here = real.land.as_ref().expect("a lot brings its own ground");
             here.lot(real.site, look).spawn(&mut commands, &mut meshes, &paper.0, Project);
-            (&**look, real.site, real.village.venture.warmth())
+            vec![(&**look, real.site)]
         }
         Scene::Home(looks) => {
             let [look, corner] = &**looks;
             let [school, lot] = Site::all();
             land.0.project(school, look).spawn(&mut commands, &mut meshes, &paper.0, Project);
             land.0.corner(lot, corner).spawn(&mut commands, &mut meshes, &paper.0, Project);
-            (look, school, real.holding.projects(&real.village)[0].venture.warmth())
+            vec![(look, school), (corner, lot)]
         }
     };
     let ground = real.land.as_ref().unwrap_or(&land.0);
-    people::crowd(&mut commands, &cast, &paper.0, stroll.time(), ground, site, look, warmth as f32, Project);
+    for (look, site) in places {
+        let warmth = real.holding.projects(&real.village).into_iter().find(|v| v.venture.site.id == site.id).map_or(1.0, |v| v.venture.warmth());
+        people::crowd(&mut commands, &cast, &paper.0, stroll.time(), ground, site, look, warmth as f32, Project);
+    }
     *shown = Some(scene);
 }
 

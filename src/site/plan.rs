@@ -19,7 +19,8 @@ macro_rules! table {
 }
 
 table!(Land { acres: f64, price: f64, ready: bool, old_floor_area: f64, clear_cost: f64 });
-table!(Player { cash: f64, share: f64, preferred: f64, promote: f64, standby: f64, developer_fee: f64, management_fee: f64, tax_rate: f64, gains_tax: f64 });
+table!(Player { cash: f64, share: f64, proven: Vec<[f64; 2]>, most: f64, preferred: f64, promote: f64, standby: f64, developer_fee: f64, management_fee: f64, tax_rate: f64, gains_tax: f64 });
+table!(Points { opened: i32, paid: i32, lost: i32, partner: i32, trusted: f64 });
 table!(Shops { most: u32, building: f64, bay: f64, rent: f64, upstairs: f64, cost: f64, fit_out: f64, cap_rate: f64, stalls: f64 });
 table!(School { most: u32, floor_area: f64, cost: f64, eligible: f64, credit: f64, credit_price: f64, extra_days: u32 });
 table!(Flats { per_building: u32, size: f64, cost: f64, rent: f64, vacancy: f64, running: f64, cap_rate: f64, stalls: f64, per_month: f64 });
@@ -49,6 +50,8 @@ table!(Partners {
     least: f64, kept: f64, broken: f64, others: f64, recover: f64, lasted: f64, closed: f64, word: f64, opinion: f64, rest: u32, cheaper: f64, slower: f64, warnings: Vec<u32>,
     office: Office, center: Center, lender: Lender, street: Street, college: College,
 });
+table!(Manager { name: String, fee: f64, haste: f64, skill: f64 });
+table!(Managers { yourself: u32, waste: f64, untidy: f64, days: u32, people: Vec<Manager> });
 table!(Economy { credit: f64, rent: f32, scarcity: f32, demand: f32, viewings: f32, local: [f32; NS] });
 
 /// Everything known or assumed about a real plot (`config/sites/`).
@@ -67,6 +70,8 @@ pub struct Site {
     pub start: (i32, u32),
     pub land: Land,
     pub player: Player,
+    /// What investors make of the places the player has built before.
+    pub record: Points,
     pub shops: Shops,
     pub school: School,
     pub flats: Flats,
@@ -81,6 +86,8 @@ pub struct Site {
     pub more: More,
     /// Who helps, and what they want for it.
     pub partners: Partners,
+    /// Who looks after a place for the player, and what for.
+    pub managers: Managers,
     pub economy: Economy,
     /// The ground itself, for a lot from the city map. The other sites have theirs drawn by hand.
     #[serde(default)]
@@ -292,7 +299,19 @@ impl Budget {
     }
 }
 
+impl Player {
+    /// The least part of the owners' money that investors ask a player with this many points to bring.
+    pub fn asks(&self, points: i32) -> f64 {
+        self.proven.iter().rev().find(|p| points as f64 >= p[0]).map_or(self.share, |p| p[1])
+    }
+}
+
 impl Plan {
+    /// The plan people start from, or on a lot from the city map all that fits.
+    pub fn first(s: &Site) -> Plan {
+        if s.lot.is_some() { Plan { buildings: 3, townhomes: u32::MAX, ..Plan::default() } } else { Plan::default() }.sensible(s)
+    }
+
     /// The nearest plan that can be built.
     pub fn sensible(mut self, s: &Site) -> Plan {
         self.keep_school &= s.school.floor_area > 0.0;

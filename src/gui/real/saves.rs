@@ -254,6 +254,7 @@ impl Real {
         self.saves.new_game();
         (self.saves.id, self.saves.news, self.saves.day) = (Some(id.to_owned()), false, self.village.world.tick);
         self.maps.kept = self.saves.folder();
+        self.known.clear();
         self.arrive();
         self.plan = draft;
         self.goal = Eye::over(self.site);
@@ -354,6 +355,32 @@ mod tests {
         assert_eq!(folder.count(), 1);
     }
 
+    /// Whoever looks after a place comes back too, and so does what the player has heard.
+    #[test]
+    fn a_game_that_started_small_goes_on_and_nothing_is_told_twice() {
+        let folder = Folder::new("small");
+        let mut h = folder.game(Options { seed: Some(5), small: true, until: Some("open".into()), ..Default::default() });
+        let real = h.state_mut();
+        real.village.hire(Some(1)).unwrap();
+        real.village.venture.partners.trust = [70.0; 5];
+        real.step_once();
+        let heard = (real.asked, real.known.clone());
+        assert!(real.asked < real.site.player.share && real.known.len() == 1, "the school is within reach");
+        assert!(real.save_now());
+        let before = whole(real);
+        drop(h);
+
+        let mut h = folder.title();
+        press(&mut h, "Continue");
+        let real = h.state_mut();
+        assert!(whole(real) == before);
+        assert_eq!((real.site.id.as_str(), real.village.venture.manager), ("corner-lot", Some(1)));
+        assert_eq!((real.asked, real.known.clone()), heard);
+        real.running = true;
+        real.step_once();
+        assert!(real.running, "{}", real.status);
+    }
+
     #[test]
     fn the_game_is_written_along_the_way_without_being_asked() {
         let folder = Folder::new("along");
@@ -419,7 +446,7 @@ mod tests {
         let folder = Folder::new("two");
         let mut h = folder.title();
         for keep in ["Start with a clear site", "Start with the old school"] {
-            for label in ["New game", "Build here", "Next: the plan", keep] {
+            for label in ["New game", "Build here", "Big: the old school", "Next: the plan", keep] {
                 press(&mut h, label);
             }
             press(&mut h, "Menu");
@@ -502,7 +529,7 @@ mod tests {
         let folder = Folder::new("another");
         let mut h = folder.game(Options { seed: Some(5), ..Default::default() });
         h.state_mut().step_once();
-        h.state_mut().begin(6, Plan::default());
+        h.state_mut().begin(6, Some(Plan::default()));
         // A file stands where the folder of the second game should be.
         fs::write(folder.0.join("taken"), "in the way").unwrap();
         h.state_mut().saves.id = Some("taken".into());
