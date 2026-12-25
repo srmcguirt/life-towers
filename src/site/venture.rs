@@ -829,6 +829,11 @@ impl Venture {
         self.stage == Stage::Open && self.addition.is_none() && (self.works.owed > 0 || self.loan.owed > 0 && !self.loan.permanent)
     }
 
+    /// The day the next building loan has to be paid back, if there is one.
+    pub fn next_due(&self) -> Option<u32> {
+        [self.loan, self.works].iter().filter(|l| l.owed > 0 && !l.permanent).map(|l| l.due).min()
+    }
+
     /// How far a new long-term loan and the project's own cash would fall short of paying off
     /// the loan and any bills.
     pub fn short_of_new_loan(&self) -> Money {

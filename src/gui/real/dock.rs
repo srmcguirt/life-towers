@@ -529,7 +529,7 @@ impl Real {
     fn waiting(&mut self, ctx: &egui::Context, screen: Rect) {
         let v = &self.village.venture;
         let at = pos2(16.0, 116.0);
-        if v.stage != Stage::Open || v.trouble.is_some() {
+        if v.stage != Stage::Open || v.trouble.is_some() || self.just_opened() {
             let high = screen.height() - at.y - DOCK - 24.0;
             float(ctx, "next", at, Align2::LEFT_TOP, |ui| {
                 let red = Stroke::new(3.0, if self.village.venture.trouble.is_some() { RED } else { INK });
@@ -553,6 +553,11 @@ impl Real {
             list.push((if n == 1 { "Somebody wants a shop".into() } else { format!("{n} businesses want a shop") }, Color32::WHITE, Tab::Tenants));
         } else if empty > 0 {
             list.push((if empty == 1 { "A shop is empty".into() } else { format!("{empty} shops are empty") }, Color32::WHITE, Tab::Tenants));
+        }
+        if self.loan_due_soon()
+            && let Some(due) = v.next_due()
+        {
+            list.push((format!("Building loan due in {}", months(due.saturating_sub(v.day))), YELLOW, Tab::Money));
         }
         if v.monthly_gap() > 0 {
             list.push(("Rent does not cover the loan".into(), YELLOW, Tab::Money));
