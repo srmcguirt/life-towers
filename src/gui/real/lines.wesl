@@ -71,8 +71,8 @@ fn fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
             let there = textureLoad(picture, spot, 0).a;
             // Only one side of an edge is inked, the one with the lower number. The ground has the
             // lowest numbers and small things the highest, so those keep all of their color.
-            // Where a surface goes from many lines to none, the change itself is no edge.
-            let fades = (floor(there) == 62.0 && middle.a >= 8.0) || (floor(there) == 63.0 && floor(middle.a) == 62.0);
+            // Where a detailed thing goes from many lines to none, the change itself is no edge.
+            let fades = (floor(there) == 62.0 && middle.a >= 35.0) || (floor(there) == 63.0 && floor(middle.a) == 62.0);
             if (floor(there) > floor(middle.a) && !fades) {
                 edge += 1.0;
                 nearest = min(nearest, fract(there) / 0.9 * REACH);

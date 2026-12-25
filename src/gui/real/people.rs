@@ -2,6 +2,7 @@
 //! so they walk on calmly while the village around them is drawn again.
 
 use bevy::prelude::*;
+use life_towers::site::layout::SCHOOL;
 use life_towers::site::map::{Lot, Point};
 use life_towers::site::Site;
 
@@ -275,7 +276,9 @@ pub fn crowd(commands: &mut Commands, cast: &Cast, ink: &Handle<Ink>, time: f32,
         _ if look.plaza => 24.0,
         _ => 0.0,
     } as usize;
-    let plaza = &ground.plaza;
+    // Until the sidewalks are laid, visitors stay on the plaza, if there is room to walk on it.
+    let (plaza, laid) = (&ground.plaza, look.progress() >= 0.55);
+    let count = if laid || plaza.long > 12.0 { count } else { 0 };
     let walks: Vec<&Vec<Point>> = ground.walks.iter().filter(|w| long(w) > 12.0).collect();
     let all: f32 = walks.iter().map(|w| long(w)).sum();
     for k in 0..count {
@@ -284,13 +287,22 @@ pub fn crowd(commands: &mut Commands, cast: &Cast, ink: &Handle<Ink>, time: f32,
         // Some are out with a friend, who walks on the side of the middle.
         let (start, side) = (r.next(), 0.9 * (r.next() - 0.5));
         let friend = (r.next() < 0.28).then(|| if side > 0.0 { side - 0.75 } else { side + 0.75 });
-        let line = if roll < 0.42 && plaza.long > 12.0 {
+        let line = if (roll < 0.42 || !laid) && plaza.long > 12.0 {
             across(plaza, &mut r, [side, friend.unwrap_or(side)])
         } else if roll < 0.68 && !ground.shops.is_empty() && let_shops > 0 {
             // Along the shop windows, in front or behind.
-            let l = ground.shops[(r.next() * (ground.shops.len() as f32 - 0.01)) as usize];
+            let l = &ground.shops[(r.next() * (ground.shops.len() as f32 - 0.01)) as usize];
             let v = (l.deep / 2.0 + 2.1) * if r.next() < 0.5 { 1.0 } else { -1.0 };
-            vec![l.point(-l.long * (0.15 + 0.35 * r.next()), v), l.point(l.long * (0.15 + 0.35 * r.next()), v)]
+            let (a, b) = (0.15 + 0.35 * r.next(), 0.15 + 0.35 * r.next());
+            if *l == SCHOOL {
+                // There is a porch in the middle of both sides, so they stay on one side of it.
+                let s = if a > 0.32 { 1.0 } else { -1.0 };
+                vec![l.point(s * 8.0, v), l.point(s * l.long * (0.23 + 0.5 * b), v)]
+            } else {
+                // On a lot from the city map, cars are parked right behind the shops.
+                let v = if site.lot.is_some() { -(l.deep / 2.0 + 1.3) } else { v };
+                vec![l.point(-l.long * a, v), l.point(l.long * b, v)]
+            }
         } else {
             let mut left = r.next() * all;
             walks.iter().find(|w| { left -= long(w); left <= 0.0 }).map_or_else(Vec::new, |w| (*w).clone())
@@ -312,7 +324,7 @@ fn long(line: &[Point]) -> f32 {
 /// A way across the plaza that does not lead through anything, for people who walk this far to the
 /// right of it.
 fn across(l: &Lot, r: &mut Dice, sides: [f32; 2]) -> Vec<Point> {
-    use super::scene::{PLAZA_FRIENDS, PLAZA_TABLES, PLAZA_TREES};
+    use super::scene::{PLAZA_FRIENDS, PLAZA_POSTS, PLAZA_TABLES, PLAZA_TREES};
     let mut spot = || [(l.long - 2.0) * (r.next() - 0.5), (l.deep - 2.0) * (r.next() - 0.5)];
     let clear = |a: Point, b: Point| {
         let long = (b[0] - a[0]).hypot(b[1] - a[1]);
@@ -322,7 +334,7 @@ fn across(l: &Lot, r: &mut Dice, sides: [f32; 2]) -> Vec<Point> {
             let away = |p: Point| life_towers::site::layout::along(p, &line);
             // A tree with its flower bed has a bench beside it.
             let trees = PLAZA_TREES.iter().all(|&u| [-6.0, 6.0].iter().all(|&v| away([u, v]) > 1.3 && away([u + 2.6, v]) > 1.3));
-            away([0.0, 0.0]) > 3.6 && trees && PLAZA_TABLES.iter().all(|&p| away(p) > 1.6) && PLAZA_FRIENDS.iter().all(|&p| away(p) > 1.1)
+            away([0.0, 0.0]) > 3.6 && trees && PLAZA_TABLES.iter().all(|&p| away(p) > 1.6) && PLAZA_FRIENDS.iter().all(|&p| away(p) > 1.1) && PLAZA_POSTS.iter().all(|&p| away(p) > 0.5)
         })
     };
     let ends = (0..300).map(|_| (spot(), spot())).find(|&(a, b)| (a[0] - b[0]).hypot(a[1] - b[1]) > 7.0 && (l.long < 30.0 || clear(a, b)));

@@ -206,6 +206,13 @@ impl Use {
     }
 }
 
+/// The front of a home this long: how many places there are for windows, which of them the door
+/// takes, and whether the last two are a garage.
+fn places(long: f32) -> (usize, usize, bool) {
+    let (n, garage) = ((long / 3.3) as usize, long > 10.0);
+    (n, if garage { (n / 3).min(n.saturating_sub(3)) } else { n / 2 }, garage)
+}
+
 impl Land {
     pub fn neighbor(&self, kit: &mut Kit, b: &Building) {
         let ring = &b.outline;
@@ -238,9 +245,11 @@ impl Land {
         let sloped = parts.as_ref().filter(|w| w[0].deep < 19.0 && (used != Use::Business || b.ridge - b.eaves > 0.9));
 
         let front = if near { self.front(ring, c) } else { None };
+        // Walls reach the ground where it is lowest.
+        let low = ring.iter().map(|&p| self.surface(p)).fold(foot - 0.7, f32::min) - 0.3;
         for k in 0..ring.len() {
             let (p, q) = (ring[k], ring[(k + 1) % ring.len()]);
-            kit.quad(stuff, [at(p, foot - 1.0), at(q, foot - 1.0), at(q, top), at(p, top)], tint);
+            kit.quad(stuff, [at(p, low), at(q, low), at(q, top), at(p, top)], tint);
             let long = (q[0] - p[0]).hypot(q[1] - p[1]);
             let wall = Wall { a: p, d: [(q[0] - p[0]) / long, (q[1] - p[1]) / long], long };
             if near {
@@ -308,20 +317,20 @@ impl Land {
             let s = front.map_or(1.0, |f| { let a = main.point(1.0, 0.0); let b = main.point(-1.0, 0.0); if (a[0] - f.1[0]).hypot(a[1] - f.1[1]) < (b[0] - f.1[0]).hypot(b[1] - f.1[1]) { 1.0 } else { -1.0 } });
             self.steeple(kit, &Lot { at: main.point(s * (main.long / 2.0 - 2.2), 0.0), long: 3.4, deep: 3.4, turn: main.turn }, ridge - 1.6, 1.0);
         }
-        if used == Use::Home && let Some((k, road)) = front {
-            self.yard(kit, ring, k, road, &mut r);
+        if used == Use::Home && let Some((k, road, half)) = front {
+            self.yard(kit, ring, k, road, half, &mut r);
         }
     }
 
-    /// The wall that faces the nearest street, and the closest point on that street.
-    fn front(&self, ring: &[Point], c: Point) -> Option<(usize, Point)> {
+    /// The wall that faces the nearest street, the closest point on the middle of that street, and
+    /// how far the edge of the street is from there.
+    fn front(&self, ring: &[Point], c: Point) -> Option<(usize, Point, f32)> {
         let away = |p: Point| (p[0] - c[0]).hypot(p[1] - c[1]);
-        let road = self.map.roads.iter()
+        let (road, half) = self.map.roads.iter()
             .filter(|r| matches!(r.kind.as_str(), "street" | "trunk" | "primary" | "secondary" | "tertiary" | "residential" | "unclassified" | "living_street"))
-            .flat_map(|r| r.line.windows(2))
-            .map(|w| super::scene::nearest(c, w))
-            .min_by(|a, b| away(*a).total_cmp(&away(*b)))
-            .filter(|&p| (3.0..90.0).contains(&away(p)))?;
+            .flat_map(|r| { let half = self.drawn(r).map_or(0.0, |d| d.0 / 2.0); r.line.windows(2).map(move |w| (super::scene::nearest(c, w), half)) })
+            .min_by(|a, b| away(a.0).total_cmp(&away(b.0)))
+            .filter(|p| (3.0..90.0).contains(&away(p.0)))?;
         let to = [(road[0] - c[0]) / away(road), (road[1] - c[1]) / away(road)];
         let score = |k: usize| {
             let (p, q) = (ring[k], ring[(k + 1) % ring.len()]);
@@ -330,14 +339,17 @@ impl Land {
             (dy * to[0] - dx * to[1]) / long * long.min(9.0)
         };
         let k = (0..ring.len()).max_by(|&a, &b| score(a).total_cmp(&score(b)))?;
-        (score(k) > 2.5).then_some((k, road))
+        (score(k) > 2.5).then_some((k, road, half))
     }
 
     /// Windows and doors on one wall.
     fn face(&self, kit: &mut Kit, w: &Wall, used: Use, [foot, top]: [f32; 2], front: bool, r: &mut Dice) {
         let high = top - foot;
+        // Doors are where the ground in front of them is, which on a slope is below the floor.
+        let step_at = |t: f32| (self.surface(w.spot(t, 0.8)) + 0.12).min(foot);
         if used == Use::Shed {
             if front && w.long > 2.4 {
+                let foot = step_at(w.long / 2.0);
                 w.put(kit, Mat::Plain, [w.long / 2.0 - 1.0, w.long / 2.0 + 1.0], [foot, foot + 2.0f32.min(high - 0.2)], 0.04, TRIM);
             }
             return;
@@ -370,15 +382,14 @@ impl Land {
         // Windows of one house are alike.
         let (half, trim) = if used == Use::School { (0.95, TRIM) } else { (0.55, TRIM) };
         let shut: Option<Tint> = (used == Use::Home && front && r.next() < 0.45).then(|| [[0.24, 0.30, 0.38], [0.36, 0.22, 0.22], [0.22, 0.32, 0.28]][(r.next() * 2.99) as usize]);
-        let garage = used == Use::Home && front && w.long > 10.0;
-        // The garage takes the last two places.
-        let door = if garage { (n / 3).min(n.saturating_sub(3)) } else { n / 2 };
+        let (door, garage) = if used == Use::Home && front { let p = places(w.long); (p.1, p.2) } else { (n / 2, false) };
         for f in shop as usize..floors {
             let y = foot + tall * f as f32;
             for i in 0..n {
                 let t = (i as f32 + 0.5) * step;
                 if f == 0 && front && matches!(used, Use::Home | Use::Church) {
                     if i == door {
+                        let foot = step_at(t);
                         let paint = [[0.52, 0.20, 0.18], [0.20, 0.30, 0.40], [0.22, 0.34, 0.28], [0.42, 0.28, 0.20]][(r.next() * 3.99) as usize];
                         w.put(kit, Mat::Plain, [t - 0.68, t + 0.68], [foot, foot + 2.25], 0.03, TRIM);
                         w.put(kit, Mat::Plain, [t - 0.50, t + 0.50], [foot, foot + 2.08], 0.06, paint);
@@ -387,6 +398,7 @@ impl Land {
                     }
                     if garage && i + 2 == n {
                         let [a, b] = [t + step / 2.0 - 2.4, t + step / 2.0 + 2.4];
+                        let foot = step_at(t + step / 2.0);
                         w.put(kit, Mat::Plain, [a - 0.15, b + 0.15], [foot, foot + 2.35], 0.03, TRIM);
                         w.put(kit, Mat::Boards, [a, b], [foot, foot + 2.2], 0.06, [0.88, 0.86, 0.82]);
                     }
@@ -469,13 +481,14 @@ impl Land {
     }
 
     /// A driveway to the street with a car on it, and a few bushes under the windows.
-    fn yard(&self, kit: &mut Kit, ring: &[Point], k: usize, road: Point, r: &mut Dice) {
+    fn yard(&self, kit: &mut Kit, ring: &[Point], k: usize, road: Point, half: f32, r: &mut Dice) {
         let (p, q) = (ring[k], ring[(k + 1) % ring.len()]);
         let long = (q[0] - p[0]).hypot(q[1] - p[1]);
         let w = Wall { a: p, d: [(q[0] - p[0]) / long, (q[1] - p[1]) / long], long };
         let clear = |p: Point| !self.wet(p) && !inside(p, &self.map.plot) && (self.has_lot() || !inside(p, &life_towers::site::layout::EMPTY_LOT));
         // It ends at the garage, or beside the house where there is none.
-        let n = (long / 3.3) as usize;
+        let (n, door, _) = places(long);
+        let door = (door as f32 + 0.5) * long / n.max(1) as f32;
         let t = if long > 10.0 { (n as f32 - 1.0) * long / n as f32 } else { long + 2.4 };
         let (from, wide) = (w.spot(t, if long > 10.0 { 0.0 } else { -4.0 }), if long > 10.0 { 4.6 } else { 2.9 });
         let reach = (road[0] - from[0]) * w.d[1] - (road[1] - from[1]) * w.d[0];
@@ -486,7 +499,8 @@ impl Land {
             let free = (0..=steps).flat_map(|k| [-1.0, 0.0, 1.0].map(|e| across(e, 1.5 * k as f32 + 0.4))).all(|p| clear(p) && !self.map.buildings.iter().any(|b| (b.outline[0][0] - p[0]).abs() < 60.0 && inside(p, &b.outline)));
             if free {
                 self.patch(kit, Mat::Paving, &Lot { at: drive(reach / 2.0), long: reach, deep: wide, turn: w.d[1].atan2(w.d[0]).to_degrees() + 90.0 }, 0.17, [0.76, 0.73, 0.69]);
-                if r.next() < 0.6 {
+                // A car is parked where it does not stand on the street.
+                if r.next() < 0.6 && reach - half > 6.3 {
                     let spot = drive(3.6);
                     let l = Lot { at: spot, long: 5.0, deep: 1.8, turn: w.d[1].atan2(w.d[0]).to_degrees() + if r.next() < 0.7 { 90.0 } else { 270.0 } };
                     super::cars::car(kit, &l, self.surface(spot) + 0.18, (r.next() * 1e6) as u32);
@@ -496,7 +510,7 @@ impl Land {
         for i in 0..(long / 2.6) as usize {
             let s = 1.3 + 2.6 * i as f32;
             let p = w.spot(s, 1.0);
-            if r.next() < 0.5 && s < t - 3.0 && clear(p) {
+            if r.next() < 0.5 && s < t - 3.0 && (s - door).abs() > 2.3 && clear(p) {
                 // The leaves reach down to the grass.
                 let high = 1.1 + 0.6 * r.next();
                 kit.tree(at(p, self.surface(p) - 0.32 * high), high, Care::Far, (r.next() * 1e6) as u32);

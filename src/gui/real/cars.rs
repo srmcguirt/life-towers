@@ -177,6 +177,8 @@ fn draw(kit: &mut Kit, make: &Make, paint: Tint, l: &Lot, y: f32) {
 
 /// How many are on the road at once, around one place.
 const TRAFFIC: usize = 200;
+/// How far ahead drivers look, in metres.
+const SIGHT: f32 = 60.0;
 
 /// A road, whether it is driven from its last point to its first, and whether this is the lane by the
 /// curb.
@@ -323,14 +325,15 @@ pub fn traffic(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<
     }
 }
 
-#[allow(clippy::type_complexity)]
 pub fn drive(real: Res<Real>, ground: Res<Ground>, time: Res<Time>, mut cars: Query<(Entity, &mut Car, &mut Transform)>, mut order: Local<Vec<(Lane, f32, Entity)>>) {
     let dt = time.delta_secs().min(0.1);
-    if !real.running || dt == 0.0 {
-        return;
+    if real.running && dt > 0.0 {
+        step(dt, real.land.as_ref().unwrap_or(&ground.0), &mut cars, &mut order);
     }
-    // Those on a map that is not on screen wait there.
-    let here = real.land.as_ref().unwrap_or(&ground.0);
+}
+
+/// A moment of driving, for all the cars on the map that is on screen. The others wait on theirs.
+fn step(dt: f32, here: &Arc<Land>, cars: &mut Query<(Entity, &mut Car, &mut Transform)>, order: &mut Vec<(Lane, f32, Entity)>) {
     // Who is on which lane, in the order they drive.
     order.clear();
     order.extend(cars.iter().filter(|(_, c, _)| Arc::ptr_eq(&c.land, here)).map(|(e, c, _)| { let (lane, at) = c.lane(); (lane, at, e) }));
@@ -340,16 +343,21 @@ pub fn drive(real: Res<Real>, ground: Res<Ground>, time: Res<Time>, mut cars: Qu
         let next = order.partition_point(|o| o.0.cmp(&lane).then(o.1.total_cmp(&at)).then(me.map_or(std::cmp::Ordering::Greater, |e| o.2.cmp(&e))).is_le());
         order.get(next).filter(|o| o.0 == lane).map_or(f32::MAX, |o| o.1 - at)
     };
-    for (e, mut c, mut t) in &mut cars {
+    for (e, mut c, mut t) in cars {
         if !Arc::ptr_eq(&c.land, here) {
             continue;
         }
-        let (left, on) = (c.left().max(0.0), c.next_road());
-        let mut free = gap(c.lane(), Some(e));
-        if let Some((road, k, back)) = on.filter(|_| free > left) {
-            free = free.min(left + gap(c.lane_on(road, c.land.drives[road].far[k], back), None));
+        // How far the road goes on ahead, and how much of that is free. It may be cut in short pieces.
+        let (mut left, mut free, mut on) = (c.left().max(0.0), gap(c.lane(), Some(e)), c.next_road());
+        while let Some((road, k, back)) = on.filter(|_| left < SIGHT) {
+            let d = &c.land.drives[road];
+            if free > left {
+                free = free.min(left + gap(c.lane_on(road, d.far[k], back), None));
+            }
+            left += (if back { d.far[k] } else { d.far[d.far.len() - 1] - d.far[k] }).max(0.1);
+            on = d.on[!back as usize];
         }
-        // It slows down for the end of the road, unless the road goes straight on there.
+        // It slows down for the place where the road ends or turns a corner.
         let corner = if on.is_some() { f32::MAX } else { 4.5 + 0.45 * left };
         let want = c.pace.min((free - 7.5).max(0.0) * 0.9).min(corner);
         // Brakes are stronger than engines.
@@ -408,10 +416,49 @@ mod tests {
             car.go(0.2, |_| false);
             assert!(car.road == road && car.speed == 0.0 && car.along == long - 0.1);
             car.go(0.2, |_| true);
-            assert!(car.road != road);
+            assert!(car.road != road || car.along < long - 3.0, "a ring leads back into itself");
             seen += 1;
         }
         assert!(seen > 20);
+    }
+
+    /// Five minutes of traffic: nobody drives into the car ahead, stands still for long, or turns around
+    /// in the middle of a big road.
+    #[test]
+    fn traffic_flows() {
+        for place in ["deep-creek", "auckland-new-lynn"] {
+            let land = Arc::new(Land::new(SiteMap::load(format!("{}/assets/sites/{place}", env!("CARGO_MANIFEST_DIR")).as_ref()).unwrap()));
+            let mut world = World::new();
+            let mut meshes = Assets::<Mesh>::default();
+            traffic(&mut world.commands(), &mut meshes, &Handle::default(), &land, Name::new("car"));
+            world.flush();
+            let mut order = Vec::new();
+            let mut state = bevy::ecs::system::SystemState::<Query<(Entity, &mut Car, &mut Transform)>>::new(&mut world);
+            let mut still = std::collections::BTreeMap::<Entity, f32>::new();
+            let (mut close, mut turned, mut longest, mut far) = (0, Vec::new(), 0.0f32, 0.0);
+            for _ in 0..6000 {
+                let mut cars = state.get_mut(&mut world).unwrap();
+                let before: Vec<(Entity, usize, bool, f32)> = cars.iter().map(|(e, c, _)| (e, c.road, c.back, c.along)).collect();
+                step(0.05, &land, &mut cars, &mut order);
+                let mut lanes: Vec<(Lane, f32)> = cars.iter().map(|(_, c, _)| c.lane()).collect();
+                lanes.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
+                close += lanes.windows(2).filter(|w| w[0].0 == w[1].0 && w[1].1 - w[0].1 < 4.0).count();
+                for (e, road, back, along) in before {
+                    let (_, c, _) = cars.get(e).unwrap();
+                    far += c.speed * 0.05;
+                    let wait = still.entry(e).or_default();
+                    *wait = if c.speed < 0.3 { *wait + 0.05 } else { 0.0 };
+                    longest = longest.max(*wait);
+                    let p = c.spot().0;
+                    if c.road == road && c.back != back && (c.along - along).abs() < 1.0 && land.drives[road].main && p.x.abs().max(p.z.abs()) < land.map.half - 40.0 {
+                        turned.push(p);
+                    }
+                }
+            }
+            assert_eq!(still.len(), TRAFFIC);
+            assert!(far / 300.0 / TRAFFIC as f32 > 8.0, "they get somewhere, too");
+            assert!(close == 0 && turned.len() < 40 && longest < 5.0, "{turned:?}");
+        }
     }
 
     /// Roads that meet do so at one height, so that no car jumps.

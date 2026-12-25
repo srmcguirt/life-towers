@@ -84,6 +84,9 @@ const SKY: f32 = 7.0;
 const SMALL: u32 = 63;
 /// The number just below it is for detailed things at the distance where their inner lines end.
 const ENDS: u32 = SMALL - 1;
+/// Sides of detailed things have the numbers from here on, so that `lines.wesl` can tell them from
+/// the wall behind.
+const DETAILS: u32 = 35;
 
 /// How finely something is drawn.
 #[derive(Clone, Copy, Default, PartialEq)]
@@ -153,7 +156,8 @@ impl Shape {
         if self.fine == Fine::Detail {
             h = tint.iter().fold(h ^ self.touch, |h, &v| mix(h, (v * 50.0) as u32));
         }
-        (SIDES + (h >> 8) % (ENDS - SIDES)) as f32
+        let (low, high) = if self.fine == Fine::Detail { (DETAILS, ENDS) } else { (SIDES, DETAILS) };
+        (low + (h >> 8) % (high - low)) as f32
     }
 
     pub fn triangle(&mut self, a: u32, b: u32, c: u32) {

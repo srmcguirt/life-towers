@@ -35,15 +35,17 @@ const BRICK: Tint = [0.60, 0.37, 0.30];
 /// The player's own roofs stand out from the neighbors'.
 const SHOP_ROOF: Tint = [0.98, 0.76, 0.30];
 const HOME_ROOF: Tint = [0.92, 0.36, 0.30];
-const COUNTRY: Tint = [0.46, 0.64, 0.32];
+pub const COUNTRY: Tint = [0.46, 0.64, 0.32];
 /// Beyond the map.
 const FOREST: Tint = [0.20, 0.38, 0.26];
-const ROAD: Tint = [0.67, 0.63, 0.65];
+pub const ROAD: Tint = [0.67, 0.63, 0.65];
 
 /// Where the trees on the plaza stand, along it. There are two rows, 6 metres from its middle.
 pub const PLAZA_TREES: [f32; 5] = [-22.0, -15.0, -8.0, 8.0, 15.0];
 /// Where the café tables are, from the middle of the plaza.
 pub const PLAZA_TABLES: [Point; 6] = [[-21.0, -1.8], [-15.0, 2.2], [-9.0, -1.8], [9.0, 2.2], [15.0, -1.8], [21.0, 2.2]];
+/// Posts with lights strung between them.
+pub const PLAZA_POSTS: [Point; 7] = [[-24.0, -4.4], [-16.0, 4.4], [-8.0, -4.4], [0.0, 4.4], [8.0, -4.4], [16.0, 4.4], [24.0, -4.4]];
 /// Where friends stand and talk.
 pub const PLAZA_FRIENDS: [Point; 3] = [[-19.0, 7.0], [4.5, -7.2], [18.5, 3.4]];
 
@@ -138,9 +140,9 @@ impl Land {
     }
 
     /// Roads that cars use, with the height of the road at every point.
-    fn find_drives(&self) -> Vec<(Vec<Vec3>, bool)> {
+    fn find_drives(&self) -> Vec<Drive> {
         let mut out = Vec::new();
-        for r in &self.map.roads {
+        for (road, r) in self.map.roads.iter().enumerate() {
             let main = is_main(&r.kind);
             if !main && r.kind != "residential" {
                 continue;
@@ -152,7 +154,8 @@ impl Land {
             }
             points.extend(r.line.last());
             points.retain(|p| p[0].abs() < self.map.half - 5.0 && p[1].abs() < self.map.half - 5.0);
-            if points.len() < 4 {
+            points.dedup_by(|a, b| (a[0] - b[0]).hypot(a[1] - b[1]) < 0.1);
+            if points.len() < 2 {
                 continue;
             }
             let level: Vec<Option<f32>> = points.iter().map(|&p| water_at(&self.map, p)).collect();
@@ -164,7 +167,9 @@ impl Land {
                 raw[a..=b].iter().sum::<f32>() / (b - a + 1) as f32
             };
             let near_water = |k: usize| wet[k.saturating_sub(5)..=(k + 5).min(wet.len() - 1)].contains(&true);
-            out.push(((0..points.len()).map(|k| at(points[k], if near_water(k) { smooth(k).max(raw[k].min(2.0)) } else { raw[k] })).collect(), main));
+            let line: Vec<Vec3> = (0..points.len()).map(|k| at(points[k], if near_water(k) { smooth(k).max(raw[k].min(2.0)) } else { raw[k] })).collect();
+            let over = line.iter().zip(&points).map(|(p, &q)| p.y - self.surface(q) >= 0.5).collect();
+            out.push(Drive { road, line, over, main, ..default() });
         }
         out
     }
@@ -233,15 +238,13 @@ impl Land {
             squares.entry(square(p)).or_default().tree(at(p, self.surface(p)), t[2].clamp(3.0, 28.0), care, k as u32 + 1);
         }
         for d in &self.drives {
-            self.bridge(squares.entry((99, 99)).or_default(), &d.line, if d.main { 13.0 } else { 7.5 });
+            self.bridge(squares.entry((99, 99)).or_default(), d);
         }
         let streets = squares.entry((98, 98)).or_default();
         if self.lot.is_none() {
             self.roads(streets);
-            self.street_life(streets, |r| self.width(r));
-        } else {
-            self.street_life(streets, |r| lot_width(r).map(|(_, wide, up, _)| (wide, up)));
         }
+        self.street_life(streets);
         let mut out: Vec<Kit> = squares.into_values().collect();
         out.push(self.lot.as_ref().map_or_else(|| self.ground(), |lot| self.field(lot)));
         out
@@ -290,13 +293,8 @@ impl Land {
         for r in &self.map.roads {
             // Wider roads lie on top of the ones that join them.
             let Some((stuff, wide, up, tint)) = lot_width(r) else { continue };
-            for w in r.line.windows(2) {
-                let [a, b] = [w[0], w[1]];
-                let mid = [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0];
-                // The lot is empty, so a path across it is either old or on the wrong side of its edge.
-                if ![a, b, mid].iter().any(|p| p[0].abs() > half - 5.0 || p[1].abs() > half - 5.0) && !inside(mid, &self.map.plot) {
-                    self.strip(&mut kit, stuff, w, wide, up, tint);
-                }
+            for w in r.line.windows(2).filter(|w| self.shown(w)) {
+                self.strip(&mut kit, stuff, w, wide, up, tint);
             }
         }
         // The streets on the city's list and those on the map were not drawn by the same people, so
@@ -313,7 +311,22 @@ impl Land {
         kit
     }
 
-    /// How wide a road is drawn on the map around the first site, and how high it lies.
+    /// How wide a road is drawn, and how high it lies.
+    pub fn drawn(&self, r: &Road) -> Option<(f32, f32)> {
+        if self.lot.is_none() { self.width(r) } else { lot_width(r).map(|(_, wide, up, _)| (wide, up)) }
+    }
+
+    /// Is this piece of a road drawn on the ground? It is not at the edge of the map, nor where a
+    /// bridge carries it over water. A lot is empty, so a path across one is either old or on the
+    /// wrong side of its edge.
+    pub fn shown(&self, w: &[Point]) -> bool {
+        let edge = self.map.half - 5.0;
+        let middle = [(w[0][0] + w[1][0]) / 2.0, (w[0][1] + w[1][1]) / 2.0];
+        let off = |p: Point| p[0].abs() > edge || p[1].abs() > edge || self.lot.is_none() && self.wet(p);
+        ![w[0], w[1], middle].into_iter().any(off) && (self.lot.is_none() || !inside(middle, &self.map.plot))
+    }
+
+    /// The same on the map around the first site.
     fn width(&self, r: &Road) -> Option<(f32, f32)> {
         Some(match r.kind.as_str() {
             "trunk" | "primary" | "secondary" | "tertiary" => (13.0, 0.42),
@@ -331,13 +344,8 @@ impl Land {
             if wide < 5.0 && r.line.iter().any(|&p| inside(p, &self.map.plot)) {
                 continue;
             }
-            let edge = self.map.half - 5.0;
-            for w in r.line.windows(2) {
-                let middle = [(w[0][0] + w[1][0]) / 2.0, (w[0][1] + w[1][1]) / 2.0];
-                let off = |p: Point| self.wet(p) || p[0].abs() > edge || p[1].abs() > edge;
-                if !off(w[0]) && !off(w[1]) && !off(middle) {
-                    self.strip(kit, Mat::Plain, w, wide, up, ROAD);
-                }
+            for w in r.line.windows(2).filter(|w| self.shown(w)) {
+                self.strip(kit, Mat::Plain, w, wide, up, ROAD);
             }
         }
     }
@@ -374,25 +382,6 @@ impl Land {
             kit.level(Mat::Land, &[at([x0, y0], 0.0), at([x1, y0], 0.0), at([x1, y1], 0.0), at([x0, y1], 0.0)], FOREST, true);
         }
         kit
-    }
-
-    fn bridge(&self, kit: &mut Kit, line: &[Vec3], wide: f32) {
-        for w in line.windows(2) {
-            let ground = |p: Vec3| self.surface([p.x, -p.z]);
-            if w[0].y - ground(w[0]) < 0.5 && w[1].y - ground(w[1]) < 0.5 {
-                continue;
-            }
-            let side = (w[1] - w[0]).cross(Vec3::Y).normalize_or_zero() * wide / 2.0;
-            let down = Vec3::Y * 0.7;
-            let up = Vec3::Y * 0.9;
-            let (a, b) = (w[0], w[1]);
-            kit.quad(Mat::Asphalt, [a + side, b + side, b - side, a - side], [0.50, 0.50, 0.50]);
-            for s in [side, -side] {
-                let q = [a + s - down, b + s - down, b + s + up, a + s + up];
-                kit.quad(Mat::Plain, q, CONCRETE);
-                kit.quad(Mat::Plain, [q[1], q[0], q[3], q[2]], CONCRETE);
-            }
-        }
     }
 }
 
@@ -438,7 +427,8 @@ fn along(p: f32, start: f32, long: f32) -> f32 {
 }
 
 impl Look {
-    fn progress(&self) -> f32 {
+    /// How far the building work is, from 0 to 1.
+    pub fn progress(&self) -> f32 {
         match self.phase {
             Phase::Before => 0.0,
             Phase::Building(k) => k as f32 / 20.0,
@@ -1297,12 +1287,12 @@ impl Land {
         }
         // Lights strung back and forth between posts.
         kit.small(|kit| {
-            let post = |k: usize| l.point(-24.0 + 8.0 * k as f32, if k % 2 == 0 { -4.4 } else { 4.4 });
-            for k in 0..7 {
+            let post = |k: usize| l.point(PLAZA_POSTS[k][0], PLAZA_POSTS[k][1]);
+            for k in 0..PLAZA_POSTS.len() {
                 let p = post(k);
                 let top = at(p, y(p) + 4.4);
                 kit.bar(Mat::Plain, at(p, y(p)), top, 0.10, DARK);
-                if k == 6 {
+                if k + 1 == PLAZA_POSTS.len() {
                     break;
                 }
                 let next = at(post(k + 1), y(post(k + 1)) + 4.4);
