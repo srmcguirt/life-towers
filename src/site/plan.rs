@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use super::lots::Ground;
 use super::{Layout, usd};
 use crate::config::NS;
+use crate::live;
 use crate::world::Money;
 
 macro_rules! table {
@@ -124,7 +125,10 @@ impl Site {
         if base.city == city {
             return Some(base);
         }
-        let over = CITIES.iter().find(|c| c.0 == city)?.1;
+        let Some(&(_, over)) = CITIES.iter().find(|c| c.0 == city) else {
+            let found = live::named(city)?;
+            return Some(KNOWN.lock().unwrap().entry((id.to_owned(), city.to_owned())).or_insert_with(|| Box::leak(Box::new(base.moved_to(found).expect("it was tried when the city was opened")))));
+        };
         Some(KNOWN.lock().unwrap().entry((id.to_owned(), city.to_owned())).or_insert_with(|| {
             let read = |text| toml::from_str::<toml::Table>(text).expect("config/sites/ holds valid files");
             let mut all = read(DEEP_CREEK);
@@ -135,6 +139,17 @@ impl Site {
             all.insert("city".into(), city.into());
             Box::leak(Box::new(all.try_into().expect("config/sites/cities/ holds valid files")))
         }))
+    }
+
+    /// The same for a city that was made from live data: everything at that country's prices, and what is known
+    /// about the city laid over it.
+    pub(super) fn moved_to(&self, city: &live::Found) -> Result<Site, String> {
+        let mut over = city.prices.clone();
+        let level = over.remove("level").and_then(|l| l.as_float()).filter(|l| *l > 0.0).unwrap_or(1.0);
+        let mut all = toml::Table::try_from(self.at_prices(level)).map_err(|e| e.to_string())?;
+        lay_over(&mut all, over);
+        all.insert("city".into(), city.slug.as_str().into());
+        all.try_into().map_err(|e: toml::de::Error| e.to_string())
     }
 
     /// Every plot whose layout is drawn by hand.

@@ -6,7 +6,7 @@
 //! It is a layout for a game, not an engineer's site plan.
 
 use std::collections::BTreeMap;
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
 
 use serde::{Deserialize, Serialize};
 
@@ -14,6 +14,7 @@ use super::layout::{ALLEY, BESIDE, HOME, Layout, ROAD, STALL, WALK, along};
 use super::map::{Lot, Point, inside};
 use super::plan::{Plan, Site, lay_over};
 use crate::city::{self, City, LotUse};
+use crate::live;
 
 macro_rules! table {
     ($name:ident { $($field:ident: $t:ty),* $(,)? }) => {
@@ -102,20 +103,51 @@ pub struct Ground {
     fit: Fit,
 }
 
+/// The rules by city as they are written down, those in `usual` too.
+fn written() -> &'static BTreeMap<String, toml::Table> {
+    static ALL: OnceLock<BTreeMap<String, toml::Table>> = OnceLock::new();
+    ALL.get_or_init(|| toml::from_str(include_str!("../../config/lots.toml")).expect("config/lots.toml is valid"))
+}
+
+impl Rules {
+    /// What a city does not say for itself is as in `usual`.
+    fn whole(own: toml::Table) -> Result<Rules, String> {
+        let mut rules = written()["usual"].clone();
+        lay_over(&mut rules, own);
+        rules.try_into().map_err(|e: toml::de::Error| e.to_string())
+    }
+}
+
 fn rules(city: &str) -> Option<&'static Rules> {
-    static ALL: OnceLock<BTreeMap<String, Rules>> = OnceLock::new();
-    ALL.get_or_init(|| {
-        // What a city does not say for itself is as in `usual`.
-        let mut all: BTreeMap<String, toml::Table> = toml::from_str(include_str!("../../config/lots.toml")).expect("config/lots.toml is valid");
-        let usual = all.remove("usual").expect("config/lots.toml has usual rules");
-        let whole = |own| {
-            let mut rules = usual.clone();
-            lay_over(&mut rules, own);
-            rules.try_into().expect("config/lots.toml is valid")
-        };
-        all.into_iter().map(|(city, own)| (city, whole(own))).collect()
-    })
-    .get(city)
+    static ALL: Mutex<BTreeMap<String, &Rules>> = Mutex::new(BTreeMap::new());
+    if let Some(r) = ALL.lock().unwrap().get(city) {
+        return Some(r);
+    }
+    let rules = match written().get(city).filter(|_| city != "usual") {
+        Some(own) => Rules::whole(own.clone()).expect("config/lots.toml is valid"),
+        None => Rules::whole(live::named(city)?.lots.clone()).expect("they were tried when the city was opened"),
+    };
+    Some(ALL.lock().unwrap().entry(city.to_owned()).or_insert_with(|| Box::leak(Box::new(rules))))
+}
+
+/// Can lots in a city that was made from live data be built on with its prices and rules?
+pub(crate) fn check(found: &live::Found) -> Result<(), String> {
+    let rules = Rules::whole(found.lots.clone())?;
+    for id in [&rules.like, &rules.seller] {
+        Site::all().into_iter().find(|s| s.id == *id).ok_or("its lots are like no other")?.moved_to(found)?;
+    }
+    Ok(())
+}
+
+/// Is there room for anything on a lot, by the usual rules?
+pub(crate) fn room(lot: &city::Lot) -> bool {
+    static USUAL: OnceLock<(Rules, &'static Site)> = OnceLock::new();
+    let (rules, like) = USUAL.get_or_init(|| {
+        let rules = Rules::whole([("credit".to_owned(), "".into())].into_iter().collect()).expect("config/lots.toml is valid");
+        let like = Site::all().into_iter().find(|s| s.id == rules.like).expect("the site is in config/sites");
+        (rules, like)
+    });
+    Ground::find(rules, like, lot).is_ok()
 }
 
 impl Rules {

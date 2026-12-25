@@ -1,5 +1,6 @@
 //! What could be built on every empty lot of a city, and how it turns out: who loses their project,
-//! and what the player makes. Needs the list from `tools/make_city.py --lots`.
+//! and what the player makes. Needs the list from `tools/make_city.py --lots`, or a city made by
+//! `examples/find_city.rs`.
 //!
 //!   cargo run --release --example lots -- [lots to play out] [city]
 
@@ -7,6 +8,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use life_towers::city::{City, CityData, LotUse};
+use life_towers::live;
 use life_towers::site::venture::Account;
 use life_towers::site::{Holding, Plan, Site, Stage, dollars};
 use rayon::prelude::*;
@@ -16,8 +18,9 @@ const YEARS: u32 = 16;
 fn main() {
     let tries: usize = std::env::args().nth(1).and_then(|a| a.parse().ok()).unwrap_or(96);
     let slug = &std::env::args().nth(2).unwrap_or_else(|| Site::deep_creek().city.clone());
-    let mut city = City::new(CityData::named(slug).expect("a city that comes with the game"), 1);
-    city.lots = city.data.lots(Path::new(&format!("assets/cities/{slug}/lots.csv"))).unwrap_or_else(|e| {
+    live::look_in(Path::new(live::HOME));
+    let mut city = City::new(CityData::named(slug).expect("a city that comes with the game or was found"), 1);
+    city.lots = city.data.lots(&Path::new(live::HOME).join(slug).join("lots.csv")).unwrap_or_else(|e| {
         eprintln!("{e}");
         std::process::exit(1)
     });

@@ -1,0 +1,189 @@
+code,code3,name,money,rate,left,land,household,income,guess,level,working,tax
+AD,AND,Andorra,€,0.88497,0,hectares,3.5,67552,1,0.691,0.504,0.1
+AE,ARE,United Arab Emirates,AED ,3.6725,0,hectares,3.5,73265,0,0.63,0.646,0.09
+AG,ATG,Antigua and Barbuda,XCD ,2.7,1,acres,3.5,29249,1,0.685,0.47,0.25
+AL,ALB,Albania,ALL ,86.80333,0,hectares,3.3,8476,0,0.461,0.477,0.15
+AM,ARM,Armenia,AMD ,387.01015,0,hectares,3.54,5045,0,0.384,0.419,0.18
+AO,AGO,Angola,AOA ,911.99304,0,hectares,4.82,2855,0,0.352,0.359,0.25
+AR,ARG,Argentina,ARS ,1240.85125,0,hectares,2.95,11233,0,0.458,0.454,0.35
+AT,AUT,Austria,€,0.88497,0,hectares,2.27,57733,0,0.82,0.487,0.23
+AU,AUS,Australia,A$,1.552,1,hectares,2.55,59609,0,0.901,0.525,0.3
+AW,ABW,Aruba,AWG ,1.79,0,hectares,2.89,40243,1,0.733,0.476,0.22
+AZ,AZE,Azerbaijan,AZN ,1.7,0,hectares,4.55,5244,0,0.284,0.471,0.2
+BA,BIH,Bosnia and Herzegovina,BAM ,1.73582,0,hectares,3.5,9650,0,0.402,0.38,0.1
+BB,BRB,Barbados,BBD ,2,1,acres,2.85,20996,0,1.095,0.501,0.09
+BD,BGD,Bangladesh,BDT ,121.92084,1,acres,4.26,2897,0,0.254,0.409,0.275
+BE,BEL,Belgium,€,0.88497,0,hectares,2.36,52443,0,0.814,0.43,0.25
+BF,BFA,Burkina Faso,XOF ,581.92848,0,hectares,5.92,3241,0,0.374,0.398,0.275
+BG,BGR,Bulgaria,€,0.88497,0,hectares,2.34,14028,0,0.457,0.463,0.1
+BH,BHR,Bahrain,BHD ,0.376,0,hectares,3.5,37413,1,0.431,0.568,0.0
+BI,BDI,Burundi,BIF ,2943.1375,0,hectares,4.83,1552,0,0.369,0.434,0.3
+BJ,BEN,Benin,XOF ,581.92848,0,hectares,5.19,3270,0,0.345,0.441,0.3
+BM,BMU,Bermuda,BMD ,1,1,hectares,2.26,115424,1,1.187,0.494,0.0
+BN,BRN,Brunei,BND ,1.3076,1,hectares,3.5,39396,1,0.347,0.483,0.185
+BO,BOL,Bolivia,BOB ,6.91,0,hectares,3.53,10312,0,0.4,0.538,0.25
+BR,BRA,Brazil,R$,5.58729,0,hectares,3.31,11116,0,0.457,0.479,0.34
+BS,BHS,Bahamas,BSD ,1,1,acres,3.4,50840,1,0.926,0.552,0.0
+BT,BTN,Bhutan,BTN ,87.15845,1,hectares,4.59,7634,0,0.232,0.5,0.25
+BW,BWA,Botswana,BWP ,13.50238,1,hectares,3.52,3352,0,0.376,0.354,0.22
+BY,BLR,Belarus,BYN ,3.06917,0,hectares,2.34,5533,0,0.296,0.51,0.25
+BZ,BLZ,Belize,BZD ,2,0,acres,3.75,12918,0,0.531,0.397,0.0
+CA,CAN,Canada,C$,1.39811,0,acres,2.45,57473,0,0.834,0.511,0.25980000000000003
+CD,COD,Democratic Republic of the Congo,CDF ,2693.2406,0,hectares,5.17,1259,0,0.426,0.332,0.3
+CF,CAF,Central African Republic,XAF ,581.92848,0,hectares,5.59,1997,0,0.427,0.353,0.3
+CG,COG,Republic of the Congo,XAF ,581.92848,0,hectares,4.22,2394,0,0.347,0.326,0.28
+CH,CHE,Switzerland,CHF ,0.83136,0,hectares,2.21,77168,0,1.12,0.54,0.1961
+CI,CIV,Ivory Coast,XOF ,581.92848,0,hectares,4.58,3518,0,0.372,0.39,0.25
+CL,CHL,Chile,CLP ,951.32945,0,hectares,3.04,15455,0,0.476,0.473,0.27
+CM,CMR,Cameroon,XAF ,581.92848,0,hectares,4.99,3692,0,0.342,0.37,0.33
+CN,CHN,China,¥,7.18985,0,hectares,3.38,9330,0,0.473,0.521,0.25
+CO,COL,Colombia,COP ,4053.13583,0,hectares,3.53,6539,0,0.378,0.465,0.35
+CR,CRI,Costa Rica,CRC ,503.49683,0,hectares,3.21,19259,0,0.591,0.439,0.3
+CV,CPV,Cabo Verde,CVE ,97.86315,0,hectares,3.5,4475,0,0.476,0.378,0.21420000000000003
+CW,CUW,Curacao,XCG ,1.79,0,hectares,3.5,29798,1,0.691,0.487,0.22
+CY,CYP,Cyprus,€,0.88497,1,hectares,2.75,40298,0,0.647,0.534,0.125
+CZ,CZE,Czechia,Kč ,21.882,0,hectares,2.4,24184,0,0.594,0.498,0.21
+DE,DEU,Germany,€,0.88497,0,hectares,2.05,45845,0,0.802,0.502,0.3006
+DJ,DJI,Djibouti,DJF ,177.721,0,hectares,5.89,5483,0,0.456,0.167,0.25
+DK,DNK,Denmark,DKK ,6.62183,0,hectares,3.5,85381,0,0.925,0.518,0.22
+DM,DMA,Dominica,XCD ,2.7,1,acres,3.5,13728,1,0.49,0.47,0.25
+DO,DOM,Dominican Republic,DOP ,61.98657,0,hectares,3.09,9032,0,0.385,0.454,0.27
+DZ,DZA,Algeria,DZD ,131.60593,0,hectares,4.94,6367,0,0.326,0.253,0.26
+EC,ECU,Ecuador,$,1,0,hectares,3.78,8867,0,0.425,0.475,0.25
+EE,EST,Estonia,€,0.88497,0,hectares,2.3,24101,0,0.661,0.506,0.22
+EG,EGY,Egypt,EGP ,49.22776,0,hectares,4.13,2103,0,0.154,0.284,0.225
+ES,ESP,Spain,€,0.88497,0,hectares,2.69,35661,0,0.645,0.45,0.25
+ET,ETH,Ethiopia,ETB ,82.60134,0,hectares,4.73,2668,0,0.372,0.405,0.3
+FI,FIN,Finland,€,0.88497,0,hectares,2.07,43275,0,0.852,0.463,0.2
+FJ,FJI,Fiji,FJD ,2.29903,1,hectares,4.57,5777,0,0.406,0.396,0.25
+FM,FSM,Micronesia,$,1,0,hectares,3.5,6861,0,0.968,0.39,0.3
+FO,FRO,Faroe Islands,DKK ,6.62183,0,hectares,3.5,99408,1,0.946,0.457,0.18
+FR,FRA,France,€,0.88497,0,hectares,2.22,42240,0,0.766,0.429,0.3613
+GA,GAB,Gabon,XAF ,581.92848,0,hectares,4.1,8241,0,0.409,0.26,0.3
+GB,GBR,United Kingdom,£,0.75947,1,acres,2.27,47957,0,0.892,0.485,0.25
+GD,GRD,Grenada,XCD ,2.7,1,acres,3.5,12092,0,0.571,0.462,0.28
+GE,GEO,Georgia,GEL ,2.74264,0,hectares,3.42,4409,0,0.338,0.449,0.15
+GH,GHA,Ghana,GHS ,12.55682,0,acres,3.83,2343,0,0.378,0.367,0.25
+GM,GMB,Gambia,GMD ,71.28745,0,hectares,8.07,4551,0,0.267,0.267,0.27
+GQ,GNQ,Equatorial Guinea,XAF ,581.92848,0,hectares,5.3,6734,0,0.41,0.349,0.25
+GR,GRC,Greece,€,0.88497,0,hectares,2.44,18242,0,0.595,0.414,0.22
+GT,GTM,Guatemala,GTQ ,7.68012,0,hectares,4.81,7919,0,0.434,0.401,0.25
+GW,GNB,Guinea-Bissau,XOF ,581.92848,0,hectares,6.81,3490,0,0.342,0.389,0.25
+GY,GUY,Guyana,GYD ,208.5,1,acres,3.5,3831,0,0.327,0.344,0.25
+HK,HKG,Hong Kong,HK$,7.79708,1,hectares,2.83,56409,1,0.707,0.491,0.165
+HN,HND,Honduras,HNL ,25.95267,0,hectares,3.87,6418,0,0.457,0.375,0.3
+HR,HRV,Croatia,€,0.88497,0,hectares,2.8,23768,0,0.532,0.427,0.18
+HT,HTI,Haiti,HTG ,130.62641,0,hectares,4.29,3071,0,0.86,0.376,0.3
+HU,HUN,Hungary,HUF ,353.14,0,hectares,2.6,12997,0,0.52,0.495,0.09
+ID,IDN,Indonesia,IDR ,16477.86518,1,hectares,3.86,3250,0,0.287,0.498,0.22
+IE,IRL,Ireland,€,0.88497,1,acres,2.83,52657,0,0.848,0.507,0.125
+IL,ISR,Israel,₪,3.45189,0,hectares,3.14,51655,0,1.01,0.46,0.23
+IN,IND,India,₹,87.15845,1,acres,4.38,2586,0,0.229,0.404,0.3
+IQ,IRQ,Iraq,IQD ,1300,0,hectares,6.35,11388,0,0.379,0.225,0.15
+IS,ISL,Iceland,ISK ,128.44149,0,hectares,3.5,108628,0,1.178,0.596,0.2
+IT,ITA,Italy,€,0.88497,0,hectares,2.4,35074,0,0.69,0.408,0.2781
+JM,JAM,Jamaica,JMD ,159.09643,1,acres,3.18,11874,0,0.601,0.55,0.25
+JO,JOR,Jordan,JOD ,0.71,0,hectares,4.72,11901,0,0.423,0.233,0.2
+JP,JPN,Japan,¥,149.65793,1,hectares,2.33,27686,0,0.649,0.549,0.2974
+KE,KEN,Kenya,KSh ,129.30257,1,acres,3.75,1764,0,0.337,0.406,0.3
+KG,KGZ,Kyrgyzstan,KGS ,87.35983,0,hectares,4.05,4031,0,0.334,0.377,0.1
+KH,KHM,Cambodia,KHR ,4013.4331,0,hectares,4.61,4635,1,0.336,0.579,0.2
+KI,KIR,Kiribati,A$,1.552,1,hectares,5.9,14820,0,0.718,0.374,0.3
+KM,COM,Comoros,KMF ,435.37619,0,hectares,5.37,7255,0,0.48,0.339,0.5
+KN,KNA,Saint Kitts and Nevis,XCD ,2.7,1,acres,3.5,30637,1,0.684,0.465,0.33
+KR,KOR,South Korea,₩,1422.44083,0,hectares,2.34,31645,0,0.574,0.562,0.264
+KW,KWT,Kuwait,KWD ,0.30645,0,hectares,3.5,39583,1,0.572,0.589,0.15
+KY,CYM,Cayman Islands,KYD ,0.83333,1,hectares,3.5,131096,1,1.114,0.478,0.0
+KZ,KAZ,Kazakhstan,KZT ,521.035,0,hectares,3.44,6070,0,0.332,0.457,0.2
+LA,LAO,Laos,LAK ,20444.13665,0,hectares,4.7,2813,0,0.223,0.458,0.2
+LB,LBN,Lebanon,LBP ,89500,0,hectares,3.5,6547,0,0.526,0.424,0.17
+LC,LCA,Saint Lucia,XCD ,2.7,1,acres,2.89,10968,0,0.514,0.512,0.3
+LI,LIE,Liechtenstein,CHF ,0.83135,0,hectares,2.26,174148,1,0.6,0.489,0.125
+LK,LKA,Sri Lanka,LKR ,300.85196,1,acres,3.5,3524,0,0.293,0.365,0.3
+LR,LBR,Liberia,LRD ,191.30667,0,acres,4.58,1155,0,0.15,0.453,0.25
+LS,LSO,Lesotho,LSL ,17.88875,1,hectares,3.73,1906,0,0.329,0.315,0.25
+LT,LTU,Lithuania,€,0.88497,0,hectares,2.32,21968,0,0.58,0.502,0.16
+LU,LUX,Luxembourg,€,0.88497,0,hectares,2.41,88113,0,0.941,0.485,0.23870000000000002
+LV,LVA,Latvia,€,0.88497,0,hectares,2.26,18448,0,0.57,0.48,0.2
+LY,LBY,Libya,LYD ,5.30257,0,hectares,3.5,7318,1,0.347,0.285,0.2
+MA,MAR,Morocco,MAD ,9.35028,0,hectares,4.58,7052,0,0.42,0.299,0.34
+MC,MCO,Monaco,€,0.88497,0,hectares,2.13,232832,1,0.6,0.492,0.25
+MD,MDA,Moldova,MDL ,17.37785,0,hectares,2.89,6298,0,0.431,0.573,0.12
+ME,MNE,Montenegro,€,0.88497,0,hectares,3.29,10601,0,0.417,0.411,0.15
+MG,MDG,Madagascar,MGA ,4529.75125,0,hectares,4.5,1334,0,0.305,0.506,0.2
+MH,MHL,Marshall Islands,$,1,0,hectares,3.5,14553,0,0.942,0.377,0.25
+MK,MKD,North Macedonia,MKD ,54.65497,0,hectares,3.45,8703,0,0.374,0.38,0.1
+ML,MLI,Mali,XOF ,581.92848,0,hectares,5.81,3162,0,0.341,0.353,0.3
+MN,MNG,Mongolia,MNT ,3545.14357,0,hectares,3.63,6482,0,0.342,0.387,0.25
+MO,MAC,Macao,MOP ,8.02981,1,hectares,3.07,80898,1,0.554,0.572,0.12
+MT,MLT,Malta,€,0.88497,1,hectares,2.85,46015,0,0.663,0.541,0.35
+MU,MUS,Mauritius,MUR ,45.99697,1,hectares,3.48,7983,0,0.391,0.472,0.15
+MV,MDV,Maldives,MVR ,15.41568,0,hectares,5.4,17975,0,0.51,0.491,0.15
+MX,MEX,Mexico,MX$,19.23751,0,hectares,3.75,12499,0,0.537,0.455,0.3
+MY,MYS,Malaysia,MYR ,4.28442,1,hectares,4.56,18521,0,0.316,0.501,0.24
+MZ,MOZ,Mozambique,MZN ,63.905,1,hectares,4.52,1128,0,0.389,0.41,0.32
+NA,NAM,Namibia,NAD ,17.88873,1,hectares,4.24,4649,0,0.407,0.301,0.3
+NC,NCL,New Caledonia,XPF ,105.86443,0,hectares,3.5,35850,1,0.6,0.395,0.3
+NE,NER,Niger,XOF ,581.92848,0,hectares,5.92,2393,0,0.35,0.427,0.3
+NG,NGA,Nigeria,₦,1518.38095,0,hectares,4.66,1028,0,0.15,0.476,0.3
+NI,NIC,Nicaragua,NIO ,36.6243,0,hectares,4.92,6501,0,0.342,0.45,0.3
+NL,NLD,The Netherlands,€,0.88497,0,hectares,2.23,56467,0,0.844,0.55,0.258
+NO,NOR,Norway,NOK ,10.39583,0,hectares,2.22,68167,0,0.909,0.526,0.22
+NP,NPL,Nepal,NPR ,139.11544,1,hectares,4.25,3613,0,0.244,0.253,0.25
+NR,NRU,Nauru,A$,1.552,1,hectares,3.5,9786,0,1.026,0.358,0.25
+NZ,NZL,New Zealand,NZ$,1.72011,1,hectares,2.6,45128,1,0.856,0.548,0.28
+OM,OMN,Oman,OMR ,0.3845,0,hectares,8.02,56055,1,0.473,0.501,0.15
+PA,PAN,Panama,PAB ,1,0,hectares,3.64,13270,0,0.452,0.459,0.25
+PE,PER,Peru,PEN ,3.56706,0,hectares,3.46,8253,0,0.515,0.528,0.295
+PF,PYF,French Polynesia,XPF ,105.86443,0,hectares,3.5,29876,1,0.6,0.377,0.25
+PG,PNG,Papua New Guinea,PGK ,4.12272,1,hectares,5.43,4004,0,0.587,0.339,0.3
+PH,PHL,Philippines,₱,57.5051,0,hectares,4.23,4391,0,0.332,0.437,0.25
+PK,PAK,Pakistan,PKR ,281.143,1,acres,6.8,3088,0,0.242,0.316,0.29
+PL,POL,Poland,zł ,3.76054,0,hectares,2.81,24828,0,0.524,0.484,0.19
+PR,PRI,Puerto Rico,$,1,0,hectares,2.67,37960,1,0.778,0.357,0.375
+PT,PRT,Portugal,€,0.88497,0,hectares,2.66,23488,0,0.604,0.476,0.305
+PW,PLW,Palau,$,1,0,hectares,3.5,24390,1,0.866,0.468,0.25
+PY,PRY,Paraguay,PYG ,7545.44676,0,hectares,3.87,8733,0,0.348,0.479,0.1
+QA,QAT,Qatar,QAR ,3.64,0,hectares,4.67,83698,0,0.562,0.739,0.1
+RO,ROU,Romania,RON ,4.47053,0,hectares,2.88,16537,0,0.443,0.407,0.16
+RS,SRB,Serbia,RSD ,103.9754,0,hectares,2.85,11732,0,0.45,0.471,0.15
+RU,RUS,Russia,RUB ,83.6525,0,hectares,2.58,13337,0,0.354,0.496,0.25
+RW,RWA,Rwanda,RWF ,1428.47828,0,hectares,4.28,1761,0,0.27,0.356,0.28
+SA,SAU,Saudi Arabia,SAR ,3.75,0,hectares,3.5,42195,1,0.466,0.482,0.2
+SB,SLB,Solomon Islands,SBD ,8.32684,1,hectares,3.5,3903,0,0.748,0.527,0.3
+SC,SYC,Seychelles,SCR ,14.72546,1,hectares,3.78,18704,0,0.542,0.457,0.25
+SE,SWE,Sweden,SEK ,9.82071,0,hectares,3.5,73579,0,0.87,0.491,0.20600000000000002
+SG,SGP,Singapore,S$,1.30745,1,hectares,2.95,102025,1,0.605,0.598,0.17
+SI,SVN,Slovenia,€,0.88497,0,hectares,2.47,33324,0,0.631,0.477,0.22
+SK,SVK,Slovakia,€,0.88497,0,hectares,2.8,17222,0,0.579,0.483,0.24
+SN,SEN,Senegal,XOF ,581.92848,0,hectares,8.66,6873,0,0.363,0.315,0.3
+SR,SUR,Suriname,SRD ,37.26018,1,hectares,3.86,7808,0,0.323,0.37,0.36
+ST,STP,Sao Tome and Principe,STN ,21.74505,0,hectares,4.06,6710,0,0.638,0.133,0.25
+SV,SLV,El Salvador,$,1,0,hectares,3.92,8272,0,0.409,0.454,0.3
+SX,SXM,Sint Maarten,XCG ,1.79,0,hectares,2.58,38957,1,0.763,0.486,0.345
+SZ,SWZ,Eswatini,SZL ,17.88892,1,hectares,4.04,2025,0,0.341,0.226,0.25
+TC,TCA,Turks and Caicos Islands,$,1,1,hectares,2.37,32564,1,0.969,0.479,0.0
+TD,TCD,Chad,XAF ,581.92848,0,hectares,5.97,3357,0,0.354,0.318,0.35
+TG,TGO,Togo,XOF ,581.92848,0,hectares,4.35,2469,0,0.339,0.338,0.27
+TH,THA,Thailand,THB ,32.88281,1,hectares,2.84,5950,0,0.307,0.566,0.2
+TJ,TJK,Tajikistan,TJS ,10.01771,0,hectares,5.99,5476,0,0.276,0.228,0.18
+TL,TLS,Timor Leste,$,1,1,hectares,5.27,2105,0,0.286,0.441,0.1
+TN,TUN,Tunisia,TND ,2.99737,0,hectares,3.89,6707,0,0.304,0.293,0.2
+TO,TON,Tonga,TOP ,2.41053,1,hectares,5.3,18789,0,0.742,0.318,0.25
+TR,TUR,Turkey,₺,39.45481,0,hectares,4.07,20144,0,0.411,0.393,0.25
+TT,TTO,Trinidad and Tobago,TTD ,6.74885,1,acres,3.21,8616,0,0.508,0.461,0.3
+TV,TUV,Tuvalu,A$,1.552,1,hectares,6.05,18579,0,1.019,0.382,0.25
+TZ,TZA,Tanzania,TZS ,2597.90042,1,acres,4.85,1834,0,0.294,0.475,0.3
+UA,UKR,Ukraine,₴,41.68907,0,hectares,2.53,4672,0,0.31,0.492,0.18
+UG,UGA,Uganda,UGX ,3602.98994,1,acres,4.87,2093,0,0.353,0.443,0.3
+US,USA,United States,$,1,0,acres,2.49,77941,0,1.0,0.49,0.2557
+UY,URY,Uruguay,UYU ,41.19098,0,hectares,3.02,23171,0,0.658,0.493,0.25
+UZ,UZB,Uzbekistan,UZS ,12579.39435,0,hectares,5.22,10962,0,0.292,0.377,0.15
+VC,VCT,Saint Vincent and the Grenadines,XCD ,2.7,1,acres,3.5,14656,1,0.529,0.441,0.28
+VN,VNM,Vietnam,₫,24164.88583,0,hectares,3.44,5757,0,0.289,0.553,0.2
+VU,VUT,Vanuatu,VUV ,120.325,0,hectares,5.08,10041,0,0.881,0.342,0.0
+WS,WSM,Samoa,WST ,2.7915,1,hectares,6.6,15089,0,0.628,0.25,0.27
+XK,XKX,Kosovo,€,0.88497,0,hectares,3.5,6499,0,0.409,0.456,0.1
+ZA,ZAF,South Africa,R,17.88875,1,hectares,3.36,4019,0,0.42,0.279,0.27
+ZM,ZMB,Zambia,ZMW ,25.27569,1,acres,5.0,1163,0,0.319,0.344,0.3
+ZW,ZWE,Zimbabwe,ZWG ,26.59619,1,hectares,4.02,2822,0,0.53,0.367,0.2575
