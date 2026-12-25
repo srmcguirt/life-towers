@@ -242,6 +242,8 @@ pub enum Refusal {
     NotNow,
     /// The holding company needs this much and has that much.
     Short { need: Money, have: Money },
+    /// Investors want to see that the player has their part.
+    Unproven { need: Money, have: Money },
     SamePlan { days: u32 },
     /// The bank wants more income before it lends enough to pay off the last loan.
     NotEnoughIncome { short: Money },
@@ -268,6 +270,10 @@ impl std::fmt::Display for Refusal {
         match self {
             Refusal::NotNow => write!(f, "that is not possible at this stage"),
             Refusal::Short { need, have } => write!(f, "your holding company needs {} and has {}", money(*need), money(*have)),
+            Refusal::Unproven { need, have } => {
+                let near = |m: Money| money((m + 50_000) / 100_000 * 100_000);
+                write!(f, "investors want to see your part first, about {}, and you have {}", near(*need), near(*have))
+            }
             Refusal::SamePlan { days } => write!(f, "the council will not look at the same plan for another {days} days; change it or wait"),
             Refusal::NotEnoughIncome { short } => write!(f, "a long-term loan would fall {} short of paying off the loan", money(*short)),
             Refusal::BankSaysNo { worth, owed } => write!(f, "the bank will not wait: it is owed {} on a project worth {}", money(*owed), money(*worth)),
@@ -284,6 +290,16 @@ impl std::fmt::Display for Refusal {
 }
 
 type Outcome = Result<(), Refusal>;
+
+/// The player's part in games from before investors looked at a record. It was the same for everybody.
+fn a_fifth() -> f64 {
+    0.2
+}
+
+/// All the attention a place needs.
+fn full() -> f64 {
+    1.0
+}
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Venture {
@@ -352,6 +368,19 @@ pub struct Venture {
     pub home_level: f64,
     /// Taken off the price of the homes to sell them faster.
     pub home_cut: f64,
+    /// The least part of the owners' money that investors ask the player to bring. It follows the
+    /// player's record ([`super::Holding`]) until the loan is signed.
+    #[serde(default = "a_fifth")]
+    pub asked: f64,
+    /// The part the player would rather bring, if that is more.
+    #[serde(default)]
+    offered: f64,
+    /// Who looks after the shops, from the list in the site's settings. Without one it is the player.
+    #[serde(default)]
+    pub manager: Option<usize>,
+    /// How much of the attention it needs the place gets from the player, from 0 to 1.
+    #[serde(default = "full")]
+    pub(super) care: f64,
     /// The most the player wants to borrow, as a share of the cost.
     pub borrow_share: f64,
     /// Share of the cost the owners put aside when the loan is signed, for bad times.
@@ -440,6 +469,10 @@ impl Venture {
             swing: 0.0,
             home_level: 1.0,
             home_cut: 0.0,
+            asked: site.player.asks(0),
+            offered: 0.0,
+            manager: None,
+            care: 1.0,
             borrow_share: 1.0,
             reserve_share: 0.0,
             reserve_full: 0,
@@ -486,7 +519,7 @@ impl Venture {
         match self.stage {
             Stage::Planning | Stage::Refused | Stage::Sold | Stage::Lost => 0,
             s if s <= Stage::Closing => self.still_to_pay(),
-            _ => part(self.still_promised(), self.site.player.share),
+            _ => part(self.still_promised(), self.share()),
         }
     }
 
@@ -535,7 +568,7 @@ impl Venture {
         // Investors join once the council has approved the plan. Until then it is all the player's.
         let joined = self.stage >= Stage::Design;
         let all = self.you.paid_in + self.investors.paid_in + amount;
-        let aim = if joined { part(all, self.site.player.share) - self.you.paid_in } else { amount };
+        let aim = if joined { part(all, self.share()) - self.you.paid_in } else { amount };
         let mine = aim.clamp(0, amount).min(self.balance(Account::Holding).max(0));
         for (from, sum) in [(Account::Holding, mine), (Account::Investors, amount - mine)] {
             self.pay(from, Account::Project, sum);
@@ -700,7 +733,7 @@ impl Venture {
             return Err(Refusal::NotNow);
         }
         let cost = usd(self.site.pursuit.early_plaza);
-        self.holding_can_pay(part(cost, self.site.player.share))?;
+        self.holding_can_pay(part(cost, self.share()))?;
         self.pursuit += cost;
         self.promised = self.promised.map(|p| p + cost);
         self.bill(cost, Account::Builders);
@@ -729,6 +762,29 @@ impl Venture {
         }
         self.borrow_share = share.clamp(0.3, 1.0);
         Ok(())
+    }
+
+    /// The player's part of the money the owners bring.
+    pub fn share(&self) -> f64 {
+        self.asked.max(self.offered)
+    }
+
+    /// Bring this part of the owners' money, and own that much of the project. Investors do not take less than they ask for.
+    pub fn bring(&mut self, share: f64) -> Outcome {
+        if self.stage > Stage::Ready {
+            return Err(Refusal::NotNow);
+        }
+        self.offered = share.clamp(0.0, self.site.player.most);
+        Ok(())
+    }
+
+    /// Has the first building loan been paid off, with nobody hurt?
+    pub fn proven(&self) -> bool {
+        match self.stage {
+            Stage::Open => self.loan.permanent || self.loan.owed == 0,
+            Stage::Sold => self.investors.received >= self.investors.paid_in,
+            _ => false,
+        }
     }
 
     /// How much less of a property's price banks lend in bad times.
@@ -764,7 +820,7 @@ impl Venture {
 
     /// Capital still to come from the player once that loan is signed.
     pub fn still_to_pay(&self) -> Money {
-        (part(self.equity(), self.site.player.share) - self.you.paid_in).max(0)
+        (part(self.equity(), self.share()) - self.you.paid_in).max(0)
     }
 
     /// Everything the owners have to bring if the loan is signed today.
@@ -789,7 +845,7 @@ impl Venture {
             return (0.0, 0.0);
         }
         let empty = (self.shops.bays - self.shops.let_bays) as f64 * s.shops.bay * s.site.tax_per_empty_shop;
-        let shops = dollars(self.shops.rent) * 365.0 * (1.0 - s.player.management_fee) - empty;
+        let shops = dollars(self.shops.rent) * 365.0 * (1.0 - self.manager_fee() - self.wasted()) - empty;
         let flats = self.flats_let * self.flat_rent() * 12.0 * (1.0 - s.flats.running);
         (shops, flats)
     }
@@ -800,7 +856,7 @@ impl Venture {
     }
 
     /// Monthly rent of a flat.
-    fn flat_rent(&self) -> f64 {
+    pub(super) fn flat_rent(&self) -> f64 {
         self.site.flats.rent * self.rent_level() * (self.site.swings.flat_rent * self.swing).exp()
     }
 
@@ -958,7 +1014,7 @@ impl Venture {
     /// How the owners would split a call for this much: the player first, then the investors.
     fn split(&self, amount: Money) -> (Money, Money) {
         let all = self.you.paid_in + self.investors.paid_in + amount;
-        let mine = (part(all, self.site.player.share) - self.you.paid_in).clamp(0, amount);
+        let mine = (part(all, self.share()) - self.you.paid_in).clamp(0, amount);
         (mine, amount - mine)
     }
 
@@ -1480,7 +1536,7 @@ impl Venture {
         let w = &self.site.swings;
         let (pace, most) = if self.plan.local_first { (0.020, 0.45) } else { (0.035, 0.65) };
         let pace = if self.helps(Who::Center) { pace * (1.0 + self.site.partners.center.signing) } else { pace };
-        prelet += pace * self.haste() * self.warmth() * (w.signing * self.swing).exp() * (1.0 - prelet / most).max(0.0) * 1.5;
+        prelet += pace * self.pace() * self.warmth() * (w.signing * self.swing).exp() * (1.0 - prelet / most).max(0.0) * 1.5;
         // In bad times some who signed go under or change their minds before they move in.
         prelet * (1.0 - w.walk_away * (-self.swing).max(0.0))
     }
@@ -1500,6 +1556,7 @@ impl Venture {
                 aim += 8.0 - 25.0 * (empty - 0.15).max(0.0) - self.nuisance;
                 aim -= if self.addition.is_some() { self.site.more.noise } else { 0.0 };
                 aim += if self.day < self.market { self.site.more.market_support } else { 0.0 };
+                aim -= self.site.managers.untidy * (1.0 - self.care);
             }
             _ => {}
         }
@@ -1745,14 +1802,16 @@ impl Venture {
         self.pay(Account::Customers, Account::Project, rents.max(0));
         // In a bad month the shops cost more than they bring in.
         self.bill((-rents).max(0), Account::Bills);
-        let fee = part(rents.max(0), s.player.management_fee);
-        self.bill(fee, Account::Management);
+        let fee = part(rents.max(0), self.manager_fee());
+        self.bill(fee, if self.manager.is_some() { Account::Bills } else { Account::Management });
+        let wasted = part(rents.max(0), self.wasted());
+        self.bill(wasted, Account::Bills);
         self.bill(usd(empty), Account::Bills);
         self.staff_costs();
         // Buildings wear out on paper, 39 years for shops and 27.5 for flats, which lowers the tax.
         let b = &self.budget;
         let wear = dollars(b.shops + b.school) / 39.0 + dollars(b.flats) / 27.5;
-        self.taxable += (dollars(rents - fee) - empty - wear / 12.0) * self.owned();
+        self.taxable += (dollars(rents - fee - wasted) - empty - wear / 12.0) * self.owned();
         (self.shops_net, self.flats_net) = (0, 0);
 
         if self.loan.permanent {

@@ -354,7 +354,7 @@ mod tests {
         let (mut holding, mut village) = Holding::begin(site, 5);
         holding.list_lots(&village, vec![lot()]);
         let bought = holding.on_lot(&village, &lot()).unwrap();
-        holding.start(&mut village, bought);
+        holding.start(&mut village, bought).unwrap();
         let ground = village.venture.site.lot.clone().unwrap();
         let data = CityData::named(&site.city).unwrap();
         let flat = Flat { middle: data.middle, at: ground.at };

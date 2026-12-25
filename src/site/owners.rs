@@ -263,8 +263,11 @@ impl Village {
         crate::world::cents(dollars(m) / one)
     }
 
-    /// People waiting for the player's answer. A letting agent answers those who came by themselves.
+    /// People waiting for the player's answer. A letting agent answers those who came by themselves, and a manager everybody.
     pub fn waiting(&self) -> usize {
+        if self.venture.manager.is_some() {
+            return 0;
+        }
         self.owners.as_ref().map_or(0, |o| o.people.len()) + if self.world.letting_agent { 0 } else { self.world.applicants.len() }
     }
 

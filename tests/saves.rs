@@ -1,7 +1,11 @@
 //! A saved game goes on as if it had never been put away, and games of older versions still open.
 
+use std::fs::File;
+use std::io::{BufRead, BufReader};
+
+use flate2::read::GzDecoder;
 use life_towers::city::{CityData, Lot, LotUse};
-use life_towers::site::saved::{self, Card};
+use life_towers::site::saved::{self, Card, Game};
 use life_towers::site::{Deal, Holding, Plan, Site, Stage, Village, Who, Work};
 use life_towers::{Answer, Fit, Sector};
 use rayon::prelude::*;
@@ -22,7 +26,13 @@ fn play(h: &mut Holding, here: &mut Village) {
         h.go(here, number);
         let v = &mut here.venture;
         match v.stage {
-            Stage::Planning | Stage::Refused => drop(v.submit()),
+            Stage::Planning | Stage::Refused => {
+                // The player wants to own more of one place than investors ask for.
+                if number == 1 {
+                    v.bring(0.3).unwrap();
+                }
+                let _ = v.submit();
+            }
             Stage::Ready => drop(v.close_loan()),
             Stage::Open => {
                 let _ = v.refinance();
@@ -37,6 +47,10 @@ fn play(h: &mut Holding, here: &mut Village) {
             let _ = v.rescue();
         }
         let day = v.day;
+        // Somebody looks after one place from the first day, and after another once there are too many.
+        if number == 3 || number == 1 && v.opened.is_some_and(|d| day > d + 700) {
+            let _ = here.hire(Some(number as usize / 2));
+        }
         let _ = here.hold_classes();
         if day % 90 == 0
             && let Some(empty) = here.shops().into_iter().find(|&s| here.world.lettable(s))
@@ -76,14 +90,16 @@ fn lots(data: &CityData, at: [f64; 2]) -> Vec<Lot> {
 }
 
 /// Six projects: the school, the lot next door, and an empty lot for homes and one for shops in each of
-/// two cities, unless somebody else is quicker.
+/// two cities, unless somebody else is quicker or the player does not have their part of the money.
 fn six(seed: u64) -> (Holding, Village) {
     let (mut h, mut here) = Holding::begin(Site::deep_creek(), seed);
     let home = h.city(&here).data;
     h.list_lots(&here, lots(home, home.local(Site::deep_creek().at)));
     days(&mut h, &mut here, 700);
+    // People here think well of the player, so investors ask for less than from somebody new.
+    here.venture.partners.trust = [80.0; 5];
     let next_door = h.offers(&here).remove(0);
-    h.start(&mut here, next_door);
+    h.start(&mut here, next_door).unwrap();
     let other = ["auckland-nz", "leland-nc"][seed as usize % 2];
     h.open(&here, other, || {
         let there = CityData::named(other).unwrap();
@@ -93,8 +109,9 @@ fn six(seed: u64) -> (Holding, Village) {
         for i in 0..2 {
             days(&mut h, &mut here, 50);
             let lot = h.city_named(city).unwrap().lots[i].clone();
-            if let Ok(site) = h.on_lot_in(city, &here, &lot) {
-                h.start(&mut here, site);
+            if let Ok(site) = h.on_lot_in(city, &here, &lot)
+                && h.start(&mut here, site).is_ok()
+            {
                 here.venture.revise(Plan { townhomes: 99, ..Plan::default() }).unwrap();
             }
         }
@@ -145,16 +162,33 @@ fn the_list_reads_only_the_card() {
     assert_eq!(saved::card(&zipped[..]).unwrap(), card());
 }
 
+/// The games in `tests/saves/`, and the format each is in.
+fn examples() -> Vec<(u64, Game)> {
+    let files = std::fs::read_dir("tests/saves").unwrap().map(|f| f.unwrap().path());
+    files
+        .map(|path| {
+            let open = || File::open(&path).unwrap();
+            saved::card(open()).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+            let mut head = String::new();
+            BufReader::new(GzDecoder::new(open())).read_line(&mut head).unwrap();
+            let head: serde_json::Value = serde_json::from_str(&head).unwrap();
+            (head["format"].as_u64().unwrap(), saved::read(open()).unwrap_or_else(|e| panic!("{}: {e}", path.display())))
+        })
+        .collect()
+}
+
 /// If this fails, a change has made everybody's saved games useless. See `src/site/saved.rs` for how to
 /// add something without doing that. Never write the old files again.
 #[test]
 fn games_of_older_versions_still_open_and_go_on() {
-    let mut seen = 0;
-    for file in std::fs::read_dir("tests/saves").unwrap() {
-        let path = file.unwrap().path();
-        let open = || std::fs::File::open(&path).unwrap();
-        saved::card(open()).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-        let mut game = saved::read(open()).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    let all = examples();
+    assert!(!all.is_empty());
+    for (format, mut game) in all {
+        for v in game.holding.projects(&game.here).into_iter().filter(|_| format == 1) {
+            // Everybody brought the same part then, and nobody was short of time.
+            let p = &v.venture;
+            assert!(p.share() == p.site.player.share && p.manager.is_none() && p.wasted() == 0.0);
+        }
         for _ in 0..400 {
             assert_eq!(game.holding.imbalance(&game.here), 0);
             for v in game.holding.projects(&game.here) {
@@ -162,12 +196,10 @@ fn games_of_older_versions_still_open_and_go_on() {
             }
             days(&mut game.holding, &mut game.here, 1);
         }
-        seen += 1;
     }
-    assert!(seen > 0);
 }
 
-const RARE: usize = 12;
+const RARE: usize = 16;
 
 /// What a project seldom has to remember. Add what is new here before making examples.
 fn rare(v: &Village) -> [bool; RARE] {
@@ -187,16 +219,28 @@ fn rare(v: &Village) -> [bool; RARE] {
         // The first tenants are about to move in.
         p.opened.is_some_and(|d| p.day < d + 2),
         p.site.city != Site::deep_creek().city,
+        p.manager.is_some(),
+        // The player has too little time for it.
+        p.wasted() > 0.0,
+        // Investors ask for less than from somebody new, and the player brings more than they ask for.
+        p.asked < p.site.player.share,
+        p.share() > p.asked,
     ]
 }
 
-/// Writes games of today to `target/` that have all of that between them. Put them in `tests/saves/`
-/// when a game has something new to remember:
+/// What none of a game's projects has either.
+fn without(mut missing: [bool; RARE], h: &Holding, here: &Village) -> [bool; RARE] {
+    h.projects(here).iter().for_each(|v| missing.iter_mut().zip(rare(v)).for_each(|(m, has)| *m &= !has));
+    missing
+}
+
+/// Writes games of today to `target/` with what the ones in `tests/saves/` do not have yet. Put them
+/// there when a game has something new to remember:
 /// `cargo test --release --test saves -- --ignored`
 #[test]
 #[ignore = "only to make new examples"]
 fn write_examples() {
-    let mut missing = [true; RARE];
+    let mut missing = examples().iter().fold([true; RARE], |missing, (_, g)| without(missing, &g.holding, &g.here));
     for number in 1.. {
         // Odd numbers have the smaller of the two other cities, which keeps the files small.
         let games = (0..120).into_par_iter().map(|n| {
@@ -204,8 +248,7 @@ fn write_examples() {
             let mut best = (0, missing, Vec::new());
             for _ in 0..1000 {
                 days(&mut h, &mut here, 1);
-                let mut left = missing;
-                h.projects(&here).iter().for_each(|v| left.iter_mut().zip(rare(v)).for_each(|(l, has)| *l &= !has));
+                let left = without(missing, &h, &here);
                 let new = missing.iter().filter(|m| **m).count() - left.iter().filter(|l| **l).count();
                 if new > best.0 {
                     best = (new, left, text(&h, &here));

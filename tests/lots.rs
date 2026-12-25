@@ -186,7 +186,7 @@ fn three(seed: u64) -> (Holding, Village) {
     h.list_lots(&here, lots.clone());
     for l in lots {
         let site = h.on_lot(&here, &l).unwrap();
-        h.start(&mut here, site);
+        h.start(&mut here, site).unwrap();
         assert_eq!(h.on_lot(&here, &h.city(&here).lots.iter().find(|o| o.id == l.id).unwrap().clone()).err(), Some(No::Taken));
     }
     (h, here)
@@ -301,7 +301,7 @@ fn a_project_abroad_runs_beside_the_first() {
     (l.at, l.zone) = (CityData::named(abroad).unwrap().zones[0].at, 0);
     h.open(&here, abroad, || vec![l.clone()]);
     let site = h.on_lot_in(abroad, &here, &l).unwrap();
-    h.start(&mut here, site);
+    h.start(&mut here, site).unwrap();
     assert_eq!((here.venture.site.city.as_str(), h.city(&here).free_lots().count()), (abroad, 0));
     for day in 0..6 * 365 {
         round(&mut h, &mut here);

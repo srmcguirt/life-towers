@@ -2,7 +2,8 @@
 //!
 //!   cargo run --release                           (the title screen)
 //!   cargo run --release -- --seed 5               (straight to the old school site in Deep Creek, Virginia)
-//!   cargo run --release -- --until open           (the same, some years later)
+//!   cargo run --release -- --small                (to the empty lot next to it, with less money)
+//!   cargo run --release -- --until open           (the old school, some years later)
 //!   cargo run --release -- --start 1              (office towers: a career from the first kind of place)
 //!   cargo run --release -- --free                 (one city, no career)
 //!   cargo run --release -- --config my.toml --warmup 300 --layer rent
@@ -33,6 +34,7 @@ fn main() {
             "--site" => {}
             "--map" => site.map = Some(value("--map")),
             "--until" => site.until = Some(value("--until")),
+            "--small" => site.small = true,
             "--second" => site.second = true,
             "--open" => site.tab = gui::real::Tab::from_name(&value("--open")),
             "--color" => site.layer = gui::real::Layer::from_name(&value("--color")),
@@ -102,7 +104,7 @@ fn main() {
                 }
             }
             "-h" | "--help" => {
-                println!("life-towers [--seed N] [--until loan|building|open|settled|trouble] [--second] [--keep-school] [--finished] [--open TAB] [--color rent|empty|homes|paths] [--place] [--menu SCREEN] [--city] [--in CITY] [--map FOLDER] [--lot ID] [--view EAST,NORTH,TURN,TILT,DISTANCE] [--warmup DAYS] [--art] [--screenshot FILE.png]\nlife-towers [--start 1-4] [--seed N] [--free] [--config FILE] [--sprites DIR] [--warmup TICKS] [--layer NAME] [--zoom POINTS] [--time HH:MM] [--speed MINUTES_PER_SECOND] [--buy TOWER,FLOOR] [--select TOWER,FLOOR,SUITE] [--paused] [--screenshot FILE.png]");
+                println!("life-towers [--seed N] [--small] [--until loan|building|open|settled|trouble] [--second] [--keep-school] [--finished] [--open TAB] [--color rent|empty|homes|paths] [--place] [--menu SCREEN] [--city] [--in CITY] [--map FOLDER] [--lot ID] [--view EAST,NORTH,TURN,TILT,DISTANCE] [--warmup DAYS] [--art] [--screenshot FILE.png]\nlife-towers [--start 1-4] [--seed N] [--free] [--config FILE] [--sprites DIR] [--warmup TICKS] [--layer NAME] [--zoom POINTS] [--time HH:MM] [--speed MINUTES_PER_SECOND] [--buy TOWER,FLOOR] [--select TOWER,FLOOR,SUITE] [--paused] [--screenshot FILE.png]");
                 return;
             }
             other => {
