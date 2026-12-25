@@ -4,7 +4,7 @@
 
 use bevy::math::Vec3;
 use life_towers::site::layout;
-use life_towers::site::map::{Point, SiteMap, inside};
+use life_towers::site::map::{Point, SiteMap, area, inside};
 
 use super::kit::{Kit, Mat, Tint, at};
 
@@ -35,6 +35,11 @@ const FOREST: Tint = [0.20, 0.38, 0.26];
 
 fn mix(a: Tint, b: Tint, t: f32) -> Tint {
     std::array::from_fn(|k| a[k] + t * (b[k] - a[k]))
+}
+
+/// From 0 to 1, slowly at both ends.
+fn smooth(t: f32) -> f32 {
+    t * t * (3.0 - 2.0 * t)
 }
 
 /// One square along a shore. In each corner of the small squares: the height of the ground, how far the
@@ -181,6 +186,25 @@ impl Terrain {
         let all = sheet.side * sheet.side;
         let known = map.ground.cells > 2;
 
+        let level_ground = lot.then(|| graded(map));
+        let edge: Vec<Point> = map.plot.iter().chain(map.plot.first()).copied().collect();
+        let reach = edge.iter().fold(0.0f32, |m, p| m.max(p[0].hypot(p[1]))) + GRADE;
+        let raw = |p: Point| {
+            let h = measured(map, p);
+            let Some(flat) = level_ground.as_ref().filter(|_| p[0].hypot(p[1]) < reach) else { return h };
+            let far = if inside(p, &map.plot) { 0.0 } else { (layout::along(p, &edge) / GRADE).min(1.0) };
+            let t = smooth(far);
+            flat(p) * (1.0 - t) + h * t
+        };
+        let mut road = vec![false; all];
+        for r in &map.roads {
+            if let Some(wide) = wide_road(&r.kind) {
+                for w in r.line.windows(2) {
+                    pieces(w[0], w[1], 40.0).for_each(|w| sheet.around(&w, wide + 1.5, |c, _| road[c] = true));
+                }
+            }
+        }
+
         // How far the nearest shore is, and how high the water is there.
         let (mut off, mut level) = (vec![f32::MAX; all], vec![f32::NAN; all]);
         let mut wet = vec![false; all];
@@ -199,6 +223,9 @@ impl Terrain {
         let boxes: Vec<[f32; 4]> = map.water.iter().map(|r| r.iter().fold([f32::MAX, f32::MAX, f32::MIN, f32::MIN], |b, p| [b[0].min(p[0]), b[1].min(p[1]), b[2].max(p[0]), b[3].max(p[1])])).collect();
         let in_water = |p: Point| map.water.iter().zip(&boxes).any(|(r, b)| p[0] >= b[0] && p[1] >= b[1] && p[0] <= b[2] && p[1] <= b[3] && inside(p, r));
         for (k, ring) in map.water.iter().enumerate() {
+            // A ditch between two rows of corners would be lost, so it is made as wide as a small square.
+            let around: f32 = (0..ring.len()).map(|k| { let (a, b) = (ring[k], ring[(k + 1) % ring.len()]); (b[0] - a[0]).hypot(b[1] - a[1]) }).sum();
+            let more = ((SMALL * 1.45 - 2.0 * area(ring).abs() / around.max(1.0)) / 2.0).max(0.0);
             for (n, &a) in ring.iter().enumerate() {
                 let b = ring[(n + 1) % ring.len()];
                 for w in pieces(a, b, 5.0) {
@@ -217,6 +244,7 @@ impl Terrain {
                     let way = if left { -1.0 } else { 1.0 } / 0.3;
                     let water = if map.water_in_ground { [0.0, 5.0, 10.0].map(|m| [x + dx * way * m, y + dy * way * m]).into_iter().filter(|&p| in_water(p)).map(|p| measured(map, p)).fold(measured(map, [x, y]), f32::min) } else { height_of(k) };
                     sheet.around(&w, NEAR, |c, d| {
+                        let d = if wet[c] || road[c] { d } else { d - more };
                         if d < off[c] {
                             off[c] = d;
                             if !wet[c] || map.water_in_ground {
@@ -233,20 +261,14 @@ impl Terrain {
             }
         }
 
-        let mut road = vec![false; all];
-        for r in &map.roads {
-            if let Some(wide) = wide_road(&r.kind) {
-                for w in r.line.windows(2) {
-                    pieces(w[0], w[1], 40.0).for_each(|w| sheet.around(&w, wide + 1.5, |c, _| road[c] = true));
-                }
-            }
-        }
         for s in &map.streams {
             for w in s.line.windows(2).flat_map(|w| pieces(w[0], w[1], 5.0)) {
-                let water = if known { measured(map, [(w[0][0] + w[1][0]) / 2.0, (w[0][1] + w[1][1]) / 2.0]) } else { -0.3 };
-                sheet.around(&w, NEAR, |c, d| {
+                let m = [(w[0][0] + w[1][0]) / 2.0, (w[0][1] + w[1][1]) / 2.0];
+                // Where the land is lowered for a lot, a stream beside it is lowered as well.
+                let water = if known { measured(map, m).min(raw(m)) } else { -0.3 };
+                sheet.around(&w, NEAR + s.wide / 2.0, |c, d| {
                     let d = d - s.wide / 2.0;
-                    if d < off[c] {
+                    if d < NEAR && d < off[c] {
                         off[c] = if road[c] { d.max(0.5) } else { d };
                         level[c] = water;
                     }
@@ -254,30 +276,21 @@ impl Terrain {
             }
         }
 
-        let level_ground = lot.then(|| graded(map));
-        let edge: Vec<Point> = map.plot.iter().chain(map.plot.first()).copied().collect();
-        let reach = edge.iter().fold(0.0f32, |m, p| m.max(p[0].hypot(p[1]))) + GRADE;
-        let raw = |p: Point| {
-            let h = measured(map, p);
-            let Some(flat) = level_ground.as_ref().filter(|_| p[0].hypot(p[1]) < reach) else { return h };
-            let far = if inside(p, &map.plot) { 0.0 } else { (layout::along(p, &edge) / GRADE).min(1.0) };
-            let t = far * far * (3.0 - 2.0 * far);
-            flat(p) * (1.0 - t) + h * t
-        };
         // Far from the shore, on a map with measured rivers, the ground is as high as their water.
         let level_at = |c: usize, p: Point| if level[c].is_nan() { measured(map, p) } else { level[c] };
         let ground = |c: usize, p: Point| -> f32 {
             let d = off[c];
-            let h = raw(p);
+            // Low ground far from any river stays dry too, or a tide would seem to have come in.
+            let h = if map.water_in_ground || !map.water_level.is_empty() { raw(p) } else { raw(p).max(RIVER + 0.15) };
             if d == f32::MAX {
-                // Low ground far from any river stays dry too, or a tide would seem to have come in.
-                return if map.water_in_ground || !map.water_level.is_empty() { h } else { h.max(RIVER + 0.15) };
+                return h;
             }
             let water = level_at(c, p);
             if d < 0.0 {
                 return water - (-d * 0.28).min(DEEP);
             }
-            let bank = h.max(water + DRY);
+            // Behind the bank the land may be lower than the water, and the bank slopes down to it.
+            let bank = h + (water + DRY - h).max(0.0) * (1.0 - smooth(((d - 4.0) / (NEAR - 4.0)).clamp(0.0, 1.0)));
             let t = if road[c] && d > 0.0 { 1.0 } else { (d / BANK).min(1.0) };
             water + (bank - water) * (1.0 - (1.0 - t) * (1.0 - t))
         };
@@ -472,7 +485,7 @@ impl Terrain {
             let t = (ring as f32 / 3.0).min(1.0);
             let h = self.height[of(k)];
             // Below the water as far as it goes.
-            if self.water[of(k)].is_some() && ring < 4 { h } else { h + (even - h) * t * t * (3.0 - 2.0 * t) }
+            if self.water[of(k)].is_some() && ring < 4 { h } else { h + (even - h) * smooth(t) }
         };
         let sea: Vec<bool> = self.wide_water(&around);
         let shape = kit.of(Mat::Land);
@@ -491,18 +504,23 @@ impl Terrain {
             }
         }
         let shape = kit.of(Mat::Water);
-        let mut k = 0;
-        while k < n {
-            let long = (k..n).take_while(|&k| self.water[of(k)].is_some()).count();
+        // From a dry place on, so that no water is cut in two where the count begins. Where there is
+        // none, the water goes all the way around and ends where it began.
+        let start = (0..n).find(|&k| self.water[of(k)].is_none());
+        let end = start.map_or(n + 1, |s| s + n);
+        let mut k = start.unwrap_or(0);
+        while k < end {
+            let long = (k..end).take_while(|&k| self.water[of(k)].is_some()).count();
             if long < 2 {
                 k += 1;
                 continue;
             }
             let middle = spot(k + long / 2);
-            let ends: &[f32] = if sea[k] { &OUT } else { &OUT[..4] };
+            let wide = sea[k % n];
+            let ends: &[f32] = if wide { &OUT } else { &OUT[..4] };
             let mut before: Vec<u32> = Vec::new();
             for (ring, out) in ends.iter().enumerate() {
-                let narrow = if sea[k] { 0.0 } else { (ring as f32 / 3.0).powi(2) };
+                let narrow = if wide { 0.0 } else { (ring as f32 / 3.0).powi(2) };
                 let row: Vec<u32> = (k..k + long).map(|k| {
                     let p = spot(k);
                     let q = std::array::from_fn(|c| (p[c] + narrow * (middle[c] - p[c])) * out);
@@ -655,6 +673,61 @@ mod tests {
         let far = water_triangles(&t).iter().flatten().map(|p| -p.z).fold(0.0, f32::max);
         assert!(far > 4000.0, "{far}");
         assert!(water_triangles(&t).iter().flatten().all(|p| p.y == -12.0));
+    }
+
+    /// The corner where the count around the map begins is no gap in the sea.
+    #[test]
+    fn the_sea_goes_around_every_corner() {
+        for all in [false, true] {
+            let mut map = hill();
+            map.ground.height.iter_mut().for_each(|h| *h = -12.0);
+            map.water.push(if all { vec![[-500.0, -500.0], [500.0, -500.0], [500.0, 500.0], [-500.0, 500.0]] } else { vec![[-500.0, -500.0], [500.0, -500.0], [500.0, -200.0], [-200.0, -200.0], [-200.0, 500.0], [-500.0, 500.0]] });
+            let t = Terrain::new(&map, false);
+            let sea = water_triangles(&t);
+            for k in 0..200 {
+                // On a line that cuts the south-west corner off.
+                let s = k as f32 / 199.0;
+                let p = [-900.0 + 890.0 * s, -10.0 - 890.0 * s];
+                let on = |[a, b, c]: &[Vec3; 3]| {
+                    let cross = |a: &Vec3, b: &Vec3| (b.x - a.x) * (-p[1] - a.z) - (b.z - a.z) * (p[0] - a.x);
+                    let (u, v, w) = (cross(a, b), cross(b, c), cross(c, a));
+                    u.min(v).min(w) >= -0.01 || u.max(v).max(w) <= 0.01
+                };
+                assert!(sea.iter().any(on), "{all} {p:?}");
+            }
+        }
+    }
+
+    /// A ditch narrower than the squares is one ditch and not a row of puddles.
+    #[test]
+    fn a_narrow_ditch_holds_together() {
+        for (y, tilt) in [(200.2, 0.0), (200.2, 9.0), (201.1, 31.0)] {
+            let mut map = hill();
+            map.water.push(vec![[-300.0, y], [300.0, y + tilt], [300.0, y + tilt + 1.6], [-300.0, y + 1.6]]);
+            let t = Terrain::new(&map, false);
+            for k in 0..590 {
+                let x = k as f32 - 295.0;
+                assert!(t.water([x, y + 0.8 + tilt * (x + 300.0) / 600.0]).is_some(), "{y} {tilt} {x}");
+            }
+        }
+    }
+
+    /// Uphill of a lot that was dug out, a stream comes down with the land and stands on no wall.
+    #[test]
+    fn a_stream_beside_a_lot_stands_on_no_wall() {
+        for north in [60.0, -60.0] {
+            let mut map = hill();
+            map.ground.height.iter_mut().for_each(|h| *h *= 1.6);
+            map.streams.push(Stream { line: vec![[-300.0, north], [300.0, north]], wide: 5.0 });
+            let t = Terrain::new(&map, true);
+            assert!(t.water([0.0, north]).is_some());
+            for k in -45..45 {
+                for x in [-30.0, 0.0, 200.0] {
+                    let (a, b) = (t.surface([x, k as f32 * SMALL]), t.surface([x, (k + 1) as f32 * SMALL]));
+                    assert!((a - b).abs() < 2.0, "{north}: from {a} to {b} at {x}, {k}");
+                }
+            }
+        }
     }
 
     #[test]

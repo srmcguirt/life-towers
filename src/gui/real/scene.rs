@@ -160,7 +160,7 @@ impl Land {
                     raw[a..=b].iter().sum::<f32>() / (b - a + 1) as f32
                 };
                 let near_water = |k: usize| wet[k.saturating_sub(5)..=(k + 5).min(wet.len() - 1)].contains(&true);
-                let line: Vec<Vec3> = (0..points.len()).map(|k| at(points[k], if near_water(k) { smooth(k).max(raw[k].min(2.0)) } else { raw[k] })).collect();
+                let line: Vec<Vec3> = (0..points.len()).map(|k| at(points[k], if near_water(k) { smooth(k).max(if wet[k] { raw[k] - 0.6 } else { raw[k] }) } else { raw[k] })).collect();
                 let over = line.iter().zip(&points).map(|(p, &q)| p.y - self.surface(q) >= 0.5).collect();
                 out.push(Drive { road, line, over, main, ..default() });
             }
@@ -270,6 +270,10 @@ impl Land {
             for w in r.line.windows(2).filter(|w| self.shown(w)) {
                 self.strip(&mut kit, stuff, w, wide, up, tint);
             }
+            // Roads with traffic have real bridges.
+            if !is_main(&r.kind) && r.kind != "residential" {
+                self.low_bridge(&mut kit, r, stuff, wide, up, tint);
+            }
         }
         // The streets on the city's list and those on the map were not drawn by the same people, so
         // the end of the driveway may be a few steps away from the road.
@@ -283,6 +287,42 @@ impl Land {
         let ring: Vec<Point> = self.map.plot.iter().chain(self.map.plot.first()).copied().collect();
         self.strip(&mut kit, Mat::Plain, &ring, 0.5, 0.15, WHITE);
         kit
+    }
+
+    /// Carries a path or a small road over water, just high enough to keep it dry.
+    fn low_bridge(&self, kit: &mut Kit, r: &Road, m: Mat, wide: f32, up: f32, tint: Tint) {
+        const SLOPE: f32 = 0.12;
+        let clear = if wide < 4.0 { 0.6 } else { 1.0 };
+        let mut line: Vec<Point> = r.line.windows(2).flat_map(|w| {
+            let (a, b) = (w[0], w[1]);
+            let n = (b[0] - a[0]).hypot(b[1] - a[1]).ceil().max(1.0);
+            (0..n as usize).map(move |k| k as f32 / n).map(move |t| [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])])
+        }).collect();
+        line.extend(r.line.last());
+        line.dedup();
+        let top: Vec<Option<f32>> = line.iter().map(|&p| self.terrain.water(p).map(|h| h + clear)).collect();
+        if top.iter().all(Option::is_none) {
+            return;
+        }
+        let ground: Vec<f32> = line.iter().map(|&p| self.surface(p) + up).collect();
+        // It climbs on both sides, over points that are a metre apart.
+        let far = (clear / SLOPE) as usize + 4;
+        let high: Vec<f32> = (0..line.len()).map(|k| (k.saturating_sub(far)..=(k + far).min(line.len() - 1)).filter_map(|q| top[q].map(|h| h - SLOPE * k.abs_diff(q) as f32)).fold(ground[k], f32::max)).collect();
+        for k in 1..line.len() {
+            let (a, b) = (line[k - 1], line[k]);
+            if high[k - 1] - ground[k - 1] < 0.02 && high[k] - ground[k] < 0.02 || !self.shown(&[a, b]) {
+                continue;
+            }
+            let (p, q) = (at(a, high[k - 1] + 0.03), at(b, high[k] + 0.03));
+            let side = (q - p).cross(Vec3::Y).normalize_or_zero() * wide / 2.0;
+            kit.level(m, &[p + side, q + side, q - side, p - side], tint, true);
+            for s in [side, -side] {
+                let down = Vec3::Y * 0.4;
+                let edge = [p + s - down, q + s - down, q + s, p + s];
+                kit.quad(Mat::Plain, edge, CONCRETE);
+                kit.quad(Mat::Plain, [edge[1], edge[0], edge[3], edge[2]], CONCRETE);
+            }
+        }
     }
 
     /// How wide a road is drawn, and how high it lies.
@@ -1557,6 +1597,46 @@ mod tests {
             let kit = land.corner(site, &look);
             assert!(phase != Phase::Planned || kit.shapes.contains_key(&Mat::Plain), "the player can see which land is theirs");
             assert!(kit.shapes.into_values().all(|s| s.mesh().count_vertices() > 0));
+        }
+    }
+
+    /// The camera goes up and down with the hills around a lot, and never into one.
+    #[test]
+    fn the_camera_stays_above_the_hills() {
+        let lot = super::super::tests::made_up(life_towers::city::LotUse::Homes).lot.clone().unwrap();
+        let mut map = Land::of_lot(&lot).map.clone();
+        map.ground = map::Ground { step: 10.0, cells: 80, height: (0..6400).map(|k| 40.0 * ((k % 80) as f32 / 9.0).sin()).collect() };
+        let land = Land::around(&lot, map);
+        for k in 0..70 {
+            let mut eye = super::super::Eye { focus: Vec3::new(k as f32 * 10.0 - 350.0, 2.0, 200.0), turn: k as f32 * 31.0, tilt: 8.0 + k as f32 / 2.0, far: 18.0 + 2.0 * k as f32 };
+            eye.stand_on(&land);
+            for p in [eye.focus, eye.transform().translation] {
+                assert!(p.y > land.surface([p.x, -p.z]) + 1.9, "{k} {p:?}");
+            }
+            assert!(eye.focus.y < 85.0);
+        }
+    }
+
+    /// Paths and small roads around a lot cross a river with dry feet.
+    #[test]
+    fn paths_do_not_run_under_water() {
+        let lot = super::super::tests::made_up(life_towers::city::LotUse::Homes).lot.clone().unwrap();
+        for kind in ["path", "service", "unclassified"] {
+            let mut map = Land::of_lot(&lot).map.clone();
+            map.ground = map::Ground { step: 10.0, cells: 80, height: vec![0.0; 6400] };
+            map.water_in_ground = true;
+            map.water = vec![vec![[-300.0, 200.0], [300.0, 200.0], [300.0, 230.0], [-300.0, 230.0]]];
+            map.roads = vec![Road { line: vec![[200.0, 150.0], [201.0, 212.0], [205.0, 213.0], [200.0, 300.0]], kind: kind.into(), name: None, lanes: None }];
+            let land = Land::around(&lot, map);
+            let level = land.terrain.water([200.0, 215.0]).unwrap();
+            let mut kit = Kit::default();
+            let (stuff, wide, up, tint) = lot_width(&land.map.roads[0]).unwrap();
+            land.low_bridge(&mut kit, &land.map.roads[0], stuff, wide, up, tint);
+            let deck: Vec<Vec3> = kit.shapes[&stuff].triangles().flatten().collect();
+            for y in 201..230 {
+                let above = deck.iter().filter(|p| (p.z + y as f32).abs() < 1.6).map(|p| p.y).fold(f32::MIN, f32::max);
+                assert!(above > level + 0.4, "{kind} at {y}: {above} over {level}");
+            }
         }
     }
 

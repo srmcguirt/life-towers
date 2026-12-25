@@ -183,7 +183,7 @@ impl Real {
         let v = &self.village.venture;
         self.site = v.site;
         let was_home = self.land.as_ref().zip(self.home.as_ref()).is_some_and(|(a, b)| Arc::ptr_eq(a, b));
-        self.land = v.site.lot.as_ref().map_or(self.home.clone(), |l| Some(self.maps.land(&v.site.city, l, false)));
+        self.land = v.site.lot.as_ref().map_or(self.home.clone(), |l| Some(self.maps.land(&v.site.city, l, v.stage > Stage::Ready, false)));
         self.plan = v.plan;
         self.planned = (self.plan, v.day / 30, percents(&self.village));
         self.outlook = v.outlook(self.plan);

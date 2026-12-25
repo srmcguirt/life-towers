@@ -979,10 +979,19 @@ impl Real {
         if r.dragged() {
             let orbit = r.dragged_by(egui::PointerButton::Secondary) || shift;
             self.goal.drag(r.drag_delta(), orbit, self.screen.y);
+            if let Some(land) = &self.land {
+                self.goal.stand_on(land);
+            }
+            let up = self.eye.focus.y;
             self.eye = Eye { far: self.eye.far, ..self.goal };
+            self.eye.focus.y = up;
         }
         if r.hovered() {
+            let far = self.goal.far;
             self.goal.zoom(scroll + 400.0 * (pinch - 1.0));
+            if far != self.goal.far && let Some(land) = &self.land {
+                self.goal.stand_on(land);
+            }
         }
         if self.settings.names != Names::Never {
             self.signs(ui, area);

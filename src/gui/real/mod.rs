@@ -143,8 +143,15 @@ impl Eye {
             let t = self.turn.to_radians();
             let (right, ahead) = (Vec3::new(t.cos(), 0.0, t.sin()), Vec3::new(t.sin(), 0.0, -t.cos()));
             self.focus += (-right * by.x + ahead * by.y / self.tilt.to_radians().sin().max(0.35)) * k;
-            self.focus = self.focus.clamp(Vec3::new(-1300.0, 0.0, -1300.0), Vec3::new(1300.0, 200.0, 1300.0));
+            self.focus = self.focus.clamp(Vec3::new(-1300.0, -200.0, -1300.0), Vec3::new(1300.0, 200.0, 1300.0));
         }
+    }
+
+    /// Look at the ground where it really is, and stay above the hills.
+    fn stand_on(&mut self, land: &Land) {
+        self.focus.y = land.surface([self.focus.x, -self.focus.z]) + 2.0;
+        let from = self.transform().translation;
+        self.focus.y += (land.surface([from.x, -from.z]) + 3.0 - from.y).max(0.0);
     }
 
     fn zoom(&mut self, by: f32) {
@@ -298,7 +305,7 @@ impl Real {
         let eye = o.look.map_or(Eye::over(site), Eye::new);
         let mut maps = surroundings::Maps::default();
         // A picture is taken once, so it waits for the download.
-        let land = site.lot.as_ref().map(|l| maps.land(&site.city, l, o.screenshot.is_some() || o.measure));
+        let land = site.lot.as_ref().map(|l| maps.land(&site.city, l, stage > Stage::Ready, o.screenshot.is_some() || o.measure));
         let (outlook, slump) = (village.venture.outlook(plan), village.venture.slump_odds(plan));
         let status = village.venture.news.last().map_or_else(|| projects::today(site), |n| n.1.clone());
         Real {
