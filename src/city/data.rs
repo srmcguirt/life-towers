@@ -56,7 +56,7 @@ fn far(a: [f64; 2], b: [f64; 2]) -> f64 {
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Zone {
-    /// Census block group.
+    /// The neighborhood's code in the census.
     pub id: String,
     /// Kilometres east and north of the middle of the city.
     pub at: [f64; 2],
@@ -139,6 +139,9 @@ pub struct CityData {
     pub currency: String,
     /// The unit land is sold in there.
     pub land: Land,
+    /// Do cars keep to the left there?
+    #[serde(default)]
+    pub drive_left: bool,
     /// Whom to thank for the figures.
     pub credit: String,
     /// Latitude and longitude of the middle.
@@ -162,10 +165,32 @@ pub struct CityData {
     pub(super) spending: f64,
 }
 
-/// Cities built into the game. Add one with `tools/make_city.py`.
-const BUILT_IN: [(&str, &str); 1] = [("chesapeake-va", include_str!("../../data/cities/chesapeake-va.json"))];
+/// Cities built into the game, from the smallest place to the largest. Add one with `tools/make_city.py`.
+const BUILT_IN: [(&str, &str); 6] = [
+    ("pea-ridge-ar", include_str!("../../data/cities/pea-ridge-ar.json")),
+    ("leland-nc", include_str!("../../data/cities/leland-nc.json")),
+    ("palm-coast-fl", include_str!("../../data/cities/palm-coast-fl.json")),
+    ("chesapeake-va", include_str!("../../data/cities/chesapeake-va.json")),
+    ("durham-nc", include_str!("../../data/cities/durham-nc.json")),
+    ("auckland-nz", include_str!("../../data/cities/auckland-nz.json")),
+];
 
 impl CityData {
+    /// The file and the name of every city that comes with the game.
+    pub fn all() -> &'static [(&'static str, String)] {
+        #[derive(Deserialize)]
+        struct Name {
+            name: String,
+        }
+        static ALL: OnceLock<Vec<(&str, String)>> = OnceLock::new();
+        ALL.get_or_init(|| BUILT_IN.iter().map(|(slug, text)| (*slug, serde_json::from_str::<Name>(text).expect("the city files are valid").name)).collect())
+    }
+
+    /// Is it south of the equator, where the midday sun stands in the north?
+    pub fn southern(&self) -> bool {
+        self.middle[0] < 0.0
+    }
+
     /// A city that comes with the game.
     pub fn named(slug: &str) -> Option<&'static CityData> {
         static OPEN: Mutex<Vec<(&str, &CityData)>> = Mutex::new(Vec::new());

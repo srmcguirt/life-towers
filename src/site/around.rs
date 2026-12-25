@@ -70,7 +70,7 @@ fn find_with(home: &Path, city: &str, lot: &Ground, download: impl Fn(overture::
     }
     let data = CityData::named(city).ok_or("an unknown city")?;
     let flat = Flat { middle: data.middle, at: lot.at };
-    let map = make(&download(flat.bounds())?, flat, lot);
+    let map = SiteMap { middle: Some(data.middle), drive_left: data.drive_left, ..make(&download(flat.bounds())?, flat, lot) };
     keep(&file(home, city, &lot.id), &map).unwrap_or_else(|e| eprintln!("The map around the lot could not be kept: {e}"));
     Ok(map)
 }

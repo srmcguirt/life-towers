@@ -135,3 +135,22 @@ fn empty_lots_can_be_taken_once_and_run_out() {
     (0..1200).for_each(|_| c.step(0.0));
     assert_eq!(c.free_lots().count(), 0, "a century is enough for somebody else to build");
 }
+
+#[test]
+fn every_city_that_comes_with_the_game_keeps_growing_as_it_has() {
+    assert!(CityData::all().len() >= 6);
+    for (slug, name) in CityData::all() {
+        let data = CityData::named(slug).unwrap();
+        assert_eq!(&data.name, name);
+        let mut c = City::new(data, 4);
+        let (people, homes) = (c.people(), c.total(|p| p.homes));
+        assert!(people > 5_000.0 && data.zones.iter().any(|z| z.inside && z.outline.len() > 3), "{slug}");
+        (0..120).for_each(|_| c.step(0.0));
+        let (rate, usual) = ((c.total(|p| p.homes) / homes).powf(0.1) - 1.0, data.homes_growth);
+        assert!(rate > 0.5 * usual && rate < 1.3 * usual, "{slug}: homes grow {rate} a year instead of {usual}");
+        for (p, z) in c.places.iter().zip(&data.zones) {
+            assert!(p.households <= p.homes + 1e-6 && [p.homes, p.jobs, p.cars, p.queue, p.crowding].iter().all(|v| v.is_finite() && *v >= 0.0), "{slug} {}: {p:?}", z.id);
+        }
+    }
+    assert!(CityData::named("auckland-nz").unwrap().southern() && !chesapeake().southern());
+}

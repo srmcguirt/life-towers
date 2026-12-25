@@ -367,7 +367,7 @@ impl Real {
         } else if !self.town.open {
             self.waiting(&ctx, screen);
         }
-        if let Some(site) = self.town.draw(&ctx, &self.holding, &self.village) {
+        if let Some(site) = self.town.draw(&ctx, &mut self.holding, &self.village) {
             self.town.open = false;
             self.buy(site);
         }

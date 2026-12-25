@@ -33,14 +33,16 @@ pub struct Holding {
     start: Money,
     /// Every project but the one on screen.
     away: Vec<Village>,
-    /// Every city the player has built in, by the name of its file.
+    /// Every city the player has built in or looked at, by the name of its file.
     cities: Vec<(String, City)>,
+    /// How the national economy was in every month so far, for cities that are opened later.
+    moods: Vec<f64>,
 }
 
 impl Holding {
     /// Begin with one project.
     pub fn begin(site: &'static Site, seed: u64) -> (Holding, Village) {
-        let mut h = Holding { seed, start: 0, away: Vec::new(), cities: Vec::new() };
+        let mut h = Holding { seed, start: 0, away: Vec::new(), cities: Vec::new(), moods: Vec::new() };
         let first = Village::new(0, Venture::new(site, seed), h.settle(site), seed);
         h.start = first.venture.balance(Account::Holding);
         (h, first)
@@ -48,18 +50,33 @@ impl Holding {
 
     /// Put a project on the map of its city.
     fn settle(&mut self, site: &Site) -> usize {
-        if !self.cities.iter().any(|c| c.0 == site.city) {
-            let data = CityData::named(&site.city).expect("a site's city comes with the game");
-            self.cities.push((site.city.clone(), City::new(data, self.seed)));
-        }
+        self.open(&site.city, Vec::new);
         let city = self.city_mut(&site.city);
         let at = site.lot.as_ref().map_or_else(|| city.data.local(site.at), |l| l.at);
         city.place(at)
     }
 
+    /// Open a city that comes with the game, if it is not open yet, with the empty lots it had when
+    /// the game began. It has lived through every month since, so it makes no difference when the
+    /// player first looks at it.
+    pub fn open(&mut self, name: &str, lots: impl FnOnce() -> Vec<Lot>) {
+        if self.cities.iter().any(|c| c.0 == name) {
+            return;
+        }
+        let mut city = City::new(CityData::named(name).expect("a city that comes with the game"), self.seed);
+        city.lots = lots();
+        self.moods.iter().for_each(|&mood| city.step(mood));
+        self.cities.push((name.to_owned(), city));
+    }
+
+    /// A city that is open.
+    pub fn city_named(&self, name: &str) -> Option<&City> {
+        self.cities.iter().find(|c| c.0 == name).map(|c| &c.1)
+    }
+
     /// The city that a project is in.
     pub fn city(&self, of: &Village) -> &City {
-        &self.cities.iter().find(|c| c.0 == of.venture.site.city).expect("every project is in a city").1
+        self.city_named(&of.venture.site.city).expect("every project is in a city")
     }
 
     fn city_mut(&mut self, name: &str) -> &mut City {
@@ -73,7 +90,12 @@ impl Holding {
 
     /// What could be built on an empty lot in the city of the project on screen, at today's prices.
     pub fn on_lot(&self, here: &Village, lot: &Lot) -> Result<Site, No> {
-        Ok(Site::on_lot(&here.venture.site.city, self.city(here), lot)?.at_prices(Holding::level(here)))
+        self.on_lot_in(&here.venture.site.city, here, lot)
+    }
+
+    /// The same in any city that is open.
+    pub fn on_lot_in(&self, name: &str, here: &Village, lot: &Lot) -> Result<Site, No> {
+        Ok(Site::on_lot(name, self.city_named(name).ok_or(No::Prices)?, lot)?.at_prices(Holding::level(here)))
     }
 
     /// How much dearer everything is than when the game began.
@@ -159,6 +181,7 @@ impl Holding {
     /// A month passes in every city, once for all the projects there.
     fn month(&mut self, here: &mut Village) {
         let mood = here.world.cycle.mood as f64;
+        self.moods.push(mood);
         for (name, city) in &mut self.cities {
             let mut all: Vec<&mut Village> = self.away.iter_mut().chain([&mut *here]).filter(|v| v.venture.site.city == *name).collect();
             all.iter().for_each(|v| city.update(v.spot, v.project()));

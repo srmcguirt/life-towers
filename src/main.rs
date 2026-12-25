@@ -46,6 +46,15 @@ fn main() {
             }
             "--place" => site.place = true,
             "--city" => site.city = true,
+            "--in" => {
+                let name = value("--in");
+                let all = life_towers::city::CityData::all();
+                if !all.iter().any(|c| c.0 == name) {
+                    eprintln!("unknown city {name:?}; try one of: {}", all.iter().map(|c| c.0).collect::<Vec<_>>().join(", "));
+                    std::process::exit(2);
+                }
+                site.town = Some(name);
+            }
             "--lot" => site.lot = Some(value("--lot")),
             "--finished" => site.preview = true,
             "--keep-school" => site.plan = Some(life_towers::site::Plan { keep_school: true, ..site.plan.unwrap_or_default() }),

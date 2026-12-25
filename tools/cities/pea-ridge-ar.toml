@@ -1,0 +1,14 @@
+name = "Pea Ridge, Arkansas"
+state = "AR"
+county = "05007"              # Benton County
+place = "54200"               # five-digit town code used by the Census Bureau
+
+# Empty lots, from the statewide parcel map kept by the Arkansas GIS Office, which takes it from the
+# county assessors. RV is empty land for homes and CV for business. Land that belongs to the town, a
+# church or the neighbors together is left out.
+[lots]
+url = "https://gis.arkansas.gov/arcgis/rest/services/FEATURESERVICES/Planning_Cadastre/FeatureServer/6"
+id = "parcelid"
+smallest = 0.25               # acres
+homes = "countyfips='007' AND parceltype='RV' AND ownername NOT LIKE '%POA%' AND ownername NOT LIKE '%ASSOC%' AND ownername NOT LIKE '%CITY OF%' AND ownername NOT LIKE '%CHURCH%' AND ownername NOT LIKE '%SCHOOL%'"
+shops = "countyfips='007' AND parceltype='CV' AND ownername NOT LIKE '%POA%' AND ownername NOT LIKE '%ASSOC%' AND ownername NOT LIKE '%CITY OF%' AND ownername NOT LIKE '%CHURCH%' AND ownername NOT LIKE '%SCHOOL%'"
