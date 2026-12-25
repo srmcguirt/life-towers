@@ -1,0 +1,14 @@
+name = "Durham, North Carolina"
+state = "NC"
+county = "37063"              # Durham County
+place = "19000"               # five-digit town code used by the Census Bureau
+
+# Empty lots, from the statewide parcel map of NC OneMap, which takes it from the counties. The county
+# says itself what is empty, and no building may be taxed there. Land that belongs to the public, the
+# universities or the neighbors together is left out, and so are narrow strips beside other lots.
+[lots]
+url = "https://services.nconemap.gov/secure/rest/services/NC1Map_Parcels/FeatureServer/1"
+id = "parno"
+smallest = 0.25               # acres
+homes = "cntyname='Durham' AND improvval=0 AND landval>5000 AND (parusedesc LIKE 'VAC RES/ LOT%' OR parusedesc LIKE 'VAC RES/ <%' OR parusedesc LIKE 'VAC RES/ DEV%' OR parusedesc LIKE 'VAC RES/ RURAL%') AND ownname NOT LIKE '%CITY OF%' AND ownname NOT LIKE '%COUNTY%' AND ownname NOT LIKE '%ASSOC%' AND ownname NOT LIKE '%HOA%' AND ownname NOT LIKE '%CHURCH%' AND ownname NOT LIKE '%UNIVERSITY%' AND ownname NOT LIKE '%DEPARTMENT%' AND ownname NOT LIKE '%STATE OF%'"
+shops = "cntyname='Durham' AND improvval=0 AND landval>5000 AND (parusedesc='VACANT COMMERCIAL' OR parusedesc='VACANT INDUSTRIAL' OR parusedesc LIKE 'VAC COM/ DEV%') AND ownname NOT LIKE '%CITY OF%' AND ownname NOT LIKE '%COUNTY%' AND ownname NOT LIKE '%ASSOC%' AND ownname NOT LIKE '%HOA%' AND ownname NOT LIKE '%CHURCH%' AND ownname NOT LIKE '%UNIVERSITY%' AND ownname NOT LIKE '%DEPARTMENT%' AND ownname NOT LIKE '%STATE OF%'"

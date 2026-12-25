@@ -191,6 +191,7 @@ impl Real {
         (self.layer, self.placing, self.shop) = (None, None, None);
         self.tab = (v.stage <= Stage::Ready).then_some(if v.site.shops.most > 0 { Tab::Shops } else { Tab::Homes });
         self.goal = Eye::over(self.site);
+        self.town.come_home();
         // Between two maps there is nothing to glide over.
         if v.site.lot.is_some() || !was_home {
             self.eye = self.goal;

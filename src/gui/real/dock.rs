@@ -25,7 +25,7 @@ const NEW: Color32 = Color32::from_rgb(0x5b, 0xe3, 0x6a);
 
 /// Room the dock and its labels take at the bottom.
 pub const DOCK: f32 = 132.0;
-const TOP: f32 = 88.0;
+pub const TOP: f32 = 88.0;
 const BUTTON: egui::Vec2 = vec2(78.0, 66.0);
 const LEFT: f32 = 196.0;
 
@@ -367,7 +367,7 @@ impl Real {
         } else if !self.town.open {
             self.waiting(&ctx, screen);
         }
-        if let Some(site) = self.town.draw(&ctx, &self.holding, &self.village) {
+        if let Some(site) = self.town.draw(&ctx, &mut self.holding, &self.village) {
             self.town.open = false;
             self.buy(site);
         }
@@ -1074,7 +1074,7 @@ impl Real {
 
     /// What the economy around the village is like, as far as the game knows it today.
     fn city_tab(&mut self, ui: &mut egui::Ui) {
-        if ui.add(main("City map")).on_hover_text("Who lives and works where, how full the roads are, and which lots are empty.").clicked() {
+        if ui.add(main("City map")).on_hover_text("Who lives and works where, how full the roads are, and which lots are empty, here and in other cities.").clicked() {
             self.town.open = !self.town.open;
         }
         ui.add_space(4.0);

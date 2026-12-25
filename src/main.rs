@@ -48,6 +48,15 @@ fn main() {
             }
             "--place" => site.place = true,
             "--city" => site.city = true,
+            "--in" => {
+                let name = value("--in");
+                let all = life_towers::city::CityData::all();
+                if !all.iter().any(|c| c.0 == name) {
+                    eprintln!("unknown city {name:?}; try one of: {}", all.iter().map(|c| c.0).collect::<Vec<_>>().join(", "));
+                    std::process::exit(2);
+                }
+                site.town = Some(name);
+            }
             "--lot" => site.lot = Some(value("--lot")),
             "--finished" => site.preview = true,
             "--keep-school" => site.plan = Some(life_towers::site::Plan { keep_school: true, ..site.plan.unwrap_or_default() }),
@@ -95,7 +104,7 @@ fn main() {
                 }
             }
             "-h" | "--help" => {
-                println!("life-towers [--seed N] [--small] [--until loan|building|open|settled|trouble] [--second] [--keep-school] [--finished] [--open TAB] [--color rent|empty|homes|paths] [--place] [--menu SCREEN] [--city] [--map FOLDER] [--lot ID] [--view EAST,NORTH,TURN,TILT,DISTANCE] [--warmup DAYS] [--art] [--screenshot FILE.png]\nlife-towers [--start 1-4] [--seed N] [--free] [--config FILE] [--sprites DIR] [--warmup TICKS] [--layer NAME] [--zoom POINTS] [--time HH:MM] [--speed MINUTES_PER_SECOND] [--buy TOWER,FLOOR] [--select TOWER,FLOOR,SUITE] [--paused] [--screenshot FILE.png]");
+                println!("life-towers [--seed N] [--small] [--until loan|building|open|settled|trouble] [--second] [--keep-school] [--finished] [--open TAB] [--color rent|empty|homes|paths] [--place] [--menu SCREEN] [--city] [--in CITY] [--map FOLDER] [--lot ID] [--view EAST,NORTH,TURN,TILT,DISTANCE] [--warmup DAYS] [--art] [--screenshot FILE.png]\nlife-towers [--start 1-4] [--seed N] [--free] [--config FILE] [--sprites DIR] [--warmup TICKS] [--layer NAME] [--zoom POINTS] [--time HH:MM] [--speed MINUTES_PER_SECOND] [--buy TOWER,FLOOR] [--select TOWER,FLOOR,SUITE] [--paused] [--screenshot FILE.png]");
                 return;
             }
             other => {

@@ -241,22 +241,103 @@ fn neighbors_of_one_project_shop_in_the_other() {
     assert!((0..before.len()).all(|s| c.custom(shops)[s] < before[s]), "and shops nearby take customers away");
 }
 
-/// Only where the list has been made (`tools/make_city.py --lots`).
+#[test]
+fn every_city_has_prices_of_its_own() {
+    let home = Site::deep_creek();
+    let mut seen = Vec::new();
+    for (name, _) in CityData::all() {
+        let c = City::new(CityData::named(name).unwrap(), 1);
+        for used_for in [LotUse::Shops, LotUse::Homes] {
+            let mut l = lot("a", used_for, &block(70.0, 80.0));
+            (l.at, l.zone) = (c.data.zones[0].at, 0);
+            let s = Site::on_lot(name, &c, &l).unwrap_or_else(|e| panic!("{name}: {e}"));
+            every_plan(&s, used_for);
+            assert!(s.city == *name && s.land.price > 0.0);
+            // The place the figures are from has to be in the city.
+            assert!(c.data.zones[c.data.zone_at(c.data.local(s.at))].inside || s.city == home.city, "{name}: {:?}", s.at);
+            // The same shop pays the same in the simulation, so its rent in dollars follows the rate.
+            if used_for == LotUse::Shops {
+                let each = |s: &Site| s.economy.credit / (s.shops.rent * s.shops.bay);
+                assert!((each(&s) / each(home) - 1.0).abs() < 1e-3, "{name}: economy.credit does not go with shops.rent");
+            } else {
+                seen.push((s.partners.college.name.clone(), s.site.property_tax.to_bits()));
+            }
+        }
+    }
+    let all = seen.len();
+    seen.sort();
+    seen.dedup();
+    assert_eq!(seen.len(), all, "two cities with the same settings");
+}
+
+/// Looking at a city for the first time after some years shows what it would have been anyway, and
+/// changes nothing for the projects.
+#[test]
+fn it_makes_no_difference_when_a_city_is_opened() {
+    let far = "leland-nc";
+    let run = |on: u32| {
+        let (mut h, mut here) = three(5);
+        for day in 0..4 * 365u32 {
+            if day == on {
+                h.open(&here, far, || vec![Lot { zone: 0, ..lot("far", LotUse::Homes, &block(70.0, 80.0)) }]);
+            }
+            round(&mut h, &mut here);
+            h.step(&mut here);
+        }
+        let c = h.city_named(far).unwrap();
+        (c.month, c.places.clone(), c.votes.clone(), c.lots.clone(), here.venture.balance(Account::Holding), h.city(&here).people())
+    };
+    let first = run(0);
+    assert_eq!(first.0, 4 * 365 / 30);
+    assert!(first == run(700) && first == run(1000));
+}
+
+/// One player, two cities: the money is shared and nothing else.
+#[test]
+fn a_project_abroad_runs_beside_the_first() {
+    let (mut h, mut here) = Holding::begin(Site::deep_creek(), 3);
+    let abroad = "auckland-nz";
+    let mut l = lot("h", LotUse::Homes, &block(70.0, 80.0));
+    (l.at, l.zone) = (CityData::named(abroad).unwrap().zones[0].at, 0);
+    h.open(&here, abroad, || vec![l.clone()]);
+    let site = h.on_lot_in(abroad, &here, &l).unwrap();
+    h.start(&mut here, site).unwrap();
+    assert_eq!((here.venture.site.city.as_str(), h.city(&here).free_lots().count()), (abroad, 0));
+    for day in 0..6 * 365 {
+        round(&mut h, &mut here);
+        h.step(&mut here);
+        assert_eq!(h.imbalance(&here), 0, "day {day}");
+    }
+    assert_eq!(here.venture.stage, Stage::Sold, "{:?}", here.venture.news.last());
+    assert!(h.projects(&here)[0].venture.opened.is_some());
+}
+
+/// Only where the lists have been made (`tools/make_city.py --lots`).
 #[test]
 fn every_real_lot_that_fits_keeps_the_rules() {
-    let file = format!("assets/cities/{}/lots.csv", slug());
+    CityData::all().iter().for_each(|c| real_lots(c.0));
+}
+
+fn real_lots(slug: &str) {
+    let file = format!("assets/cities/{slug}/lots.csv");
     if !Path::new(&file).exists() {
         return;
     }
-    let c = city();
+    let c = City::new(CityData::named(slug).unwrap(), 1);
+    let lots = c.data.lots(Path::new(&file)).unwrap();
+    // A list made before the city's own file has every lot in the wrong place. In a town that shows,
+    // because only the lots within its limits are listed.
+    let land: Vec<_> = c.data.zones.iter().map(|z| &z.outline).chain(&c.data.limits).collect();
+    let lost = lots.iter().filter(|l| !land.iter().any(|o| inside([l.at[0] as f32, l.at[1] as f32], o))).count();
+    assert!(c.data.limits.is_empty() || lost * 200 <= lots.len(), "{slug}: {lost} lots are outside the town, so make the list again as README.md says");
     let (mut fits, mut wrong) = (0, Vec::new());
-    for l in c.data.lots(Path::new(&file)).unwrap() {
-        let Ok(s) = Site::on_lot(slug(), &c, &l) else { continue };
+    for l in lots {
+        let Ok(s) = Site::on_lot(slug, &c, &l) else { continue };
         fits += 1;
         if let Err(e) = check(&s, &full(&s), l.used_for) {
             wrong.push(format!("{}: {e}", l.id));
         }
     }
-    assert!(fits > 500, "{fits} lots can be built on");
-    assert!(wrong.is_empty(), "{} of {fits}: {:#?}", wrong.len(), &wrong[..wrong.len().min(8)]);
+    assert!(fits > 50, "{slug}: {fits} lots can be built on");
+    assert!(wrong.is_empty(), "{slug}: {} of {fits}: {:#?}", wrong.len(), &wrong[..wrong.len().min(8)]);
 }

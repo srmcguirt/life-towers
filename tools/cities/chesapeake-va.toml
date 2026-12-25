@@ -8,10 +8,9 @@ county = "51550"              # five-digit county code used by the Census Bureau
 [lots]
 url = "https://gis.cityofchesapeake.net/mapping/rest/services/OpenData/OpenData/MapServer/15"
 acres = "CALCACREAGE"
-class = "PROPCLASS"
 id = "MAP_PARCEL"
 smallest = 0.25               # acres
 # Classes ending in 000 are empty land. Checked on a sample of 129 lots against the city's
 # building outlines: about 9 in 10 had no building.
-homes = ["1000", "2000", "3000"]
-shops = ["4000"]
+homes = "PROPCLASS IN ('1000','2000','3000') AND CALCACREAGE>=0.25"
+shops = "PROPCLASS IN ('4000') AND CALCACREAGE>=0.25"

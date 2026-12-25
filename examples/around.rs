@@ -1,6 +1,6 @@
 //! Download the surroundings of an empty lot, and say what came back.
 //!
-//!     cargo run --release --example around -- LOT        # its number in lots.csv
+//!     cargo run --release --example around -- CITY LOT   # its number in lots.csv
 use std::path::Path;
 use std::time::Instant;
 
@@ -8,10 +8,10 @@ use life_towers::city::{City, CityData};
 use life_towers::site::{Site, around};
 
 fn main() {
-    let slug = "chesapeake-va";
-    let wanted: Vec<String> = std::env::args().skip(1).collect();
+    let slug = &std::env::args().nth(1).expect("the name of a city's file, such as chesapeake-va");
+    let wanted: Vec<String> = std::env::args().skip(2).collect();
     let data = CityData::named(slug).expect("a city that comes with the game");
-    let lots = data.lots(Path::new("assets/cities/chesapeake-va/lots.csv")).unwrap_or_else(|e| panic!("{e}"));
+    let lots = data.lots(Path::new(&format!("assets/cities/{slug}/lots.csv"))).unwrap_or_else(|e| panic!("{e}"));
     let city = City::new(data, 1);
     for lot in lots.iter().filter(|l| wanted.contains(&l.id)) {
         let site = match Site::on_lot(slug, &city, lot) {
