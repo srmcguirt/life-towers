@@ -5,6 +5,7 @@ use bevy_egui::egui::{self, RichText};
 use life_towers::site::venture::{Account, Venture};
 use life_towers::site::{Holding, Plan, Site, Stage, Village};
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use super::dock::{GREEN, RED, Tab, WARN, card, main};
@@ -33,7 +34,7 @@ fn street(site: &Site) -> &str {
 }
 
 /// Plots for sale that the player could start on today.
-pub fn within_reach(holding: &Holding, here: &Village) -> Vec<String> {
+pub fn within_reach(holding: &Holding, here: &Village) -> BTreeSet<String> {
     holding.offers(here).iter().filter(|s| holding.can_start(here, s).is_ok()).map(|s| street(s).to_owned()).collect()
 }
 
@@ -117,8 +118,6 @@ impl Real {
             }
         }
         ui.add_space(6.0);
-        self.record(ui);
-        ui.add_space(6.0);
         title(ui, "Build somewhere else");
         let mut buy = None;
         let map = ui.button("Find an empty lot on the city map").clicked();
@@ -132,6 +131,8 @@ impl Real {
                 }
             });
         }
+        ui.add_space(6.0);
+        self.record(ui);
         if let Some(number) = go.filter(|&n| n != self.village.number) {
             self.holding.go(&mut self.village, number);
             self.arrive();
@@ -194,6 +195,7 @@ impl Real {
             self.eye = self.goal;
         }
         self.asked = self.holding.asks(&self.village, self.site);
+        self.known.extend(within_reach(&self.holding, &self.village));
         self.status = self.village.venture.news.last().map_or_else(|| today(self.site), |n| n.1.clone());
     }
 }
@@ -228,8 +230,10 @@ mod tests {
         real.running = true;
         real.step_once();
         assert!(!real.running && real.status.contains("Investors trust you more") && real.status.contains("You have your part for 140 George Washington Hwy N now"), "{}", real.status);
+        real.running = true;
         real.step_once();
-        assert!(!real.status.contains("You have your part"), "once is enough");
+        assert!(real.running, "once is enough: {}", real.status);
+        real.running = false;
         press(&mut h, "Your projects");
         press(&mut h, "For sale: 140");
         let (id, stage, status) = press(&mut h, "Start planning it");

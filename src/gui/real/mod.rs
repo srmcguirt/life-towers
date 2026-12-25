@@ -13,6 +13,7 @@ mod settings;
 mod surroundings;
 mod town;
 
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -154,7 +155,7 @@ pub struct Real {
     /// What investors last asked the player to bring to a new project in this city.
     asked: f64,
     /// Plots for sale that the player has already heard they could start on.
-    known: Vec<String>,
+    known: BTreeSet<String>,
     running: bool,
     /// Days per second.
     speed: f32,
@@ -356,19 +357,25 @@ impl Real {
             self.running = false;
         }
         // Better terms open bigger places, so the player should hear of them.
+        let mut notes = Vec::new();
         let asked = self.holding.asks(&self.village, self.site);
         if asked != self.asked {
             let more = if asked < self.asked { "Investors trust you more" } else { "Investors trust you less" };
-            self.status = format!("{} {more}: in your next project you pay {:.0}% of what the bank does not lend, not {:.0}%.", self.status, 100.0 * asked, 100.0 * self.asked);
+            notes.push(format!("{more}: in your next project you pay {:.0}% of what the bank does not lend, not {:.0}%.", 100.0 * asked, 100.0 * self.asked));
             self.asked = asked;
-            self.running = false;
         }
         for place in projects::within_reach(&self.holding, &self.village) {
-            if !self.known.contains(&place) {
-                self.status = format!("{} You have your part for {place} now. Start on it from the list of your projects.", self.status);
-                self.known.push(place);
-                self.running = false;
+            if self.known.insert(place.clone()) {
+                notes.push(format!("You have your part for {place} now. Start on it from the list of your projects."));
             }
+        }
+        if !notes.is_empty() {
+            // It goes after the rest of today's news.
+            if self.village.venture.news.len() > told || !words.is_empty() {
+                notes.insert(0, std::mem::take(&mut self.status));
+            }
+            self.status = notes.join(" ");
+            self.running = false;
         }
     }
 

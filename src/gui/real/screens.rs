@@ -215,7 +215,7 @@ impl Real {
                     ui.label(format!("Sold for {}. You put in {} and got back {}, besides your fees.", money(v.sale.unwrap_or(0)), money(v.you.paid_in), money(v.you.received)));
                 }
                 Stage::Lost => {
-                    ui.label(format!("The bank owns this project now. Your holding company still has {}, and you can build somewhere else with it.", money(v.balance(Account::Holding))));
+                    ui.label(format!("The bank owns this project now. Your holding company still has {}. If that covers your part, you can build somewhere else.", money(v.balance(Account::Holding))));
                     if ui.add(main("Find another site")).clicked() {
                         self.listing = true;
                     }
@@ -1293,7 +1293,10 @@ mod tests {
         let v = &h.state().village.venture;
         assert!((v.share() - asked - 0.02).abs() < 1e-6 && v.still_to_pay() > still, "{} {}", v.share(), v.still_to_pay());
         press(&mut h, "Sign the loan and build");
-        assert!((h.state().village.venture.owned() - asked - 0.02).abs() < 0.01);
+        while h.state().village.venture.stage < Stage::Building {
+            h.state_mut().step_once();
+        }
+        assert!((h.state().village.venture.owned() - asked - 0.02).abs() < 1e-3, "{}", h.state().village.venture.owned());
     }
 
     /// Two places are enough for one person. A third makes the game ask for a manager.
@@ -1320,7 +1323,8 @@ mod tests {
         h.state_mut().tab = None;
         assert_eq!(h.state().holding.yours(&h.state().village), 3, "{}", h.state().status);
         h.run_steps(3);
-        press(&mut h, "Too little time for this place");
+        h.get_by_role_and_label(egui::accesskit::Role::Button, "Too little time for this place").click();
+        h.run_steps(3);
         assert_eq!(h.state().tab, Some(Tab::Tenants));
         h.get_by_label_contains("a month of rent, and the neighbors");
         press(&mut h, "An experienced manager");
