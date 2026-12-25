@@ -1,7 +1,7 @@
 //! What could be built on every empty lot of a city, and how it turns out: who loses their project,
 //! and what the player makes. Needs the list from `tools/make_city.py --lots`.
 //!
-//!   cargo run --release --example lots -- [lots to play out]
+//!   cargo run --release --example lots -- [lots to play out] [city]
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -15,8 +15,8 @@ const YEARS: u32 = 16;
 
 fn main() {
     let tries: usize = std::env::args().nth(1).and_then(|a| a.parse().ok()).unwrap_or(96);
-    let slug = &Site::deep_creek().city;
-    let mut city = City::new(CityData::named(slug).unwrap(), 1);
+    let slug = &std::env::args().nth(2).unwrap_or_else(|| Site::deep_creek().city.clone());
+    let mut city = City::new(CityData::named(slug).expect("a city that comes with the game"), 1);
     city.lots = city.data.lots(Path::new(&format!("assets/cities/{slug}/lots.csv"))).unwrap_or_else(|e| {
         eprintln!("{e}");
         std::process::exit(1)
@@ -35,6 +35,9 @@ fn main() {
         }
         println!("{kind:?}: fits, by {} {size:?}; does not: {why:?}", if kind == LotUse::Shops { "buildings" } else { "homes up to" });
         let good: Vec<&Site> = sites.iter().filter(|s| s.0 == kind).filter_map(|s| s.1.as_ref().ok()).collect();
+        if good.is_empty() {
+            continue;
+        }
         let spread = |name: &str, f: &dyn Fn(&Site) -> f64| {
             let mut all: Vec<f64> = good.iter().map(|s| f(s)).collect();
             all.sort_by(f64::total_cmp);

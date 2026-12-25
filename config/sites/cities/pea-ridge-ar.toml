@@ -1,0 +1,37 @@
+# Pea Ridge, Arkansas: a small town that people who work in Bentonville and Rogers move to.
+#
+# Laid over deep-creek.toml and corner-lot.toml for lots in this city: only what differs there. "est."
+# marks a judgement made for the game. The partners are real, but none of them has agreed to anything.
+
+at = [36.4540, -94.1190]      # Slack Street, where the town's shops are
+
+[shops]
+rent = 28.0                   # est.; the best space in Bentonville was let for 27.63 to 29.03 and in Rogers for 24.79 to 27.25 (Skyline Report, second half of 2025)
+cost = 170                    # est.; building is cheaper here than in Virginia
+fit_out = 40                  # est.
+cap_rate = 0.07               # est.
+
+[townhomes]
+size = 1_400                  # est.
+cost = 145                    # est.
+price = 297_500               # what the median home is worth (American Community Survey 2019-23)
+
+[site]
+property_tax = 0.0114         # 57.2 mills on a fifth of the value (Arkansas Assessment Coordination Division, 2025 rates)
+
+[economy]
+credit = 16.0                 # as in deep-creek.toml, but for 28 a square foot instead of 35
+# Businesses in ZIP code 72751 in 2023 (Census Bureau, ZIP Code Business Patterns), counted as in
+# deep-creek.toml. The Bureau hides counts below three, so 1 stands for those.
+local = [13, 1, 10, 14, 1, 10, 5, 7]
+
+[partners.office]
+name = "the Arkansas Economic Development Commission"
+[partners.center]
+name = "the Small Business and Technology Development Center"
+[partners.lender]
+name = "Communities Unlimited"
+[partners.street]
+name = "Main Street Arkansas"
+[partners.college]
+name = "Northwest Arkansas Community College"

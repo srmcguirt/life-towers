@@ -70,7 +70,7 @@ fn find_with(home: &Path, city: &str, lot: &Ground, download: impl Fn(overture::
     }
     let data = CityData::named(city).ok_or("an unknown city")?;
     let flat = Flat { middle: data.middle, at: lot.at };
-    let map = make(&download(flat.bounds())?, flat, lot);
+    let map = SiteMap { middle: Some(data.middle), drive_left: data.drive_left, ..make(&download(flat.bounds())?, flat, lot) };
     keep(&file(home, city, &lot.id), &map).unwrap_or_else(|e| eprintln!("The map around the lot could not be kept: {e}"));
     Ok(map)
 }
@@ -371,6 +371,21 @@ mod tests {
         assert_eq!(village.venture.site.lot.as_ref(), Some(&ground));
         assert_eq!(plan.layout(village.venture.site), layout);
         assert_eq!(holding.city(&village).data.zones.iter().map(|z| z.people).sum::<f64>(), people);
+        std::fs::remove_dir_all(&home).unwrap();
+    }
+
+    /// In a country south of the equator where cars keep left, and at home, where they do not.
+    #[test]
+    fn a_map_knows_which_side_cars_drive_on_and_where_the_sun_is() {
+        let home = std::env::temp_dir().join(format!("life-towers-abroad-{}", std::process::id()));
+        for (slug, abroad) in [("auckland-nz", true), (Site::deep_creek().city.as_str(), false)] {
+            let data = CityData::named(slug).unwrap();
+            let lot = Lot { at: data.zones[0].at, zone: 0, ..lot() };
+            let ground = Site::on_lot(slug, &City::new(data, 1), &lot).unwrap().lot.unwrap();
+            let flat = Flat { middle: data.middle, at: ground.at };
+            let map = find_with(&home, slug, &ground, |_| Ok(raw(flat, 25.0))).unwrap();
+            assert_eq!((map.drive_left, map.southern(), data.southern()), (abroad, abroad, abroad), "{slug}");
+        }
         std::fs::remove_dir_all(&home).unwrap();
     }
 

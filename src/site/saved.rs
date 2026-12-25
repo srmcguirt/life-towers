@@ -156,10 +156,16 @@ pub(crate) fn once<T>(kept: &Kept<T>, saved: Value, read: impl FnOnce(Value) -> 
     Ok(new)
 }
 
-/// The settings of a project, as they were when it began.
+/// The settings of a project, as they were when it began. What is new comes from the same plot today,
+/// or for an empty lot from what holds in its city.
 pub(super) fn site<'a, D: Deserializer<'a>>(d: D) -> Result<&'static Site, D::Error> {
     static KEPT: Kept<Site> = Mutex::new(Vec::new());
-    once(&KEPT, Value::deserialize(d)?, |saved| onto(Site::deep_creek(), saved).map_err(|e| e.to_string())).map_err(D::Error::custom)
+    let read = |saved: Value| {
+        let named = |key: &str| saved[key].as_str().unwrap_or_default();
+        let today = [named("id"), "deep-creek"].iter().find_map(|id| Site::moved(id, named("city")));
+        onto(today.unwrap_or(Site::deep_creek()), saved).map_err(|e| e.to_string())
+    };
+    once(&KEPT, Value::deserialize(d)?, read).map_err(D::Error::custom)
 }
 
 /// The settings of the economy around a project.
@@ -194,6 +200,14 @@ mod tests {
         let read = site(saved).unwrap();
         assert_eq!((read.land.price, read.economy.local[3]), (1.0, 0.123));
         assert_eq!(read.shops.cap_rate, Site::deep_creek().shops.cap_rate);
+
+        // Each city has settings of its own.
+        let there = Site::moved("deep-creek", "leland-nc").unwrap();
+        assert_ne!(there.shops.rent, Site::deep_creek().shops.rent);
+        let mut saved = serde_json::to_value(there).unwrap();
+        saved["id"] = "leland-nc 12".into();
+        saved["shops"].as_object_mut().unwrap().remove("rent");
+        assert_eq!(site(saved).unwrap().shops.rent, there.shops.rent);
 
         let mut old = SimConfig::default();
         old.rent.base = 7.25;

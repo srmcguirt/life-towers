@@ -1,0 +1,35 @@
+# Palm Coast, Florida: a planned city between Daytona Beach and St. Augustine with thousands of empty lots.
+#
+# Laid over deep-creek.toml and corner-lot.toml for lots in this city: only what differs there. "est."
+# marks a judgement made for the game. The partners are real, but none of them has agreed to anything.
+
+at = [29.5545, -81.2110]      # the shops on Palm Coast Parkway
+
+[shops]
+rent = 30.0                   # est. for new space; the Daytona Beach area averages 20.25 (Matthews, first quarter of 2026)
+cap_rate = 0.07               # shops around Daytona Beach sold at 6.6 to 7.7% (same report)
+
+[townhomes]
+size = 1_500                  # est.
+cost = 148                    # est.
+price = 350_800               # what the median home is worth (American Community Survey 2019-23)
+
+[site]
+property_tax = 0.0182         # 18.17 mills for county, schools and city (Property Tax Almanac, 2025)
+
+[economy]
+credit = 17.143               # as in deep-creek.toml, but for 30 a square foot instead of 35
+# Businesses in ZIP code 32137 in 2023 (Census Bureau, ZIP Code Business Patterns), counted as in
+# deep-creek.toml. The Bureau hides counts below three, so 1 stands for those.
+local = [129, 19, 90, 75, 1, 120, 68, 101]
+
+[partners.office]
+name = "Flagler County Economic Development"
+[partners.center]
+name = "the Florida Small Business Development Center"
+[partners.lender]
+name = "the Black Business Investment Fund"
+[partners.street]
+name = "Florida Main Street"
+[partners.college]
+name = "Daytona State College"

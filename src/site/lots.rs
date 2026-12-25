@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 
 use super::layout::{ALLEY, BESIDE, HOME, Layout, ROAD, STALL, WALK, along};
 use super::map::{Lot, Point, inside};
-use super::plan::{Plan, Site};
+use super::plan::{Plan, Site, lay_over};
 use crate::city::{self, City, LotUse};
 
 macro_rules! table {
@@ -29,7 +29,7 @@ table!(Homes { per_hectare: f64, most: u32 });
 table!(Price { shops: f64, homes: f64, spare: f64 });
 table!(Place { rent: f64, rents: [f64; 2], income: f64, prices: [f64; 2] });
 table!(Work { per_acre: f64, least: f64, patio: f64 });
-table!(Rules { like: String, seller: String, credit: String, size: Size, shops: Shops, homes: Homes, land: Price, place: Place, work: Work });
+table!(Rules { like: String, seller: String, credit: String, note: String, size: Size, shops: Shops, homes: Homes, land: Price, place: Place, work: Work });
 
 /// Square metres in an acre, and square feet in a square metre.
 const ACRE: f64 = 4046.86;
@@ -104,7 +104,18 @@ pub struct Ground {
 
 fn rules(city: &str) -> Option<&'static Rules> {
     static ALL: OnceLock<BTreeMap<String, Rules>> = OnceLock::new();
-    ALL.get_or_init(|| toml::from_str(include_str!("../../config/lots.toml")).expect("config/lots.toml is valid")).get(city)
+    ALL.get_or_init(|| {
+        // What a city does not say for itself is as in `usual`.
+        let mut all: BTreeMap<String, toml::Table> = toml::from_str(include_str!("../../config/lots.toml")).expect("config/lots.toml is valid");
+        let usual = all.remove("usual").expect("config/lots.toml has usual rules");
+        let whole = |own| {
+            let mut rules = usual.clone();
+            lay_over(&mut rules, own);
+            rules.try_into().expect("config/lots.toml is valid")
+        };
+        all.into_iter().map(|(city, own)| (city, whole(own))).collect()
+    })
+    .get(city)
 }
 
 impl Rules {
@@ -369,6 +380,10 @@ fn way_in(lot: &city::Lot, edge: &[Point], street: &[Point], gate: &Lot, u: f32,
     if along(gate.point(u + ROAD / 2.0, 0.0), street) > 2.0 || along(gate.point(u + WAY_IN, 0.0), street) > 4.0 {
         return false;
     }
+    // Nor may it miss the end of the street.
+    if (-25..=25).all(|k| along(gate.point(u + ROAD / 2.0, k as f32 / 10.0), street) > 0.5) {
+        return false;
+    }
     [u, u + WAY_IN / 2.0, u + WAY_IN].into_iter().all(|u| {
         let mut out = 0.0;
         for k in 0..(v / CELL) as usize {
@@ -393,9 +408,14 @@ pub fn credit(city: &str) -> &'static str {
     rules(city).map_or("", |r| &r.credit)
 }
 
+/// Anything else the player should know about prices there.
+pub fn note(city: &str) -> &'static str {
+    rules(city).map_or("", |r| &r.note)
+}
+
 /// Is there room for anything on this lot? Its price is another matter, and takes longer to work out.
 pub fn fits(city: &str, lot: &city::Lot) -> bool {
-    let like = rules(city).and_then(|r| Site::all().into_iter().find(|s| s.id == r.like).map(|s| (r, s)));
+    let like = rules(city).and_then(|r| Site::moved(&r.like, city).map(|s| (r, s)));
     like.is_some_and(|(r, s)| Ground::find(r, s, lot).is_ok())
 }
 
@@ -406,7 +426,7 @@ impl Site {
             return Err(No::Taken);
         }
         let rules = rules(slug).ok_or(No::Prices)?;
-        let named = |id: &str| Site::all().into_iter().find(|s| s.id == id).ok_or(No::Prices);
+        let named = |id: &str| Site::moved(id, slug).ok_or(No::Prices);
         let (like, seller) = (named(&rules.like)?, named(&rules.seller)?);
         let (ground, street) = Ground::find(rules, like, lot)?;
         // How good a place it is for shops and for homes, next to the site the figures are from.

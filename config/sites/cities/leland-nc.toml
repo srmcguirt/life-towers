@@ -1,0 +1,35 @@
+# Leland, North Carolina: one of the fastest growing towns in the country, across the river from Wilmington.
+#
+# Laid over deep-creek.toml and corner-lot.toml for lots in this city: only what differs there. "est."
+# marks a judgement made for the game. The partners are real, but none of them has agreed to anything.
+
+at = [34.2255, -78.0290]      # the shops on Village Road and US 17
+
+[shops]
+rent = 33.0                   # est. for new space; all of Wilmington averages 21.25 (Lee & Associates, third quarter of 2026)
+cap_rate = 0.0714             # Wilmington (same report)
+
+[townhomes]
+size = 1_600                  # est.
+cost = 156                    # est.
+price = 398_900               # what the median home is worth (American Community Survey 2019-23)
+
+[site]
+property_tax = 0.0062         # 0.622 per 100 dollars for county, town and fire service (Property Tax Almanac, 2026)
+
+[economy]
+credit = 18.857               # as in deep-creek.toml, but for 33 a square foot instead of 35
+# Businesses in ZIP code 28451 in 2023 (Census Bureau, ZIP Code Business Patterns), counted as in
+# deep-creek.toml. The Bureau hides counts below three, so 1 stands for those.
+local = [72, 11, 35, 64, 1, 65, 28, 34]
+
+[partners.office]
+name = "Brunswick Business & Industry Development"
+[partners.center]
+name = "the Small Business and Technology Development Center"
+[partners.lender]
+name = "the Carolina Small Business Development Fund"
+[partners.street]
+name = "North Carolina Main Street"
+[partners.college]
+name = "Brunswick Community College"

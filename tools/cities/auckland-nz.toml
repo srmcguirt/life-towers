@@ -1,0 +1,2 @@
+name = "Auckland, New Zealand"
+box = [174.45, -37.12, 175.02, -36.55]   # west, south, east, north: the built-up part, from Silverdale to Drury

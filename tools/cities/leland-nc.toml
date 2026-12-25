@@ -1,0 +1,14 @@
+name = "Leland, North Carolina"
+state = "NC"
+county = "37019"              # Brunswick County
+place = "37680"               # five-digit town code used by the Census Bureau
+
+# Empty lots, from the statewide parcel map of NC OneMap, which takes it from the counties. A lot is
+# empty when the tax office has land there but no building. Codes from 0100 are for homes, 0640 is
+# industry and 0700 business. Land that belongs to the public or to the neighbors together is left out.
+[lots]
+url = "https://services.nconemap.gov/secure/rest/services/NC1Map_Parcels/FeatureServer/1"
+id = "parno"
+smallest = 0.25               # acres
+homes = "cntyname='Brunswick' AND improvval=0 AND landval>5000 AND parusecode LIKE '01%' AND ownname NOT LIKE '%TOWN OF%' AND ownname NOT LIKE '%COUNTY%' AND ownname NOT LIKE '%ASSOC%' AND ownname NOT LIKE '%HOA%' AND ownname NOT LIKE '%CHURCH%'"
+shops = "cntyname='Brunswick' AND improvval=0 AND landval>5000 AND parusecode IN ('0640','0700') AND ownname NOT LIKE '%TOWN OF%' AND ownname NOT LIKE '%COUNTY%' AND ownname NOT LIKE '%ASSOC%' AND ownname NOT LIKE '%HOA%' AND ownname NOT LIKE '%CHURCH%'"
