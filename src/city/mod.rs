@@ -226,7 +226,7 @@ impl City {
 
     fn work_and_move(&mut self, mood: f64) {
         let set = Settings::usual();
-        let grown = (1.0 + self.data.jobs_growth).powf(self.years()) * (1.0 + mood);
+        let grown = set.grown(self.data.jobs_growth, self.years()).0 * (1.0 + mood);
         for (p, s) in self.places.iter_mut().zip(&self.start) {
             p.jobs = s.jobs * grown;
         }
@@ -258,7 +258,8 @@ impl City {
 
     fn build(&mut self, mood: f64) {
         let set = Settings::usual();
-        let rate = self.data.homes_growth / YEAR * (1.0 + self.data.homes_growth).powf(self.years()) * (set.homes.slump * mood).exp();
+        let (size, growth) = set.grown(self.data.homes_growth, self.years());
+        let rate = growth / YEAR * size * (set.homes.slump * mood).exp();
         // Outside the city limits nobody votes and every neighborhood grows alike.
         for (i, z) in self.data.zones.iter().enumerate().filter(|(_, z)| !z.inside) {
             self.places[i].homes += (self.start[i].homes * rate).max(0.0) * f64::from(z.km2 > 0.0);

@@ -32,7 +32,8 @@ cargo run --release -- --until settled              # Deep Creek, ready for a th
 cargo run --release -- --until open --second        # the same, with shops on the lot next door
 cargo run --release -- --until trouble --seed 52    # the loan comes due in a slump
 cargo run --release -- --start 1                    # office towers, starting in a small town
-cargo run --release -- --map auckland-new-lynn      # look around New Lynn, Auckland (map only, nothing to build yet)
+cargo run --release -- --city --in durham-nc        # the city map of another city
+cargo run --release -- --map auckland-new-lynn      # look around New Lynn, Auckland (map only)
 cargo test --release                                # all tests
 ```
 
@@ -68,7 +69,7 @@ Five partners in the city can help with the shops. Each wants a promise kept by 
 
 Keep a promise and they trust you more, bring more people and speak up for you with the council. Break one and every partner in that city hears about it. So do tenants: they pay less rent and come more slowly until your name mends.
 
-The partners have the names of real organizations in Chesapeake and Virginia, but what they offer in the game is made up. None of them has anything to do with it.
+Most partners have the names of real organizations in or near each city, but what they offer in the game is made up. None of them has anything to do with it.
 
 ## Where things are
 
@@ -79,19 +80,26 @@ The partners have the names of real organizations in Chesapeake and Virginia, bu
 - `data/`: US employment, business survival and trade figures. `data/cities/` holds one file for each city.
 - `examples/`: experiments that play many games and print the results.
 - `tools/make_site.py`: builds the map of a real place from public data. `tools/make_site_nz.py` does the same for a place in Auckland, New Zealand, and also lists every lot with its zone.
-- `tools/make_city.py`: builds a city file for any US county from public data.
+- `tools/make_city.py`: builds a city file for any US town or county from public data. `tools/make_city_nz.py` does the same for New Zealand.
 
 ## Empty lots
 
-You can build on the real empty lots of Chesapeake. Press **City**, then **City map**, and click a dot to see what fits there and what it might cost. The lots, their outlines and their streets are real, but the prices are guesses, and nobody has said that a lot is for sale.
+You can build on the real empty lots of six cities. Press **City**, then **City map**, choose a city at the top, and click a dot to see what fits there and what it might cost. The lots, their outlines and their streets are real, but the prices are guesses, and nobody has said that a lot is for sale.
 
-The city shares its parcel map under [CC BY-NC-ND 4.0](https://catalog.data.gov/dataset/parcels-627cf), so the list is not part of this repository. Make your own copy with:
+| City | Size | Make its list of lots with |
+|---|---|---|
+| Pea Ridge, Arkansas | small town | `python3 tools/make_city.py pea-ridge-ar --lots` |
+| Leland, North Carolina | town | `python3 tools/make_city.py leland-nc --lots` |
+| Palm Coast, Florida | city | `python3 tools/make_city.py palm-coast-fl --lots` |
+| Chesapeake, Virginia | city | `python3 tools/make_city.py chesapeake-va --lots` |
+| Durham, North Carolina | big city | `python3 tools/make_city.py durham-nc --lots` |
+| Auckland, New Zealand | big city | `python3 tools/make_city_nz.py auckland-nz --lots` |
 
-```bash
-python3 tools/make_city.py chesapeake-va --lots
-```
+The lists are not part of this repository, because not every map they come from may be shared. Chesapeake's is under [CC BY-NC-ND 4.0](https://catalog.data.gov/dataset/parcels-627cf), for one. Without a list you can still look at the city, but not build there. Python 3.11 or newer is all you need. Each list takes a few minutes, and the map services are sometimes too busy: then run the command again, and it goes on where it stopped.
 
-When you start planning on a lot, the game downloads the real land around it: buildings, roads, water, woods and shops in a square of 3 km. That needs the web and takes a few seconds, and happens once for each lot. The copy stays in `assets/cities/chesapeake-va/around/` and is not updated, so a place does not change while you build there. Delete a lot's file there to fetch it again. The ground is drawn level, and trees stand where satellites saw woods, not each in its real place. Buildings without a known height get a usual one for their size.
+Rents, prices, building costs and taxes differ by city (`config/sites/cities/`). In Auckland all prices are in US dollars, at a fixed exchange rate.
+
+When you start planning on a lot, the game downloads the real land around it: buildings, roads, water, woods and shops in a square of 3 km. That needs the web and takes a few seconds, and happens once for each lot. The copy stays in the city's own folder, such as `assets/cities/chesapeake-va/around/`, and is not updated, so a place does not change while you build there. Delete a lot's file there to fetch it again. The ground is drawn level, and trees stand where satellites saw woods, not each in its real place. Buildings without a known height get a usual one for their size.
 
 ## Map data and credits
 
@@ -102,7 +110,9 @@ When you start planning on a lot, the game downloads the real land around it: bu
 - People, homes, incomes and jobs: U.S. Census Bureau (American Community Survey and LEHD).
 - Cars a day on main roads: Federal Highway Administration (HPMS).
 - Land around the empty lots: © OpenStreetMap contributors, [Overture Maps Foundation](https://overturemaps.org). Woods, crops and wetland: © ESA WorldCover project, contains modified Copernicus Sentinel data processed by the ESA WorldCover consortium (CC BY 4.0). The game downloads this itself, and none of it is in this repository.
-- Streets beside the empty lots: U.S. Census Bureau (TIGERweb).
+- Streets beside the empty lots: U.S. Census Bureau (TIGERweb), and Land Information New Zealand in Auckland.
+- Empty lots, none of which are in this repository: City of Chesapeake; Arkansas GIS Office and Benton County; NC OneMap with Brunswick County and Durham County; Florida Department of Revenue and Flagler County; Land Information New Zealand (CC BY 4.0), with zones from the Auckland Unitary Plan.
+- Auckland's people, homes, incomes, jobs and neighborhoods (`data/cities/auckland-nz.json`), changed to fit the game: Stats NZ, CC BY 4.0. Cars a day: Auckland Transport, CC BY 4.0.
 - Outline of the plot: City of Chesapeake open data.
 - Fonts: Barlow and Barlow Condensed by Jeremy Tribby, under the SIL Open Font License (`assets/fonts/OFL.txt`).
 - New Lynn, Auckland (`assets/sites/auckland-new-lynn/`), changed to fit the game:
@@ -113,4 +123,4 @@ When you start planning on a lot, the game downloads the real land around it: bu
   - Streets, water and places: © OpenStreetMap contributors, Open Database License.
 - Pixel art for the office towers: made with PixelLab.
 
-This is a game about a real place, not an appraisal, investment advice or a proposal to the city. It is not connected to the City of Chesapeake or Auckland Council.
+This is a game about a real place, not an appraisal, investment advice or a proposal to the city. It is not connected to any of the cities in it or to Auckland Council.
