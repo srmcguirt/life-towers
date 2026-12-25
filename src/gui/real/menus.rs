@@ -2,8 +2,9 @@
 //! pause menu. White gaps, dark panels and painted scenes at full strength, unlike the map.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
-use bevy_egui::egui::{self, Align2, Color32, CornerRadius, FontId, Key, Pos2, Rect, Sense, Shape, Stroke, TextureHandle, pos2, vec2};
+use bevy_egui::egui::{self, Align2, Color32, CornerRadius, FontId, Galley, Key, Pos2, Rect, Sense, Shape, Stroke, TextureHandle, pos2, vec2};
 use life_towers::site::{Plan, Site, Stage, usd};
 
 use super::dock::head;
@@ -162,12 +163,19 @@ impl<'a> Sheet<'a> {
         self.ui.painter().text(self.zero + vec2(x, y) * self.k, align, text, font, color)
     }
 
-    /// Text that goes on over several lines. Returns its height.
-    fn wrapped(&self, x: f32, y: f32, w: f32, text: &str, font: FontId, color: Color32) -> f32 {
+    /// Text that goes on over several lines, still to be drawn, and its height.
+    fn lines(&self, w: f32, text: &str, font: FontId, color: Color32) -> (Arc<Galley>, f32) {
         let g = self.ui.painter().layout(text.to_owned(), font, color, w * self.k);
         let high = g.size().y / self.k;
-        self.ui.painter().galley(self.zero + vec2(x, y) * self.k, g, color);
-        high
+        (g, high)
+    }
+
+    fn draw(&self, x: f32, y: f32, lines: Arc<Galley>) {
+        self.ui.painter().galley(self.zero + vec2(x, y) * self.k, lines, Color32::WHITE);
+    }
+
+    fn wrapped(&self, x: f32, y: f32, w: f32, text: &str, font: FontId, color: Color32) {
+        self.draw(x, y, self.lines(w, text, font, color).0);
     }
 
     /// Letters like the ones on the title: cream with a pink edge, and a little askew.
@@ -445,10 +453,9 @@ impl Real {
             at += w + GAP;
             let asked = self.menus.sure == Some(name);
             let under = match name {
-                "Continue" => match (&self.menus.failed, &latest) {
-                    (Some(e), _) => e.clone(),
-                    (_, Some((_, card))) => format!("{}, {}", card.place, card.date),
-                    _ => format!("{}, {}", self.site.name, self.village.venture.date()),
+                "Continue" => match &latest {
+                    Some((_, card)) => format!("{}, {}", card.place, card.date),
+                    None => format!("{}, {}", self.site.name, self.village.venture.date()),
                 },
                 "New game" if i == 0 => "Buy land, build, and find tenants".to_owned(),
                 "Quit" if asked => "Press again. Your game is lost".to_owned(),
@@ -481,9 +488,16 @@ impl Real {
         self.unsafe_game().then(|| format!("This ends your game in {}, which is not saved.", self.site.name))
     }
 
-    /// Open a saved game, or say why that does not work.
+    /// Open a saved game, or say on the list of them why that does not work.
     fn go_on_with(&mut self, id: &str) {
-        if let Err(e) = self.open_game(id) {
+        if self.menus.playing && self.saves.is_current(id) {
+            self.back_to_the_game();
+        } else if self.certain("open")
+            && let Err(e) = self.open_game(id)
+        {
+            if self.menus.page != Some(Page::Saved) {
+                self.go_to(Page::Saved);
+            }
             self.menus.failed = Some(e);
         }
     }
@@ -552,13 +566,16 @@ impl Real {
             }
         }
         s.fill(EDGE, end - line, s.w - 2.0 * EDGE, line, PANEL);
-        let text = match (&self.menus.failed, &self.menus.unwanted) {
+        let (text, color) = match (&self.menus.failed, &self.menus.unwanted) {
             (Some(e), _) => (e.as_str(), BAD),
             (_, Some(_)) => ("Press again to delete this game for good.", BAD),
+            _ if self.menus.sure.is_some() => ("Press again. Your game in progress is not saved.", BAD),
             _ if count == 0 => ("There are no saved games yet.", Color32::WHITE),
             _ => ("The game saves itself while you play, and when you stop.", Color32::WHITE),
         };
-        s.text(EDGE + 30.0, end - line / 2.0, Align2::LEFT_CENTER, text.0, s.body(20.0), text.1);
+        let room = s.w - 2.0 * EDGE - 60.0 - if count > EACH { 480.0 } else { 0.0 };
+        let (told, tall) = s.lines(room, text, s.body(20.0), color);
+        s.draw(EDGE + 30.0, end - (line + tall) / 2.0, told);
         if count > EACH {
             let last = s.w - EDGE;
             for (name, x, to) in [("Newer", last - 330.0, first.checked_sub(EACH)), ("Older", last - 161.0, Some(first + EACH).filter(|&n| n < count))] {
@@ -571,7 +588,7 @@ impl Real {
             s.text(last - 350.0, end - line / 2.0, Align2::RIGHT_CENTER, format!("{} to {} of {count}", first + 1, first + games.len()), s.body(18.0), SOFT);
         }
         if let Some(id) = delete {
-            self.menus.failed = None;
+            (self.menus.failed, self.menus.sure) = (None, None);
             if self.menus.unwanted.as_ref() == Some(&id) {
                 self.menus.unwanted = None;
                 self.delete_game(&id);
@@ -580,6 +597,7 @@ impl Real {
             }
         }
         if let Some(id) = open {
+            (self.menus.failed, self.menus.unwanted) = (None, None);
             self.go_on_with(&id);
         }
         back
@@ -852,16 +870,18 @@ impl Real {
         for (x, y, w, h) in [(0.0, 0.0, w, EDGE), (0.0, h - EDGE, w, EDGE), (w - EDGE, 0.0, EDGE, h), (0.0, 0.0, EDGE + side + GAP, h)] {
             s.fill(x, y, w, h, Color32::WHITE);
         }
-        s.fill(EDGE, EDGE, side, 206.0, PANEL);
-        s.heading(EDGE + 32.0, EDGE + 74.0, "Paused", 84.0);
-        s.text(EDGE + 32.0, EDGE + 142.0, Align2::LEFT_CENTER, format!("{}, {}", self.site.name, self.village.venture.date()), s.body(19.0), Color32::WHITE);
         let (text, color) = match &self.saves.trouble {
             Some(e) => (format!("This game could not be saved: {e}"), BAD),
             None if self.saves.safe() => ("Your game is saved.".to_owned(), SOFT),
             None => ("This game is not being saved.".to_owned(), SOFT),
         };
-        s.wrapped(EDGE + 32.0, EDGE + 160.0, side - 64.0, &text, s.body(17.0), color);
-        let mut y = EDGE + 206.0 + GAP;
+        let (told, tall) = s.lines(side - 64.0, &text, s.body(17.0), color);
+        let top = 206f32.max(178.0 + tall);
+        s.fill(EDGE, EDGE, side, top, PANEL);
+        s.heading(EDGE + 32.0, EDGE + 74.0, "Paused", 84.0);
+        s.text(EDGE + 32.0, EDGE + 142.0, Align2::LEFT_CENTER, format!("{}, {}", self.site.name, self.village.venture.date()), s.body(19.0), Color32::WHITE);
+        s.draw(EDGE + 32.0, EDGE + 160.0, told);
+        let mut y = EDGE + top + GAP;
         for (i, name) in ["Back to the game", "Settings", "Start over with new luck"].into_iter().enumerate() {
             let high = if i == 0 { 92.0 } else { 76.0 };
             let under = match i {

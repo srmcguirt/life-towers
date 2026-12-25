@@ -5,10 +5,12 @@ use std::sync::{Mutex, OnceLock};
 
 use serde::de::Error;
 use serde::{Deserialize, Deserializer, Serialize};
+use serde_json::Value;
 
 use super::Project;
 use crate::config::NS;
 use crate::site::map::{Point, inside};
+use crate::site::saved::{Kept, once};
 
 macro_rules! table {
     ($name:ident { $($field:ident: $t:ty),* $(,)? }) => {
@@ -165,7 +167,8 @@ pub struct CityData {
 
 /// The figures of a city in a saved game, which are kept as they were when that game began.
 pub(super) fn frozen<'a, D: Deserializer<'a>>(d: D) -> Result<&'static CityData, D::Error> {
-    CityData::work_out(CityData::deserialize(d)?).map(|c| &*Box::leak(Box::new(c))).map_err(D::Error::custom)
+    static KEPT: Kept<CityData> = Mutex::new(Vec::new());
+    once(&KEPT, Value::deserialize(d)?, |saved| CityData::work_out(serde_json::from_value(saved).map_err(|e| e.to_string())?)).map_err(D::Error::custom)
 }
 
 /// Cities built into the game. Add one with `tools/make_city.py`.

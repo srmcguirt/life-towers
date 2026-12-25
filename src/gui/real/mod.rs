@@ -18,6 +18,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use bevy::anti_alias::smaa::Smaa;
+use bevy::app::OnAppExitSystems;
 use bevy::asset::embedded_asset;
 use bevy::camera::{CameraOutputMode, Hdr, ImageRenderTarget, RenderTarget};
 use bevy::core_pipeline::fullscreen_material::FullscreenMaterialPlugin;
@@ -542,9 +543,9 @@ pub fn run(options: Options) {
         .add_systems(PreStartup, |mut s: ResMut<EguiGlobalSettings>| s.auto_create_primary_context = false)
         .add_systems(Startup, set_up)
         .add_systems(Update, (build, drive, walk, aim, pace, take_picture, frame, leave))
-        .add_systems(EguiPrimaryContextPass, windows)
-        .add_systems(Last, save_before_the_end)
-        .run();
+        .add_systems(EguiPrimaryContextPass, windows);
+    save_at_the_end(&mut app);
+    app.run();
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -784,11 +785,15 @@ fn pace(real: Res<Real>, mut settings: ResMut<WinitSettings>) {
     settings.unfocused_mode = if idle { UpdateMode::reactive_low_power(Duration::from_secs(1)) } else { UpdateMode::Continuous };
 }
 
-/// However the game is left, nothing since the last save is lost.
-fn save_before_the_end(mut real: ResMut<Real>, mut exit: MessageReader<AppExit>) {
-    if exit.read().next().is_some() {
-        real.save_now();
-    }
+/// However the game is left, nothing since the last save is lost. Bevy only decides to stop at the end
+/// of a frame, once the last window is closed, so this has to come after that.
+fn save_at_the_end(app: &mut App) {
+    let save = |mut real: ResMut<Real>, mut exit: MessageReader<AppExit>| {
+        if exit.read().next().is_some() {
+            real.save_now();
+        }
+    };
+    app.add_systems(Last, save.in_set(OnAppExitSystems));
 }
 
 /// Quit, or go to the other half of the game.

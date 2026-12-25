@@ -26,7 +26,7 @@ A property-developer game on top of a simulated economy, in Rust with Bevy and e
 ### Saved games
 
 - The game saves itself (`src/gui/real/saves.rs`). A saved game holds everything, the settings of its projects and the figures and lots of its cities included, and the land around its lots lies beside it.
-- Old games must keep opening. Give every new field in a saved struct `#[serde(default)]`, with a value that plays as before. `src/site/saved.rs` says what else to do. The games in `tests/saves/` are examples of older versions: add to them, but never write one again.
+- Old games must keep opening. Give every new field in a saved struct `#[serde(default)]`, with a value that plays as before. `src/site/saved.rs` says what else to do. The games in `tests/saves/` are examples of older versions. Never write one again, but add examples with what is new (`write_examples` in `tests/saves.rs` makes them).
 - `saves/` stays out of this repository, because the lists of lots in it may not be shared.
 
 ### Cities

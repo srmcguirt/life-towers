@@ -383,6 +383,7 @@ impl std::fmt::Display for ActionError {
 /// Persistent physical building grid + continuous utility/market fields.
 #[derive(Serialize, Deserialize)]
 pub struct TowerWorld {
+    #[serde(deserialize_with = "crate::site::saved::config")]
     pub cfg: SimConfig,
     pub num_towers: usize,
     pub floors: usize,

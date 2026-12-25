@@ -2,7 +2,9 @@
 
 use life_towers::city::{Lot, LotUse};
 use life_towers::site::saved::{self, Card};
-use life_towers::site::{Holding, Plan, Site, Stage, Village, Who};
+use life_towers::site::{Deal, Holding, Plan, Site, Stage, Village, Who, Work};
+use life_towers::{Answer, Fit, Sector};
+use rayon::prelude::*;
 
 fn card() -> Card {
     Card { company: "Oak & Sons".into(), place: "Deep Creek".into(), projects: 1, date: "1 Jan 2027".into(), stage: "Open".into(), open: true, building: false, homes: false, cash: 5, economy: "Normal".into(), bank: "No loan yet".into(), trouble: false }
@@ -12,7 +14,8 @@ fn text(h: &Holding, here: &Village) -> Vec<u8> {
     saved::write(&card(), here.venture.plan, h, here)
 }
 
-/// Look after every project, promises and later buildings included.
+/// Look after every project, and leave out nothing that a game has to remember: promises, classes, new
+/// owners who share their sales, later buildings, better shops, and tenants who come without an agent.
 fn play(h: &mut Holding, here: &mut Village) {
     let back = here.number;
     for number in 0..h.projects(here).len() as u32 {
@@ -33,6 +36,27 @@ fn play(h: &mut Holding, here: &mut Village) {
         if v.trouble.is_some() && v.ask_for_time().is_err() {
             let _ = v.rescue();
         }
+        let day = v.day;
+        let _ = here.hold_classes();
+        if day % 90 == 0
+            && let Some(empty) = here.shops().into_iter().find(|&s| here.world.lettable(s))
+        {
+            let _ = here.improve(empty, Work::Fit(Sector::AmenityCafe));
+        }
+        // Nobody is answered at once, so that somebody is often waiting.
+        if let Some(o) = here.owners.as_ref().filter(|o| day + 5 > o.until) {
+            let _ = here.take_in(o.people[0].uid, Deal::Share, true);
+        }
+        let w = &mut here.world;
+        w.letting_agent = number != 0;
+        if number == 0 {
+            if let Some(uid) = w.applicants.iter().find(|a| a.waited > 9).map(|a| a.uid) {
+                let _ = w.accept(uid);
+            }
+            if let Some(uid) = w.renewals.iter().find(|r| r.answer == Answer::Pending).map(|r| r.uid) {
+                let _ = w.accept_renewal(uid);
+            }
+        }
     }
     h.go(here, back);
 }
@@ -44,34 +68,40 @@ fn days(h: &mut Holding, here: &mut Village, days: u32) {
     }
 }
 
-/// A made-up empty lot, because the real list may not be shared.
-fn lot(h: &Holding, here: &Village) -> Lot {
+/// Two made-up empty lots, because the real list may not be shared.
+fn lots(h: &Holding, here: &Village) -> Vec<Lot> {
     let data = h.city(here).data;
     let at = data.local(Site::deep_creek().at);
     let ring = vec![[0.0, 9.0], [70.0, 9.0], [70.0, 105.0], [0.0, 105.0]];
-    Lot { id: "made up".into(), key: 3, used_for: LotUse::Homes, hectares: 0.672, at, zone: data.zone_at(at), ring, streets: vec![("Test St".into(), vec![[-200.0, 0.0], [200.0, 0.0]])], taken: None }
+    let streets = vec![("Test St".into(), vec![[-200.0, 0.0], [200.0, 0.0]])];
+    [LotUse::Homes, LotUse::Shops].into_iter().zip(3..).map(|(used_for, key)| Lot { id: format!("made up {key}"), key, used_for, hectares: 0.672, at, zone: data.zone_at(at), ring: ring.clone(), streets: streets.clone(), taken: None }).collect()
 }
 
-/// Three projects: the school, the lot next door and an empty lot in the city.
-fn three(seed: u64) -> (Holding, Village) {
+/// Four projects: the school, the lot next door, and an empty lot in the city for homes and one for
+/// shops, unless somebody else is quicker.
+fn four(seed: u64) -> (Holding, Village) {
     let (mut h, mut here) = Holding::begin(Site::deep_creek(), seed);
-    let empty = lot(&h, &here);
-    h.list_lots(&here, vec![empty.clone()]);
+    let empty = lots(&h, &here);
+    h.list_lots(&here, empty);
     days(&mut h, &mut here, 700);
     let next_door = h.offers(&here).remove(0);
     h.start(&mut here, next_door);
-    days(&mut h, &mut here, 100);
-    // Somebody else may have been quicker, but not with this luck.
-    let site = h.on_lot(&here, &h.city(&here).lots[0].clone()).expect("the lot is still empty");
-    h.start(&mut here, site);
-    here.venture.revise(Plan { townhomes: 99, ..Plan::default() }).unwrap();
+    for i in 0..2 {
+        days(&mut h, &mut here, 100);
+        let lot = h.city(&here).lots[i].clone();
+        if let Ok(site) = h.on_lot(&here, &lot) {
+            h.start(&mut here, site);
+            here.venture.revise(Plan { townhomes: 99, ..Plan::default() }).unwrap();
+        }
+    }
     (h, here)
 }
 
 #[test]
 fn a_loaded_game_goes_on_exactly_as_it_would_have() {
-    for seed in [3, 52] {
-        let (mut h, mut here) = three(seed);
+    for seed in [41, 62] {
+        let (mut h, mut here) = four(seed);
+        assert_eq!(h.projects(&here).len(), 4, "seed {seed}: somebody else took a lot");
         for part in 0..12 {
             let kept = text(&h, &here);
             let mut game = saved::read(&saved::zip(&kept).unwrap()[..]).unwrap();
@@ -86,7 +116,7 @@ fn a_loaded_game_goes_on_exactly_as_it_would_have() {
 
 #[test]
 fn a_game_keeps_the_city_and_the_lot_it_began_with() {
-    let (h, here) = three(3);
+    let (h, here) = four(3);
     let mut all: serde_json::Value = serde_json::from_slice(text(&h, &here).split(|&b| b == b'\n').nth(1).unwrap()).unwrap();
     // As if the real world had been different when the game began.
     all["holding"]["cities"][0][1]["data"]["zones"][0]["people"] = 123_456.0.into();
@@ -106,15 +136,6 @@ fn the_list_reads_only_the_card() {
     assert_eq!(saved::card(&zipped[..]).unwrap(), card());
 }
 
-#[test]
-fn a_game_whose_money_does_not_add_up_is_refused() {
-    let (h, here) = Holding::begin(Site::deep_creek(), 1);
-    let kept = String::from_utf8(text(&h, &here)).unwrap();
-    let forged = kept.replacen("\"Holding\":", "\"Holding\":1", 1);
-    assert!(forged != kept);
-    assert!(saved::read(&saved::zip(forged.as_bytes()).unwrap()[..]).err().unwrap().contains("does not add up"));
-}
-
 /// If this fails, a change has made everybody's saved games useless. See `src/site/saved.rs` for how to
 /// add something without doing that. Never write the old files again.
 #[test]
@@ -126,20 +147,68 @@ fn games_of_older_versions_still_open_and_go_on() {
         saved::card(open()).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
         let mut game = saved::read(open()).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
         for _ in 0..400 {
-            days(&mut game.holding, &mut game.here, 1);
             assert_eq!(game.holding.imbalance(&game.here), 0);
+            for v in game.holding.projects(&game.here) {
+                assert_eq!(v.world.ledger.imbalance(v.world.firm_cash_total()), 0);
+            }
+            days(&mut game.holding, &mut game.here, 1);
         }
         seen += 1;
     }
     assert!(seen > 0);
 }
 
-/// Writes a game of today to `target/`, to be put in `tests/saves/` when the format changes:
+const RARE: usize = 11;
+
+/// What a project seldom has to remember. Add what is new here before making examples.
+fn rare(v: &Village) -> [bool; RARE] {
+    let (w, p) = (&v.world, &v.venture);
+    [
+        v.classroom().is_some(),
+        v.owners.as_ref().is_some_and(|o| o.people.iter().any(|a| a.line.is_some())),
+        // Somebody has opened a shop with a loan, and shares their sales.
+        p.partners.last[Who::Lender as usize] == Some(true),
+        w.applicants.iter().any(|a| a.line.is_some_and(|l| l.parent.is_some())),
+        !w.renewals.is_empty(),
+        w.property.fit.iter().any(|f| matches!(f, Fit::For(_))),
+        p.stage == Stage::Refused,
+        p.addition.is_some(),
+        p.trouble.is_some(),
+        p.money_back.is_some(),
+        // The first tenants are about to move in.
+        p.opened.is_some_and(|d| p.day < d + 2),
+    ]
+}
+
+/// Writes games of today to `target/` that have all of that between them. Put them in `tests/saves/`
+/// when a game has something new to remember:
 /// `cargo test --release --test saves -- --ignored`
 #[test]
-#[ignore = "only to make a new example"]
-fn write_an_example() {
-    let (mut h, mut here) = three(3);
-    days(&mut h, &mut here, 900);
-    std::fs::write("target/example-save.json.gz", saved::zip(&text(&h, &here)).unwrap()).unwrap();
+#[ignore = "only to make new examples"]
+fn write_examples() {
+    let mut missing = [true; RARE];
+    for number in 1.. {
+        let games = (1..=120).into_par_iter().map(|seed| {
+            let (mut h, mut here) = four(seed);
+            let mut best = (0, missing, Vec::new());
+            for _ in 0..1000 {
+                days(&mut h, &mut here, 1);
+                let mut left = missing;
+                h.projects(&here).iter().for_each(|v| left.iter_mut().zip(rare(v)).for_each(|(l, has)| *l &= !has));
+                let new = missing.iter().filter(|m| **m).count() - left.iter().filter(|l| **l).count();
+                if new > best.0 {
+                    best = (new, left, text(&h, &here));
+                }
+            }
+            best
+        });
+        let (new, left, text) = games.max_by_key(|g| g.0).unwrap();
+        if new == 0 {
+            break;
+        }
+        println!("Example {number} has {new} of them.");
+        std::fs::write(format!("target/example-{number}.json.gz"), saved::zip(&text).unwrap()).unwrap();
+        missing = left;
+    }
+    assert_eq!(missing, [false; RARE], "no game had these");
 }

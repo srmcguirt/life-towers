@@ -93,7 +93,7 @@ The city shares its parcel map under [CC BY-NC-ND 4.0](https://catalog.data.gov/
 python3 tools/make_city.py chesapeake-va --lots
 ```
 
-When you start planning on a lot, the game downloads the real land around it: buildings, roads, water, woods and shops in a square of 3 km. That needs the web and takes a few seconds, and happens once for each lot. The copy stays in `assets/cities/chesapeake-va/around/` and is not updated, so a place does not change while you build there. A saved game has a copy of its own. Delete a lot's file there to fetch it again. The ground is drawn level, and trees stand where satellites saw woods, not each in its real place. Buildings without a known height get a usual one for their size.
+When you start planning on a lot, the game downloads the real land around it: buildings, roads, water, woods and shops in a square of 3 km. That needs the web and takes a few seconds, and happens once for each lot. The copy stays in `assets/cities/chesapeake-va/around/` and is not updated, so a place does not change while you build there. Delete a lot's file there to fetch it again. A saved game has a copy of its own, and keeps the list of lots it began with. The ground is drawn level, and trees stand where satellites saw woods, not each in its real place. Buildings without a known height get a usual one for their size.
 
 ## Map data and credits
 

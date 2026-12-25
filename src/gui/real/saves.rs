@@ -55,20 +55,24 @@ pub struct Saves {
     pub first: usize,
 }
 
-/// Everything goes under another name first, so that a game is never half written.
+/// Everything goes under another name first, so that a game is never half written. A game that could
+/// not be opened again does not take the place of one that can.
 fn put_away(folder: &Path, text: &[u8], lands: &[Around]) -> Result<(), String> {
-    let put = || -> std::io::Result<()> {
+    let put = |zipped: &[u8]| -> std::io::Result<()> {
         fs::create_dir_all(folder)?;
         for (city, lot, land) in lands {
             around::copy(folder, city, lot, &land.map)?;
         }
         let part = folder.join("game.part");
         let mut file = File::create(&part)?;
-        file.write_all(&saved::zip(text)?)?;
+        file.write_all(zipped)?;
         file.sync_all()?;
+        drop(file);
         fs::rename(part, folder.join(FILE))
     };
-    put().map_err(|e| e.to_string())
+    let zipped = saved::zip(text).map_err(|e| e.to_string())?;
+    saved::read(&zipped[..]).map_err(|e| format!("it would not open again. {e}"))?;
+    put(&zipped).map_err(|e| e.to_string())
 }
 
 impl Saves {
@@ -104,6 +108,11 @@ impl Saves {
     /// Is the game in progress safe on the disk?
     pub fn safe(&self) -> bool {
         self.id.is_some() && self.trouble.is_none()
+    }
+
+    /// Is this the game in progress?
+    pub fn is_current(&self, id: &str) -> bool {
+        self.id.as_deref() == Some(id)
     }
 
     /// The games that can be found, newest first.
@@ -230,6 +239,7 @@ impl Real {
         (self.holding, self.village) = (holding, here);
         self.settings.company = company.unwrap_or_default();
         self.settings.save();
+        self.saves.new_game();
         (self.saves.id, self.saves.news, self.saves.day) = (Some(id.to_owned()), false, self.village.world.tick);
         self.maps.kept = self.saves.folder();
         self.arrive();
@@ -247,7 +257,7 @@ impl Real {
             eprintln!("The saved game could not be deleted: {e}");
         }
         self.saves.list = None;
-        if self.saves.id.as_deref() == Some(id) {
+        if self.saves.is_current(id) {
             self.saves.new_game();
             self.menus.stop_playing();
         }
@@ -256,12 +266,15 @@ impl Real {
 
 #[cfg(test)]
 mod tests {
-    use super::super::Page;
     use super::super::tests::made_up;
+    use super::super::{Page, save_at_the_end};
     use super::*;
+    use bevy::prelude::{App, Entity, MinimalPlugins, ResMut, Update, Window, WindowPlugin, With};
+    use bevy::window::WindowCloseRequested;
     use egui_kittest::Harness;
     use egui_kittest::kittest::Queryable;
     use life_towers::city::LotUse;
+    use life_towers::site::Plan;
 
     /// A folder for one test, gone when the test is over.
     struct Folder(PathBuf);
@@ -347,6 +360,29 @@ mod tests {
     }
 
     #[test]
+    fn closing_the_window_loses_nothing() {
+        let folder = Folder::new("closed");
+        let mut real = Real::new(Options { seed: Some(5), ..Default::default() });
+        real.saves.home = Some(folder.0.clone());
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, WindowPlugin::default())).insert_resource(real);
+        app.add_systems(Update, |mut real: ResMut<Real>| real.step_once());
+        save_at_the_end(&mut app);
+        app.update();
+        let window = app.world_mut().query_filtered::<Entity, With<Window>>().single(app.world()).unwrap();
+        app.world_mut().write_message(WindowCloseRequested { window });
+        for _ in 0..5 {
+            if app.should_exit().is_none() {
+                app.update();
+            }
+        }
+        assert!(app.should_exit().is_some());
+        let real = app.world().resource::<Real>();
+        let kept = real.saves.read(real.saves.id.as_ref().expect("it was saved")).unwrap();
+        assert_eq!(kept.here.world.tick, real.village.world.tick);
+    }
+
+    #[test]
     fn a_new_game_leaves_the_old_one_alone_and_each_can_be_deleted() {
         let folder = Folder::new("two");
         let mut h = folder.title();
@@ -393,6 +429,59 @@ mod tests {
         assert!(h.query_by_label("Continue 1").is_none());
         press(&mut h, "Continue 2");
         assert_eq!(h.state().village.world.tick, 1);
+    }
+
+    #[test]
+    fn continue_leads_to_the_list_if_the_last_game_does_not_open() {
+        let folder = Folder::new("half");
+        let mut h = folder.game(Options { seed: Some(5), ..Default::default() });
+        h.state_mut().step_once();
+        assert!(h.state_mut().save_now());
+        // The part for the list is fine, and the game itself is not.
+        let text = whole(h.state());
+        let list = text.iter().position(|&b| b == b'\n').unwrap();
+        let file = h.state().saves.folder().unwrap().join(FILE);
+        fs::write(file, saved::zip(&[&text[..=list], b"{}"].concat()).unwrap()).unwrap();
+        drop(h);
+        let mut h = folder.title();
+        press(&mut h, "Continue");
+        assert_eq!(h.state().menus.page, Some(Page::Saved));
+        assert!(!h.state().menus.is_playing());
+        // Nothing was in progress, so nothing can be lost by trying again.
+        press(&mut h, "Continue 1");
+        assert_eq!(h.state().menus.page, Some(Page::Saved));
+    }
+
+    #[test]
+    fn the_list_leads_back_to_the_game_in_progress() {
+        let folder = Folder::new("back");
+        let mut h = folder.game(Options { seed: Some(5), ..Default::default() });
+        h.state_mut().step_once();
+        h.state_mut().goal.far = 900.0;
+        for label in ["Menu", "Leave to the title screen", "Saved games", "Continue 1"] {
+            press(&mut h, label);
+        }
+        assert!(h.state().menus.page.is_none());
+        assert_eq!(h.state().goal.far, 900.0, "as it was left, and not read again");
+    }
+
+    #[test]
+    fn a_game_that_cannot_be_saved_is_not_lost_by_opening_another() {
+        let folder = Folder::new("another");
+        let mut h = folder.game(Options { seed: Some(5), ..Default::default() });
+        h.state_mut().step_once();
+        h.state_mut().begin(6, Plan::default());
+        // A file stands where the folder of the second game should be.
+        fs::write(folder.0.join("taken"), "in the way").unwrap();
+        h.state_mut().saves.id = Some("taken".into());
+        h.state_mut().step_once();
+        h.state_mut().go_to(Page::Saved);
+        h.run_steps(3);
+        press(&mut h, "Continue 1");
+        assert!(h.state().seed == 6 && h.state().menus.page == Some(Page::Saved), "it asks first");
+        press(&mut h, "Continue 1");
+        assert!(h.state().seed == 5 && h.state().menus.page.is_none());
+        assert!(h.state().saves.safe(), "this one is fine");
     }
 
     #[test]

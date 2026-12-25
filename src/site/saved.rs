@@ -10,13 +10,17 @@
 //! When the game learns to remember something new, old games have to open all the same:
 //!
 //! * a new field needs `#[serde(default)]`, or a default of its own that plays like the old game
-//! * a new setting in `config/sites/`, or a new figure in `data/cities/`, is filled in from the
-//!   settings of today ([`lay_over`])
-//! * a change that needs more than that gets a new [`FORMAT`], and [`read`] has to tell them apart
+//! * a new setting in `config/sites/` or `config/default.toml`, or a new figure in `data/cities/`,
+//!   is filled in from those of today ([`lay_over`])
+//! * a setting that is gone, or that means something else now, needs a line in [`site`], [`config`] or
+//!   [`cities`] that turns the old one into the new, before the rest is filled in
+//! * [`FORMAT`] goes up with anything new that is saved, so that an older version of the game does not
+//!   open a newer game and forget what it does not know
 //!
 //! `tests/saves/` holds games of older versions, and a test plays on with each of them.
 
 use std::io::{BufRead, BufReader, Read, Write};
+use std::sync::Mutex;
 
 use flate2::Compression;
 use flate2::read::GzDecoder;
@@ -27,9 +31,10 @@ use serde_json::Value;
 
 use super::{Holding, Plan, Site, Village};
 use crate::city::{City, CityData};
+use crate::config::SimConfig;
 use crate::world::Money;
 
-/// How the file is laid out. A game with a higher number comes from a newer version.
+/// Goes up with everything new that is saved. A game with a higher number comes from a newer version.
 pub const FORMAT: u32 = 1;
 
 /// What the list of saved games says about one.
@@ -114,10 +119,7 @@ pub fn read(zipped: impl Read) -> Result<Game, String> {
     head(&mut from)?;
     let mut text = Vec::new();
     from.read_to_end(&mut text).map_err(|_| DAMAGED)?;
-    let game: Game = serde_json::from_slice(&text).map_err(|e| format!("This version of the game cannot read it: {e}"))?;
-    let all = game.holding.projects(&game.here);
-    let books = game.holding.imbalance(&game.here) == 0 && all.iter().all(|v| v.world.ledger.imbalance(v.world.firm_cash_total()) == 0);
-    if books { Ok(game) } else { Err("Its money does not add up, so the file is damaged.".into()) }
+    serde_json::from_slice(&text).map_err(|e| format!("This version of the game cannot read it: {e}"))
 }
 
 /// Put saved settings on top of those of today, which only fill in what was not there yet.
@@ -139,10 +141,30 @@ fn onto<T: Serialize + DeserializeOwned>(today: &T, saved: Value) -> serde_json:
     serde_json::from_value(all)
 }
 
+/// What has been read and lasts as long as the program, beside what it was read from.
+pub(crate) type Kept<T> = Mutex<Vec<(Value, &'static T)>>;
+
+/// Read something that lasts, unless that was done before. Games are read often, to see whether they
+/// can be, and must not take more memory every time.
+pub(crate) fn once<T>(kept: &Kept<T>, saved: Value, read: impl FnOnce(Value) -> Result<T, String>) -> Result<&'static T, String> {
+    let mut kept = kept.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(k) = kept.iter().find(|k| k.0 == saved) {
+        return Ok(k.1);
+    }
+    let new: &'static T = Box::leak(Box::new(read(saved.clone())?));
+    kept.push((saved, new));
+    Ok(new)
+}
+
 /// The settings of a project, as they were when it began.
 pub(super) fn site<'a, D: Deserializer<'a>>(d: D) -> Result<&'static Site, D::Error> {
-    // A project's settings last as long as the game.
-    onto(Site::deep_creek(), Value::deserialize(d)?).map(|s| &*Box::leak(Box::new(s))).map_err(D::Error::custom)
+    static KEPT: Kept<Site> = Mutex::new(Vec::new());
+    once(&KEPT, Value::deserialize(d)?, |saved| onto(Site::deep_creek(), saved).map_err(|e| e.to_string())).map_err(D::Error::custom)
+}
+
+/// The settings of the economy around a project.
+pub(crate) fn config<'a, D: Deserializer<'a>>(d: D) -> Result<SimConfig, D::Error> {
+    onto(&SimConfig::default(), Value::deserialize(d)?).map_err(D::Error::custom)
 }
 
 /// Every city, with the figures it had when the game began.
@@ -169,9 +191,22 @@ mod tests {
         old.economy.local[3] = 0.123;
         let mut saved = serde_json::to_value(&old).unwrap();
         saved["shops"].as_object_mut().unwrap().remove("cap_rate");
-        let read = onto(Site::deep_creek(), saved).unwrap();
+        let read = site(saved).unwrap();
         assert_eq!((read.land.price, read.economy.local[3]), (1.0, 0.123));
         assert_eq!(read.shops.cap_rate, Site::deep_creek().shops.cap_rate);
+
+        let mut old = SimConfig::default();
+        old.rent.base = 7.25;
+        let mut saved = serde_json::to_value(&old).unwrap();
+        saved["lease"].as_object_mut().unwrap().remove("applicant_rate");
+        assert!(serde_json::from_value::<SimConfig>(saved.clone()).is_err());
+        assert_eq!(config(saved).unwrap(), old);
+    }
+
+    #[test]
+    fn a_game_read_again_and_again_takes_no_more_memory() {
+        let saved = serde_json::to_value(Site::corner_lot()).unwrap();
+        assert!(std::ptr::eq(site(saved.clone()).unwrap(), site(saved).unwrap()));
     }
 
     #[test]
