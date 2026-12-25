@@ -57,11 +57,12 @@ fn wants(v: &Venture) -> Option<(String, bool)> {
 
 /// The button that starts a project, or why it cannot be started yet.
 pub fn start_button(ui: &mut egui::Ui, holding: &Holding, here: &Village, site: &Site, name: &str) -> bool {
-    let can = holding.can_start(here, site);
-    if let Err(no) = &can {
-        ui.label(RichText::new(format!("Not yet: {no}.")).color(WARN));
+    let can = holding.can_start(here, site).is_ok();
+    if !can {
+        // What their part comes to stands above it.
+        ui.label(RichText::new(format!("Not yet: investors want to see your part first, and you have {}.", money(here.venture.balance(Account::Holding)))).color(WARN));
     }
-    ui.add_enabled(can.is_ok(), main(name)).clicked()
+    ui.add_enabled(can, main(name)).clicked()
 }
 
 impl Real {

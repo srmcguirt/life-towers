@@ -14,6 +14,9 @@ use super::kit::triangulate;
 use super::projects::start_button;
 use super::screens::money;
 
+/// How high the map is.
+const HIGH: f32 = 540.0;
+
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 enum Show {
     #[default]
@@ -130,7 +133,7 @@ impl Town {
         let mine: Vec<(usize, &str)> = holding.projects(here).into_iter().filter(|v| v.venture.site.city == here.venture.site.city).map(|v| (v.spot, v.venture.site.name.as_str())).collect();
         let mut buy = None;
         let mut open = true;
-        egui::Window::new(&city.data.name).open(&mut open).collapsible(false).default_size([860.0, 640.0]).anchor(egui::Align2::CENTER_CENTER, vec2(0.0, 20.0)).show(ctx, |ui| {
+        egui::Window::new(&city.data.name).open(&mut open).collapsible(false).default_size([860.0, 640.0]).anchor(egui::Align2::CENTER_TOP, vec2(0.0, 100.0)).show(ctx, |ui| {
             ui.horizontal(|ui| {
                 for (show, name, tip) in Show::ALL {
                     ui.selectable_value(&mut self.show, show, name).on_hover_text(tip);
@@ -146,7 +149,8 @@ impl Town {
             note(ui, Show::ALL.iter().find(|s| s.0 == self.show).unwrap().2);
             ui.horizontal_top(|ui| {
                 self.map(ui, city, &mine);
-                ui.vertical(|ui| {
+                // No higher than the map, so that the credits below it stay above the dock.
+                egui::ScrollArea::vertical().max_height(HIGH).min_scrolled_height(HIGH).show(ui, |ui| {
                     ui.set_width(250.0);
                     buy = self.facts(ui, holding, here);
                 });
@@ -158,7 +162,7 @@ impl Town {
     }
 
     fn map(&mut self, ui: &mut egui::Ui, city: &City, mine: &[(usize, &str)]) {
-        let (r, painter) = ui.allocate_painter(vec2(570.0, 540.0), Sense::click());
+        let (r, painter) = ui.allocate_painter(vec2(570.0, HIGH), Sense::click());
         painter.rect_filled(r.rect, 4.0, theme::SURFACE);
         let zones = &city.data.zones;
         let points = || zones.iter().flat_map(|z| &z.outline);
@@ -360,5 +364,24 @@ mod tests {
             h.run_steps(2);
         }
         assert_eq!(h.state().village.venture.site.townhomes.most, 0);
+    }
+
+    /// The most there is to say about a lot must not push the credits behind the dock.
+    #[test]
+    fn a_lot_out_of_reach_says_why_and_leaves_the_credits_in_sight() {
+        let mut real = Real::new(Options { seed: Some(5), small: true, city: true, ..Default::default() });
+        let mut large = lot(LotUse::Homes);
+        large.ring.iter_mut().for_each(|p| *p = [3.0 * p[0], 9.0 + 3.0 * (p[1] - 9.0)]);
+        large.hectares *= 9.0;
+        real.holding.list_lots(&real.village, vec![large]);
+        let mut h = Harness::builder().with_size([1560.0, 960.0]).build_ui_state(|ui, real: &mut Real| real.draw(ui), real);
+        h.state_mut().town.pick = Some(Pick::Lot(0));
+        h.run_steps(4);
+        h.get_by_label_contains("Not yet: investors want to see your part first");
+        let credits = h.get_by_label_contains("Lots: ").rect();
+        assert!(credits.bottom() < 960.0 - super::super::dock::DOCK, "{credits:?}");
+        h.get_by_label("Start planning here").click();
+        h.run_steps(4);
+        assert_eq!(h.state().holding.projects(&h.state().village).len(), 1);
     }
 }
