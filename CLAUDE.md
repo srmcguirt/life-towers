@@ -29,12 +29,13 @@ A property-developer game on top of a simulated economy, in Rust with Bevy and e
 - A player will hold projects in several cities at once, so cities share no state.
 - The player can build on any real empty lot that has room (`src/site/lots.rs`). The lot's outline and streets decide what fits, and `config/lots.toml` holds the prices and rules, by city. A city without prices there shows its lots but cannot be built on.
 - Six cities can be built in: Pea Ridge, Leland, Palm Coast, Chesapeake, Durham and Auckland. To add one, make its file in `data/cities/`, its rents, costs, taxes and partners in `config/sites/cities/` (laid over Deep Creek's), and its land prices in `config/lots.toml`. Then name it in `src/city/data.rs` and `src/site/plan.rs`.
-- A city opens when the player first looks at it, and lives through all the months since the game began (`Holding::open`). When it is opened must change nothing. A saved game needs the cities that are open and `Holding::moods`.
+- A city opens when the player first looks at it, and lives through all the months since the game began (`Holding::open`). When it is opened must change nothing. A saved game needs the cities that are open.
 - Money is in US dollars everywhere, at a fixed rate abroad. All countries share one economy, tax return and way to finance a project. That is a simplification.
 - The land around a lot is real. The first time somebody plans to build there, `src/site/around.rs` downloads it from Overture Maps and keeps the copy in `assets/cities/*/around/`, which stays out of this repository. Until it arrives, or without the web, only the lot's streets are drawn.
 - A lot is frozen once it is being built on. Newer data about the real world must never change a project that has begun: not its outline, its neighbors or its city's figures.
 - The downloaded land only decides what is drawn. It must not reach the simulation, or the same seed would no longer give the same game.
 - `lots.csv` files come from maps that may not be shared. They stay out of this repository.
+- Lots are measured from the middle of their city. Making a city's file again can move that middle, and then its list of lots has to be made again too, or every lot is in the wrong place.
 
 ## What must stay true
 

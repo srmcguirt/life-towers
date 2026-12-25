@@ -145,6 +145,7 @@ fn every_city_that_comes_with_the_game_keeps_growing_as_it_has() {
         let mut c = City::new(data, 4);
         let (people, homes) = (c.people(), c.total(|p| p.homes));
         assert!(people > 5_000.0 && data.zones.iter().any(|z| z.inside && z.outline.len() > 3), "{slug}");
+        assert!(data.limits.iter().all(|ring| ring.len() > 3), "{slug}");
         (0..120).for_each(|_| c.step(0.0));
         let (rate, usual) = ((c.total(|p| p.homes) / homes).powf(0.1) - 1.0, data.homes_growth);
         assert!(rate > 0.5 * usual && rate < 1.3 * usual, "{slug}: homes grow {rate} a year instead of {usual}");

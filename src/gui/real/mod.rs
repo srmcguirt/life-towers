@@ -219,7 +219,7 @@ impl Real {
         holding.list_lots(&village, town::list(&site.city));
         let visit = o.town.as_ref().and_then(|name| CityData::all().iter().find(|c| c.0 == name)).map(|c| c.0);
         let slug = visit.unwrap_or(&site.city);
-        holding.open(slug, || town::list(slug));
+        holding.open(&village, slug, || town::list(slug));
         let plan = o.plan.unwrap_or_default().sensible(site);
         village.venture.revise(plan).expect("a new project can have any plan");
         // The project to look at, which is the first unless a lot was asked for.

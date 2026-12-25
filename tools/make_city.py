@@ -20,6 +20,7 @@ government and free of copyright, and what is downloaded is kept in target/city-
 * people, homes, income: American Community Survey, 2020-24
 * jobs by trade, and where workers live: LEHD LODES 8, 2024, and 2014 for growth
 * cars a day and lanes of the main roads: FHWA Highway Performance Monitoring System
+* limits of a town, which are only drawn: Census Bureau, TIGERweb
 * streets beside the empty lots: Census Bureau, TIGERweb
 
 Neighborhoods up to 8 km outside are included, because people cross the line to work
@@ -151,6 +152,24 @@ def within(p, rings):
     return hit
 
 
+def turn(ring):
+    """The area of an outline in km2. Below zero when it runs clockwise, as the outside of a town does and a hole in it does not."""
+    return sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(ring, ring[1:])) / 2
+
+
+def simple(line, off):
+    """The same line with fewer points, nowhere further than `off` from where it was."""
+    if len(line) < 3:
+        return line
+    if line[0] == line[-1]:  # an outline: from its first point to the one furthest away, and back
+        k = max(range(len(line)), key=lambda k: math.dist(line[0], line[k]))
+        return simple(line[: k + 1], off) + simple(line[k:], off)[1:] if 0 < k < len(line) - 1 else line
+    a, b = line[0], line[-1]
+    away = lambda p: abs((b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0])) / math.dist(a, b)
+    k = max(range(1, len(line) - 1), key=lambda k: away(line[k]))
+    return simple(line[: k + 1], off) + simple(line[k:], off)[1:] if away(line[k]) > off else [a, b]
+
+
 def main():
     slug = sys.argv[1]
     city = tomllib.loads((ROOT / f"tools/cities/{slug}.toml").read_text())
@@ -209,22 +228,35 @@ def main():
         ))
     mine = [z for z in zones if z["inside"]]
     total = lambda years: sum(v["C000"] for k, v in years.items() if k.startswith(county))
+    # The land of a town goes further than its neighborhoods: it has a part of others too.
+    limits = []
+    if place:
+        found = [f for k in (28, 30) for f in layer(f"{TIGER}/{k}", where=f"GEOID='{county[:2]}{place}'", outFields="GEOID", geometryPrecision=6)]
+        limits = [[local(*p) for p in ring] for ring in found[0]["geometry"]["rings"]]
+    # As fine as the game's map can show, and finer for the small patches a growing town takes in.
+    wide = max((max(v) - min(v) for v in zip(*(p for ring in limits for p in ring))), default=0)
+    fine = lambda ring: min(wide / 800, 0.05 * math.sqrt(abs(turn(ring))))
     out = dict(
         name=city["name"], code=county[:2] + place if place else county, currency="$", land="acres", credit="U.S. Census Bureau, Federal Highway Administration", middle=[round(m, 5) for m in mid],
         jobs_growth=round((total(work) / total(earlier)) ** (1 / (YEAR - BEFORE)) - 1, 5),
         homes_growth=round((homes[county][0] / then[county][0]) ** (1 / 3) - 1, 5),
+        **(dict(limits=[[[round(v, 3) for v in p] for p in ring] for ring in (simple(ring, fine(ring)) for ring in limits if turn(ring) < 0) if len(ring) > 3]) if place else {}),
         zones=zones,
     )
-    path = ROOT / f"data/cities/{slug}.json"
-    path.write_text(json.dumps(out, separators=(",", ":")).replace('{"id"', '\n{"id"') + "\n")
+    path = write_city(slug, out)
     print(f"{path.name}: {len(mine)} neighborhoods and {len(zones) - len(mine)} around, {sum(z['people'] for z in mine):,} people, {sum(z['all_jobs'] for z in mine):,} jobs, jobs {out['jobs_growth']:+.2%} and homes {out['homes_growth']:+.2%} a year, {path.stat().st_size:,} bytes")
 
     if "--lots" in sys.argv:
-        limits = None
-        if place:
-            found = [f for k in (28, 30) for f in layer(f"{TIGER}/{k}", where=f"GEOID='{county[:2]}{place}'", outFields="GEOID", geometryPrecision=6)]
-            limits = [[local(*p) for p in ring] for ring in found[0]["geometry"]["rings"]]
         list_lots(slug, city["lots"], local, box, limits)
+
+
+def write_city(slug, out):
+    """The city's file. Lots are measured from its middle, so a list from before that moved is wrong."""
+    path = ROOT / f"data/cities/{slug}.json"
+    if "--lots" not in sys.argv and path.exists() and json.loads(path.read_text())["middle"] != out["middle"]:
+        print("The middle of the city has moved. Make its list of lots again too, with --lots.")
+    path.write_text(json.dumps(out, separators=(",", ":")).replace('{"id"', '\n{"id"') + "\n")
+    return path
 
 
 def cut(line, lo, hi):

@@ -368,6 +368,21 @@ mod tests {
         std::fs::remove_dir_all(&home).unwrap();
     }
 
+    /// In a country south of the equator where cars keep left, and at home, where they do not.
+    #[test]
+    fn a_map_knows_which_side_cars_drive_on_and_where_the_sun_is() {
+        let home = std::env::temp_dir().join(format!("life-towers-abroad-{}", std::process::id()));
+        for (slug, abroad) in [("auckland-nz", true), (Site::deep_creek().city.as_str(), false)] {
+            let data = CityData::named(slug).unwrap();
+            let lot = Lot { at: data.zones[0].at, zone: 0, ..lot() };
+            let ground = Site::on_lot(slug, &City::new(data, 1), &lot).unwrap().lot.unwrap();
+            let flat = Flat { middle: data.middle, at: ground.at };
+            let map = find_with(&home, slug, &ground, |_| Ok(raw(flat, 25.0))).unwrap();
+            assert_eq!((map.drive_left, map.southern(), data.southern()), (abroad, abroad, abroad), "{slug}");
+        }
+        std::fs::remove_dir_all(&home).unwrap();
+    }
+
     #[test]
     fn a_failed_download_leaves_nothing_behind() {
         let home = std::env::temp_dir().join(format!("life-towers-nothing-{}", std::process::id()));

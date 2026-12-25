@@ -4,14 +4,14 @@
 use std::path::PathBuf;
 
 use bevy_egui::egui::{self, Color32, Mesh, Pos2, RichText, Sense, Shape, Stroke, vec2};
-use life_towers::city::{City, CityData, Lot, LotUse, Place};
+use life_towers::city::{City, CityData, Lot, LotUse, Place, Zone};
 use life_towers::site::lots::{self, No};
-use life_towers::site::map::inside;
+use life_towers::site::map::{Point, inside};
 use life_towers::site::{Holding, Site, Village, usd};
 
 use super::super::office::note;
 use super::super::theme;
-use super::dock::{WARN, main};
+use super::dock::{DOCK, TOP, WARN, main};
 use super::kit::triangulate;
 use super::projects::{most, your_part};
 use super::screens::money;
@@ -34,7 +34,13 @@ impl Show {
     ];
 }
 
-#[derive(Clone, Copy, PartialEq)]
+/// Land of a town in neighborhoods that are mostly outside it.
+const EDGE: Color32 = Color32::from_rgb(0x45, 0x45, 0x4a);
+
+/// Width and height of the map.
+const MAP: egui::Vec2 = vec2(570.0, 500.0);
+
+#[derive(Clone, Copy, Debug, PartialEq)]
 enum Pick {
     Zone(usize),
     Lot(usize),
@@ -50,8 +56,11 @@ pub struct Town {
     show: Show,
     lots: bool,
     pick: Option<Pick>,
-    /// Triangles of every neighborhood.
+    /// Triangles of every neighborhood, and of the land at the edge of town.
     cut: Vec<Vec<[usize; 3]>>,
+    edge: Vec<Vec<[usize; 3]>>,
+    /// People and jobs per square kilometer that get the lightest color.
+    dense: [f64; 2],
     /// Which lots have room for something, by their place in the list. Working that out for all
     /// of them takes a second or so, so it happens on the side.
     fits: Vec<bool>,
@@ -71,6 +80,17 @@ fn count(n: f64) -> String {
         out.push(c);
     }
     out
+}
+
+/// How many there are on a square kilometer where it is busy: only one neighborhood in twenty has
+/// more. So the colors tell as much about a small town as about a big city. Rounded to two digits,
+/// because the player reads it.
+fn busy(city: &City, of: impl Fn(&Zone) -> f64) -> f64 {
+    let mut all: Vec<f64> = city.data.zones.iter().filter(|z| z.inside).map(|z| of(z) / z.km2.max(0.05)).collect();
+    all.sort_by(f64::total_cmp);
+    let most = all.get(all.len().saturating_sub(1) * 19 / 20).map_or(1.0, |d| d.max(1.0));
+    let digit = 10f64.powf(most.log10().floor() - 1.0);
+    (most / digit).round() * digit
 }
 
 fn slower(queue: f64) -> String {
@@ -94,6 +114,11 @@ impl Town {
         Town { open, visit, lots: true, ..Town::default() }
     }
 
+    /// Show the city of the project on screen again.
+    pub fn come_home(&mut self) {
+        self.visit = None;
+    }
+
     /// Pick a lot by its number in the list.
     pub fn point_at(&mut self, slug: &str, city: &City, id: &str) {
         self.turn_to(slug);
@@ -113,8 +138,8 @@ impl Town {
         let (z, p) = (&city.data.zones[i], &city.places[i]);
         let km2 = z.km2.max(0.05);
         match self.show {
-            Show::People => theme::sequential((p.households * z.people_per_home() / km2 / 3000.0).sqrt() as f32),
-            Show::Jobs => theme::sequential((p.jobs / km2 / 3000.0).sqrt() as f32),
+            Show::People => theme::sequential((p.households * z.people_per_home() / km2 / self.dense[0]).sqrt() as f32),
+            Show::Jobs => theme::sequential((p.jobs / km2 / self.dense[1]).sqrt() as f32),
             Show::Roads => theme::diverging(-((p.queue - 1.0) / 1.0).min(1.0) as f32),
             Show::Services => theme::diverging(((1.0 - p.crowding) / 0.2).clamp(-1.0, 1.0) as f32),
         }
@@ -148,11 +173,13 @@ impl Town {
         let home = here.venture.site.city.as_str();
         let slug = self.visit.unwrap_or(home);
         self.turn_to(slug);
-        holding.open(slug, || list(slug));
+        holding.open(here, slug, || list(slug));
         let holding = &*holding;
         let city = holding.city_named(slug).expect("it was just opened");
         if self.cut.is_empty() {
             self.cut = city.data.zones.iter().map(|z| if z.outline.len() > 3 { triangulate(&z.outline) } else { Vec::new() }).collect();
+            self.edge = city.data.limits.iter().map(|ring| triangulate(ring)).collect();
+            self.dense = [busy(city, |z| z.people), busy(city, |z| z.all_jobs)];
         }
         self.look(ctx, city, slug);
         if let Some(Pick::Lot(i)) = self.pick
@@ -164,7 +191,7 @@ impl Town {
         let project = (slug == home).then_some(here.spot);
         let mut buy = None;
         let mut open = true;
-        egui::Window::new(&city.data.name).id("town".into()).open(&mut open).collapsible(false).default_size([860.0, 640.0]).anchor(egui::Align2::CENTER_CENTER, vec2(0.0, 20.0)).show(ctx, |ui| {
+        egui::Window::new(&city.data.name).id("town".into()).open(&mut open).collapsible(false).default_size([860.0, 600.0]).anchor(egui::Align2::CENTER_CENTER, vec2(0.0, 0.5 * (TOP + 12.0 - DOCK))).show(ctx, |ui| {
             ui.horizontal(|ui| {
                 for (other, name) in CityData::all() {
                     let short = name.split(',').next().unwrap_or(name);
@@ -186,12 +213,18 @@ impl Town {
                     note(ui, format!("You could build on {} of them, the larger dots. Orange is for shops, green for homes.", count(good as f64)));
                 }
             });
-            note(ui, Show::ALL.iter().find(|s| s.0 == self.show).unwrap().2);
+            let tip = Show::ALL.iter().find(|s| s.0 == self.show).unwrap().2;
+            let lightest = match self.show {
+                Show::People | Show::Jobs => format!(" The lightest has {} or more.", count(self.dense[(self.show == Show::Jobs) as usize])),
+                _ => String::new(),
+            };
+            note(ui, format!("{tip}{lightest}{}", if city.data.limits.is_empty() { "" } else { " Gray is the edge of town." }));
             ui.horizontal_top(|ui| {
                 self.map(ui, city, &mine);
                 ui.vertical(|ui| {
                     ui.set_width(250.0);
-                    buy = self.facts(ui, city, slug, project);
+                    // Never taller than the map, or the window would reach below the dock.
+                    egui::ScrollArea::vertical().id_salt((slug, format!("{:?}", self.pick))).max_height(MAP.y).show(ui, |ui| buy = self.facts(ui, city, slug, project));
                 });
             });
             note(ui, if city.lots.is_empty() { city.data.credit.clone() } else { format!("{}. Lots: {}", city.data.credit, lots::credit(slug)) });
@@ -201,10 +234,12 @@ impl Town {
     }
 
     fn map(&mut self, ui: &mut egui::Ui, city: &City, mine: &[(usize, &str)]) {
-        let (r, painter) = ui.allocate_painter(vec2(570.0, 540.0), Sense::click());
+        let (r, painter) = ui.allocate_painter(MAP, Sense::click());
         painter.rect_filled(r.rect, 4.0, theme::SURFACE);
         let zones = &city.data.zones;
-        let points = || zones.iter().flat_map(|z| &z.outline);
+        let place = |l: &Lot| [l.at[0] as f32, l.at[1] as f32];
+        // Everything the player can click has to be on the map.
+        let points = || zones.iter().flat_map(|z| z.outline.iter().copied()).chain(city.lots.iter().map(place));
         let low = points().fold([f32::MAX; 2], |a, p| [a[0].min(p[0]), a[1].min(p[1])]);
         let high = points().fold([f32::MIN; 2], |a, p| [a[0].max(p[0]), a[1].max(p[1])]);
         let area = r.rect.shrink(12.0);
@@ -212,18 +247,21 @@ impl Town {
         let mid = [(low[0] + high[0]) / 2.0, (low[1] + high[1]) / 2.0];
         let at = |p: [f32; 2]| area.center() + vec2((p[0] - mid[0]) * k, (mid[1] - p[1]) * k);
         let back = |p: Pos2| [(p.x - area.center().x) / k + mid[0], mid[1] - (p.y - area.center().y) / k];
-        for (i, z) in zones.iter().enumerate().filter(|(_, z)| z.outline.len() > 3) {
+        let fill = |ring: &[Point], cut: &[[usize; 3]], color: Color32| {
             let mut mesh = Mesh::default();
-            let color = self.color(city, i);
-            z.outline.iter().for_each(|&p| mesh.colored_vertex(at(p), color));
-            self.cut[i].iter().for_each(|t| mesh.add_triangle(t[0] as u32, t[1] as u32, t[2] as u32));
+            ring.iter().for_each(|&p| mesh.colored_vertex(at(p), color));
+            cut.iter().for_each(|t| mesh.add_triangle(t[0] as u32, t[1] as u32, t[2] as u32));
             painter.add(Shape::mesh(mesh));
+        };
+        city.data.limits.iter().zip(&self.edge).for_each(|(ring, cut)| fill(ring, cut, EDGE));
+        for (i, z) in zones.iter().enumerate().filter(|(_, z)| z.outline.len() > 3) {
+            fill(&z.outline, &self.cut[i], self.color(city, i));
         }
         for (i, z) in zones.iter().enumerate().filter(|(_, z)| z.outline.len() > 3) {
             let line = if self.pick == Some(Pick::Zone(i)) { Stroke::new(2.0, Color32::WHITE) } else { Stroke::new(0.6, theme::GLYPH_INK) };
             painter.add(Shape::closed_line(z.outline.iter().map(|&p| at(p)).collect(), line));
         }
-        let spot = |l: &Lot| at([l.at[0] as f32, l.at[1] as f32]);
+        let spot = |l: &Lot| at(place(l));
         if self.lots {
             for (i, l) in city.lots.iter().enumerate().filter(|(_, l)| l.taken.is_none()) {
                 let color = if l.used_for == LotUse::Shops { theme::SERIES_B } else { theme::SERIES_C };
@@ -317,7 +355,7 @@ impl Town {
             None => match project {
                 Some(p) => city.zone_of(p),
                 None => {
-                    note(ui, "You have no project here yet. Click a lot to see what you could build on it.");
+                    note(ui, if city.lots.is_empty() { "You have no project here yet." } else { "You have no project here yet. Click a lot to see what you could build on it." });
                     no_list(ui, city);
                     return None;
                 }
@@ -425,7 +463,7 @@ mod tests {
         let mut far = lot(LotUse::Shops);
         far.at = CityData::named("durham-nc").unwrap().local([35.9615, -78.9560]);
         far.zone = CityData::named("durham-nc").unwrap().zone_at(far.at);
-        real.holding.open("durham-nc", || vec![far]);
+        real.holding.open(&real.village, "durham-nc", || vec![far]);
         let mut h = Harness::builder().with_size([1560.0, 960.0]).build_ui_state(|ui, real: &mut Real| real.draw(ui), real);
         h.run_steps(3);
         h.get_by_label_contains("The neighborhood around your site");
@@ -444,5 +482,56 @@ mod tests {
         let real = h.state();
         assert_eq!((real.site.city.as_str(), real.village.number, real.town.open), ("durham-nc", 1, false));
         assert_eq!(real.holding.city(&real.village).free_lots().count(), 0);
+        // The map opens in the city of whichever project is on screen.
+        for (project, slug) in [(None, "durham-nc"), (Some("Deep Creek Village"), "chesapeake-va")] {
+            if let Some(name) = project {
+                h.get_by_label("Your projects").click();
+                h.run_steps(4);
+                h.get_by(|n| n.role() == egui::accesskit::Role::Button && n.label().is_some_and(|l| l.contains(name))).click();
+                h.run_steps(8);
+            }
+            h.state_mut().town.open = true;
+            h.run_steps(3);
+            assert_eq!(h.state().town.drawn, slug);
+            h.state_mut().town.open = false;
+            h.run_steps(3);
+        }
+    }
+
+    /// Whom to thank for the map has to be readable, also beside all there is to say about a lot.
+    #[test]
+    fn the_city_map_stays_clear_of_the_dock() {
+        let mut real = Real::new(Options { seed: Some(5), city: true, ..Default::default() });
+        for (slug, _) in CityData::all() {
+            let data = CityData::named(slug).unwrap();
+            let at = data.zones.iter().position(|z| z.inside && z.outline.len() > 3).unwrap();
+            let mut lots = vec![lot(LotUse::Shops), lot(LotUse::Homes)];
+            lots.iter_mut().for_each(|l| (l.at, l.zone) = (data.zones[at].at, at));
+            if *slug == real.site.city {
+                real.holding.list_lots(&real.village, lots);
+            } else {
+                real.holding.open(&real.village, slug, || lots);
+            }
+        }
+        let mut h = Harness::builder().with_size([1560.0, 960.0]).build_ui_state(|ui, real: &mut Real| real.draw(ui), real);
+        h.run_steps(3);
+        for (slug, name) in CityData::all() {
+            h.get_by_label(name.split(',').next().unwrap()).click();
+            h.run_steps(4);
+            // Each city has colors of its own, so the player has to be told what they stand for.
+            h.get_by_label_contains(&format!("The lightest has {} or more.", count(h.state().town.dense[0])));
+            assert_eq!(h.query_by_label_contains("Gray is the edge of town.").is_some(), !CityData::named(slug).unwrap().limits.is_empty());
+            for pick in [None, Some(Pick::Lot(0)), Some(Pick::Lot(1))] {
+                h.state_mut().town.pick = pick;
+                h.run_steps(4);
+                let credit = h.get_by_label_contains(&CityData::named(slug).unwrap().credit).rect();
+                let title = h.get_by_label(name).rect();
+                assert!(title.top() > TOP && credit.bottom() < 960.0 - DOCK, "{slug}, {pick:?}: from {} to {}", title.top(), credit.bottom());
+                if pick.is_some() {
+                    let start = h.get_by_label_contains("Start planning here").rect();
+                    assert!(start.bottom() < credit.top(), "{slug}, {pick:?}: the button is at {}", start.bottom());
+                }
+            }
+        }
     }
 }

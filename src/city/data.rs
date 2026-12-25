@@ -157,6 +157,10 @@ pub struct CityData {
     pub middle: [f64; 2],
     pub jobs_growth: f64,
     pub homes_growth: f64,
+    /// Where a town ends. Some of its land is in neighborhoods that are mostly outside it, and those
+    /// are not counted as part of the city. Only the map uses this.
+    #[serde(default)]
+    pub limits: Vec<Vec<Point>>,
     pub zones: Vec<Zone>,
     /// Neighborhoods whose trips share the same roads, and how much of them.
     #[serde(skip)]

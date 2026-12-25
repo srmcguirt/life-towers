@@ -21,9 +21,9 @@ Land Information New Zealand (CC BY 4.0) and the zones from the Auckland Unitary
 says its zones are indicative, and asks not to republish a large part of them, so the list stays on
 your own computer.
 """
-import collections, csv, io, json, math, sys, tomllib, zipfile
+import collections, csv, io, math, sys, tomllib, zipfile
 
-from make_city import ROOT, by_number, fetch, within, write_lots
+from make_city import ROOT, by_number, fetch, within, write_city, write_lots
 
 STATS = "https://services2.arcgis.com/vKb0s8tBIA3bdocZ/arcgis/rest/services"
 JOBS = "https://www.stats.govt.nz/assets/Uploads/New-Zealand-business-demography-statistics/New-Zealand-business-demography-statistics-At-February-2026/Download-data/geographic-units-by-industry-and-statistical-area-2000-2026-descending-order.zip"
@@ -104,8 +104,7 @@ def main():
         name=city["name"], code="02", currency="NZ$", land="hectares", drive_left=True, credit="Stats NZ, Auckland Transport", middle=[round(m, 5) for m in mid],
         jobs_growth=grew(sum(z["all_jobs"] for z in zones), sum(before.get(k, 0) for k in ours), int(YEAR) - int(BEFORE)), homes_growth=grew(*homes, 5), zones=zones,
     )
-    path = ROOT / f"data/cities/{slug}.json"
-    path.write_text(json.dumps(out, separators=(",", ":")).replace('{"id"', '\n{"id"') + "\n")
+    path = write_city(slug, out)
     print(f"{path.name}: {len(zones)} neighborhoods, {sum(z['people'] for z in zones):,} people, {sum(z['homes'] for z in zones):,} homes, {sum(z['all_jobs'] for z in zones):,} jobs, jobs {out['jobs_growth']:+.2%} and homes {out['homes_growth']:+.2%} a year, {path.stat().st_size:,} bytes")
     if "--lots" in sys.argv:
         list_lots(slug, local, box)

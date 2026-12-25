@@ -279,7 +279,7 @@ fn it_makes_no_difference_when_a_city_is_opened() {
         let (mut h, mut here) = three(5);
         for day in 0..4 * 365u32 {
             if day == on {
-                h.open(far, || vec![Lot { zone: 0, ..lot("far", LotUse::Homes, &block(70.0, 80.0)) }]);
+                h.open(&here, far, || vec![Lot { zone: 0, ..lot("far", LotUse::Homes, &block(70.0, 80.0)) }]);
             }
             round(&mut h, &mut here);
             h.step(&mut here);
@@ -299,7 +299,7 @@ fn a_project_abroad_runs_beside_the_first() {
     let abroad = "auckland-nz";
     let mut l = lot("h", LotUse::Homes, &block(70.0, 80.0));
     (l.at, l.zone) = (CityData::named(abroad).unwrap().zones[0].at, 0);
-    h.open(abroad, || vec![l.clone()]);
+    h.open(&here, abroad, || vec![l.clone()]);
     let site = h.on_lot_in(abroad, &here, &l).unwrap();
     h.start(&mut here, site);
     assert_eq!((here.venture.site.city.as_str(), h.city(&here).free_lots().count()), (abroad, 0));
@@ -324,8 +324,14 @@ fn real_lots(slug: &str) {
         return;
     }
     let c = City::new(CityData::named(slug).unwrap(), 1);
+    let lots = c.data.lots(Path::new(&file)).unwrap();
+    // A list made before the city's own file has every lot in the wrong place. In a town that shows,
+    // because only the lots within its limits are listed.
+    let land: Vec<_> = c.data.zones.iter().map(|z| &z.outline).chain(&c.data.limits).collect();
+    let lost = lots.iter().filter(|l| !land.iter().any(|o| inside([l.at[0] as f32, l.at[1] as f32], o))).count();
+    assert!(c.data.limits.is_empty() || lost * 200 <= lots.len(), "{slug}: {lost} lots are outside the town, so make the list again as README.md says");
     let (mut fits, mut wrong) = (0, Vec::new());
-    for l in c.data.lots(Path::new(&file)).unwrap() {
+    for l in lots {
         let Ok(s) = Site::on_lot(slug, &c, &l) else { continue };
         fits += 1;
         if let Err(e) = check(&s, &full(&s), l.used_for) {
