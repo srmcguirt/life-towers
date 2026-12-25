@@ -503,7 +503,13 @@ impl Land {
                 if r.next() < 0.6 && reach - half > 6.3 {
                     let spot = drive(3.6);
                     let l = Lot { at: spot, long: 5.0, deep: 1.8, turn: w.d[1].atan2(w.d[0]).to_degrees() + if r.next() < 0.7 { 90.0 } else { 270.0 } };
-                    super::cars::car(kit, &l, self.surface(spot) + 0.18, (r.next() * 1e6) as u32);
+                    let wheels = l.corners().map(|p| self.surface(p));
+                    let (low, high) = wheels.iter().fold((f32::MAX, f32::MIN), |(a, b), h| (a.min(*h), b.max(*h)));
+                    let paint = (r.next() * 1e6) as u32;
+                    // Nobody leaves a car on a steep driveway.
+                    if high - low < 0.5 {
+                        super::cars::car(kit, &l, (low + high) / 2.0 + 0.18, paint);
+                    }
                 }
             }
         }

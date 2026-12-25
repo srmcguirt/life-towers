@@ -35,7 +35,8 @@ pub struct Maps {
 
 impl Maps {
     /// The land around a lot. While its map is on the way, that is an empty field.
-    pub fn land(&mut self, city: &str, lot: &Ground, wait: bool) -> Arc<Land> {
+    /// `begun` says that somebody is building there, and then the land in the saved game is final.
+    pub fn land(&mut self, city: &str, lot: &Ground, begun: bool, wait: bool) -> Arc<Land> {
         let key = (city.to_owned(), lot.id.clone());
         match self.all.get(&key) {
             Some(Search::Found(land)) => return land.clone(),
@@ -45,15 +46,17 @@ impl Maps {
         }
         let home = Path::new(HOME);
         let own = self.kept.as_ref().and_then(|k| around::kept(k, city, lot));
-        // Tests do not go on the web.
+        // One without hills is only for now, until building begins. Tests do not go on the web.
+        let (own, spare) = if begun || cfg!(test) || own.as_ref().is_none_or(around::has_heights) { (own, None) } else { (None, own) };
         let map = if own.is_some() {
             own
         } else if cfg!(test) {
             None
         } else if wait {
-            around::find(home, city, lot).inspect_err(|e| eprintln!("{e}")).ok()
+            around::find(home, city, lot).inspect_err(|e| eprintln!("{e}")).ok().or(spare.clone())
         } else {
-            around::kept(home, city, lot)
+            // One from before the game knew about hills is looked for again.
+            around::kept(home, city, lot).filter(around::has_heights)
         };
         if let Some(map) = map {
             let land = Arc::new(Land::around(lot, map));
@@ -65,7 +68,7 @@ impl Maps {
         } else {
             let (send, receive) = channel();
             let (city, lot) = (city.to_owned(), lot.clone());
-            std::thread::spawn(move || send.send(around::find(Path::new(HOME), &city, &lot)));
+            std::thread::spawn(move || send.send(around::find(Path::new(HOME), &city, &lot).or_else(|e| spare.ok_or(e))));
             Search::Running(Mutex::new(receive))
         };
         self.all.insert(key, search);
@@ -148,7 +151,7 @@ mod tests {
         let (send, receive) = channel();
         maps.all.insert((site.city.clone(), lot.id.clone()), Search::Running(Mutex::new(receive)));
         assert!(maps.arrived(&site.city, lot).is_none());
-        assert!(maps.land(&site.city, lot, false).map.release.is_empty(), "an empty field for now");
+        assert!(maps.land(&site.city, lot, false, false).map.release.is_empty(), "an empty field for now");
         let mut map = Land::of_lot(lot).map.clone();
         map.release = "old".into();
         send.send(Ok(map.clone())).unwrap();
@@ -157,7 +160,7 @@ mod tests {
         map.release = "new".into();
         send.send(Ok(map)).unwrap_err();
         assert!(maps.arrived(&site.city, lot).is_none());
-        let later = maps.land(&site.city, lot, false);
+        let later = maps.land(&site.city, lot, false, false);
         assert!(Arc::ptr_eq(&first, &later));
         assert_eq!(later.map.release, "old");
     }

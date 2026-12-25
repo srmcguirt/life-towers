@@ -57,12 +57,12 @@ pub struct Raw {
     pub places: Vec<Feature>,
 }
 
-fn agent() -> ureq::Agent {
+pub(super) fn agent() -> ureq::Agent {
     let tls = ureq::tls::TlsConfig::builder().root_certs(ureq::tls::RootCerts::PlatformVerifier).build();
     ureq::Agent::config_builder().tls_config(tls).user_agent("life-towers-game/0.1").timeout_connect(Some(Duration::from_secs(10))).timeout_global(Some(Duration::from_secs(60))).build().into()
 }
 
-fn get(web: &ureq::Agent, url: &str, part: Option<(u64, u64)>) -> Result<Bytes, String> {
+pub(super) fn get(web: &ureq::Agent, url: &str, part: Option<(u64, u64)>) -> Result<Bytes, String> {
     let mut last = String::new();
     for wait in [0, 1, 3] {
         std::thread::sleep(Duration::from_secs(wait));

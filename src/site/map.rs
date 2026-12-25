@@ -42,6 +42,13 @@ pub struct Ground {
     pub height: Vec<f32>,
 }
 
+/// A stream or ditch too narrow to have an outline.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct Stream {
+    pub line: Vec<Point>,
+    pub wide: f32,
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct SiteMap {
     /// What to call the place. Deep Creek has this in its settings.
@@ -63,6 +70,11 @@ pub struct SiteMap {
     /// Height of each water in `water`. Where it is missing, the water is a river at sea level.
     #[serde(default)]
     pub water_level: Vec<f32>,
+    #[serde(default)]
+    pub streams: Vec<Stream>,
+    /// Is the height of `ground` that of the water where there is any? Then rivers can run downhill.
+    #[serde(default)]
+    pub water_in_ground: bool,
     pub places: Vec<Shop>,
     /// East, north, height.
     pub trees: Vec<[f32; 3]>,

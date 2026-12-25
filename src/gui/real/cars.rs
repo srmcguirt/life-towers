@@ -230,7 +230,18 @@ impl Car {
             (true, true) => 4.75,
         };
         let side = if self.land.map.drive_left { -lane } else { lane };
-        Transform::from_translation(p + right * side + Vec3::Y * 0.02).with_rotation(Quat::from_rotation_y((-ahead.z).atan2(ahead.x)))
+        let to = p + right * side;
+        let (here, there) = (self.land.surface([p.x, -p.z]), self.land.surface([to.x, -to.z]));
+        // On a bridge the road is level from side to side. On the ground it leans with the hill.
+        if p.y - here > 0.5 {
+            return Transform::from_translation(to + Vec3::Y * 0.02).with_rotation(lean(ahead, right));
+        }
+        let up = |q: Vec3| self.land.surface([q.x, -q.z]);
+        let flat = Vec3::new(ahead.x, 0.0, ahead.z).normalize_or(Vec3::X);
+        let (nose, over) = (flat * 1.5, right * 0.9);
+        let ahead = Vec3::Y * (up(to + nose) - up(to - nose)) / 3.0 + flat;
+        let right = Vec3::Y * (up(to + over) - up(to - over)) / 1.8 + right;
+        Transform::from_translation(Vec3::new(to.x, there + (p.y - here).max(0.40) + 0.02, to.z)).with_rotation(lean(ahead, right))
     }
 
     /// Metres left to the end of this road.
@@ -285,6 +296,13 @@ impl Car {
             self.along = self.along.clamp(0.0, *d.far.last().unwrap_or(&0.0));
         }
     }
+}
+
+/// Turned so that the nose points ahead and the wheels on the right are where they should be.
+fn lean(ahead: Vec3, right: Vec3) -> Quat {
+    let x = ahead.normalize_or(Vec3::X);
+    let z = (right - x * right.dot(x)).normalize_or(Vec3::Z);
+    Quat::from_mat3(&Mat3::from_cols(x, z.cross(x), z))
 }
 
 /// Put cars on the roads, more of them near the middle.
@@ -401,6 +419,17 @@ mod tests {
                 turned += (roads.len() > 3) as usize;
             }
             assert!(2 * turned > land.drives.len(), "{turned} of {} left their road", land.drives.len());
+        }
+    }
+
+    #[test]
+    fn a_car_leans_with_the_road() {
+        for turn in 0..8 {
+            let level = Quat::from_rotation_y(turn as f32);
+            let (ahead, right) = (level * Vec3::X, level * Vec3::Z);
+            assert!(lean(ahead, right).angle_between(level) < 1e-3);
+            let up = lean(ahead + Vec3::Y * 0.2, right);
+            assert!((up * Vec3::X).y > 0.19 && (up * Vec3::Y).y > 0.9 && (up * Vec3::Z).y.abs() < 1e-3);
         }
     }
 

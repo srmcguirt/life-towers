@@ -188,7 +188,7 @@ impl Real {
         let text = saved::write(&card(&self.settings.company, &self.holding, &self.village), self.plan, &self.holding, &self.village);
         let lands = self.maps.found();
         let mut hash = DefaultHasher::new();
-        (&text, lands.len()).hash(&mut hash);
+        (&text, lands.iter().map(|l| l.2.map.ground.cells).collect::<Vec<_>>()).hash(&mut hash);
         let hash = Some(hash.finish());
         if self.saves.written == hash {
             return None;
