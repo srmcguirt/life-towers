@@ -274,8 +274,8 @@ impl Game {
         if !self.running {
             return;
         }
-        let dt = ctx.input(|i| i.stable_dt).min(0.1);
-        self.minute += dt * self.speed;
+        // Real time, so that a fast screen does not make the days shorter.
+        self.minute += ctx.input(|i| i.unstable_dt).min(0.1) * self.speed;
         let started = Instant::now();
         while self.minute >= DAY_END {
             self.step_once();

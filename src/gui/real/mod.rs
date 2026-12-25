@@ -369,7 +369,9 @@ impl Real {
             ctx.request_repaint();
         }
         if self.running {
-            self.passed += dt * self.speed;
+            // The time between two frames as it was. The other measure takes a frame for a sixtieth of a
+            // second unless somebody asked for it, so that days flew by on a fast screen.
+            self.passed += ctx.input(|i| i.unstable_dt).min(0.1) * self.speed;
             let started = Instant::now();
             while self.passed >= 1.0 && self.running {
                 self.step_once();
@@ -842,6 +844,7 @@ fn take_picture(mut commands: Commands, mut real: ResMut<Real>, canvas: Option<R
 #[cfg(test)]
 mod tests {
     use super::*;
+    use egui_kittest::Harness;
     use life_towers::city::{City, Lot, LotUse};
 
     /// A place to build on a lot that does not exist, because the real list may not be shared.
@@ -856,5 +859,22 @@ mod tests {
     pub fn made_up(used_for: LotUse) -> Site {
         let slug = &Site::deep_creek().city;
         Site::on_lot(slug, &City::new(CityData::named(slug).unwrap(), 1), &lot(used_for)).unwrap()
+    }
+
+    #[test]
+    fn the_clock_keeps_time_on_a_fast_screen() {
+        let mut h = Harness::builder().with_size([1560.0, 960.0]).build_ui_state(|ui, real: &mut Real| real.draw(ui), Real::new(Options { seed: Some(5), ..Default::default() }));
+        h.run_steps(3);
+        (h.state_mut().running, h.state_mut().speed) = (true, 30.0);
+        let mut a_second_from = |start: f64| {
+            for frame in 0..=240 {
+                h.input_mut().time = Some(start + frame as f64 / 240.0);
+                h.step();
+            }
+            h.state().village.world.tick
+        };
+        let before = a_second_from(10.0);
+        let days = a_second_from(11.0) - before;
+        assert!((29..=31).contains(&days), "{days} days in a second");
     }
 }
