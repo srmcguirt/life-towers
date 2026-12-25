@@ -151,7 +151,8 @@ impl Real {
         title(ui, "Your record");
         let (r, player) = (self.holding.record(&self.village, self.site), &self.site.player);
         let most = player.proven.last().map_or(0.0, |p| p[0]);
-        meter(ui, r.points as f64 / most, GREEN, format!("{} of {most:.0} points", r.points));
+        let of = if (r.points as f64) < most { format!(" of {most:.0}") } else { String::new() };
+        meter(ui, r.points as f64 / most, GREEN, format!("{}{of} points", r.points));
         let count = |n: u32| n.to_string();
         let mut rows = vec![("Your part of the money".to_owned(), format!("{:.0}%", 100.0 * player.asks(r.points)))];
         if let Some([points, share]) = player.proven.iter().find(|p| r.points < p[0] as i32) {
