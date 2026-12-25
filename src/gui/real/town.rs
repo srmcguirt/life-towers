@@ -15,7 +15,7 @@ use super::projects::start_button;
 use super::screens::money;
 
 /// How high the map is.
-const HIGH: f32 = 540.0;
+const HIGH: f32 = 530.0;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 enum Show {
