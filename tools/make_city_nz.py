@@ -12,7 +12,7 @@ It writes the same fields as make_city.py, from New Zealand's own counts:
 * people, homes, incomes and workers: 2023 census (Stats NZ, CC BY 4.0)
 * jobs by trade: business demography, February 2026, and 2016 for growth (Stats NZ, CC BY 4.0)
 * cars a day on the streets: Auckland Transport, CC BY 4.0. It does not say how many lanes there
-  are, so a street with more than 20,000 cars a day counts as four lanes and any other as two (est.).
+  are, so a street gets two for every 20,000 cars a day, up to eight (est.).
   Motorways belong to somebody else and are left out, as they are in American cities.
 
 Nobody lists the empty lots here. A lot counts as empty when no building outline has its middle on it.
@@ -95,7 +95,7 @@ def main():
             id=z, at=[round(x, 3), round(y, 3)], inside=True, km2=round(a["LAND_AREA_SQ_KM"], 3),
             people=people.get(z, [0])[0], homes=max(a["VAR_1_9"], 0), lived_in=max(a["VAR_1_7"], 0), income=int(income.get(z, [0])[0] or typical),
             workers=sum(work.get(z, [0])), jobs=[max(t, 0) for t in trades], all_jobs=w.get("Total", 0), services=sum(w.get(k, 0) for k in SERVICES),
-            cars=cars, lanes=4 if cars > 20000 else 2, outline=[[round(v, 3) for v in p] for p in ring],
+            cars=cars, lanes=min(2 * math.ceil(max(cars, 1) / 20000), 8), outline=[[round(v, 3) for v in p] for p in ring],
         ))
     ours = {z["id"] for z in zones}
     grew = lambda now, then, years: round((now / then) ** (1 / years) - 1, 5)

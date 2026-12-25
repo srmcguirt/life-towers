@@ -17,14 +17,15 @@ macro_rules! table {
     };
 }
 
-table!(Travel { detour: f64, speed: f64, start: f64, reach: f64, household_trips: f64, job_trips: f64, shop_trips: f64, nearby: f64, per_lane: f64, queue: f64, queue_power: f64 });
+table!(Travel { detour: f64, speed: f64, start: f64, reach: f64, household_trips: f64, job_trips: f64, shop_trips: f64, nearby: f64, per_lane: f64, queue: f64, queue_power: f64, worst: f64 });
+table!(Growth { usual: f64, fades: f64 });
 table!(Shopping { patience: [f64; NS], at_work: f64, floor_per_job: f64 });
 table!(Homes { slump: f64, needs_room: f64, per_km2: f64, most: f64, appeal_queue: f64, appeal_services: f64 });
 table!(Services { catch_up: f64, nearby: f64 });
 table!(Zoning { tight: f64, grant: f64, usual: f64, strain: f64 });
 table!(Lots { sold: f64 });
 table!(Neighbors { queue: f64, crowding: f64 });
-table!(Settings { travel: Travel, shopping: Shopping, homes: Homes, services: Services, zoning: Zoning, lots: Lots, project: Neighbors });
+table!(Settings { travel: Travel, growth: Growth, shopping: Shopping, homes: Homes, services: Services, zoning: Zoning, lots: Lots, project: Neighbors });
 
 impl Settings {
     pub fn usual() -> &'static Settings {
@@ -39,7 +40,15 @@ impl Settings {
 
     /// Driving time next to an empty road.
     pub fn queue(&self, cars: f64, lanes: f64) -> f64 {
-        1.0 + self.travel.queue * (cars / (lanes.max(1.0) * self.travel.per_lane)).powf(self.travel.queue_power)
+        (1.0 + self.travel.queue * (cars / (lanes.max(1.0) * self.travel.per_lane)).powf(self.travel.queue_power)).min(self.travel.worst)
+    }
+
+    /// How a city that begins by growing at `rate` a year has grown after some years: its size next
+    /// to the start, and what it grows by in a year by then.
+    pub fn grown(&self, rate: f64, years: f64) -> (f64, f64) {
+        let usual = rate.min(self.growth.usual);
+        let (extra, left) = (rate - usual, (-years / self.growth.fades).exp());
+        ((1.0 + usual).powf(years) * (extra * self.growth.fades * (1.0 - left)).exp(), usual + extra * left)
     }
 
     /// Cars a day that a project brings.

@@ -13,6 +13,11 @@ nearby = 4.0                  # km over which trips fill the same roads, est.
 per_lane = 9_000.0            # cars a day a lane carries before it is full, est.
 queue = 0.15                  # Bureau of Public Roads: time = free time x (1 + 0.15 x (cars / room)^4)
 queue_power = 4.0             # same
+worst = 6.0                   # times as slow as an empty road; before it gets worse, people leave at another hour, est.
+
+[growth]
+usual = 0.015                 # a year. A city that grows faster than this slows down to it, est.
+fades = 10.0                  # years until about a third of the extra growth is left, est.
 
 [shopping]
 # Minutes that make somebody about a third as likely to go. The game's eight trades: shops,

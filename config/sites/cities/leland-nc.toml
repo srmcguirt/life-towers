@@ -11,7 +11,7 @@ cap_rate = 0.0714             # Wilmington (same report)
 
 [townhomes]
 size = 1_600                  # est.
-cost = 165                    # est.
+cost = 156                    # est.
 price = 398_900               # what the median home is worth (American Community Survey 2019-23)
 
 [site]

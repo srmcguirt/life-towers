@@ -64,7 +64,7 @@ If you changed the economy (`src/tick.rs`, `src/evolve.rs`, `src/lease.rs`, `con
 2. `cargo run --release --example players`: a careful, low-debt developer should usually beat doing nothing, and reckless borrowing should usually lose.
 3. `cargo run --release --example train_forecast`: the forecasts in `data/forecast.txt` go stale when the economy changes.
 
-If you changed the city engine (`src/city/`, `config/city.toml`, `data/cities/`), run `cargo run --release --example city -- CITY`: a city should keep growing about as fast as its file says, and a small project should barely move the city around it.
+If you changed the city engine (`src/city/`, `config/city.toml`, `data/cities/`), run `cargo run --release --example city -- CITY`: a city should keep growing about as fast as its file says, or slow down to 1.5% a year if that is faster, and a small project should barely move the city around it.
 
 If you changed the city engine or Deep Creek's money, loans or slumps, run `cargo run --release --example deep_creek_stress -- 768`. On 2026-12-24 it gave this for the build-new plan:
 

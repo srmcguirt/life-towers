@@ -11,7 +11,7 @@ cap_rate = 0.07               # shops around Daytona Beach sold at 6.6 to 7.7% (
 
 [townhomes]
 size = 1_500                  # est.
-cost = 154                    # est.
+cost = 148                    # est.
 price = 350_800               # what the median home is worth (American Community Survey 2019-23)
 
 [site]
