@@ -159,7 +159,7 @@ pub(super) fn text(town: &Town, city: &CityData, local: &Local, credit: &str) ->
         line(format!("\n[player]\ntax_rate = {t}      # what companies pay there\ngains_tax = {t}", t = a.tax));
     }
     line(format!("\n[shops]\nrent = {:.1}\ncost = {}\nfit_out = {}\ncap_rate = {}", round(rent, 3), round(shops, 3), round(fit_out, 2), round(cap_rate, 3)));
-    line(format!("\n[townhomes]\nsize = {}\ncost = {}\nprice = {price_there}      # there, and {price} in a usual neighborhood", round(size, 2), round(cost, 3)));
+    line(format!("\n[townhomes]\nsize = {}\ncost = {}\nprice = {price_there}      # beside those shops, and {price} in a usual neighborhood", round(size, 2), round(cost, 3)));
     line(format!("\n[site]\nproperty_tax = {}", round(tax, 3)));
     line(format!("\n[economy]\ncredit = {}\nlocal = [{}]      # businesses by trade, of about 100", round(20.0 * round(rent, 3) / 35.0, 4), mix.join(", ")));
     let partners = [

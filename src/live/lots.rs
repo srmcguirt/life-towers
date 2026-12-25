@@ -332,6 +332,16 @@ fn try_out(web: &ureq::Agent, url: &str, credit: &str, flat: Flat, spot: [f64; 2
     Some((knows, r))
 }
 
+/// The address of a service on the web, for a safe connection. Anybody can list an address, so one that leads into the
+/// player's own network is left alone.
+fn public(url: &str) -> Option<String> {
+    let rest = url.strip_prefix("https://").or_else(|| url.strip_prefix("http://"))?;
+    let host = rest.split(['/', ':', '?', '#']).next()?.to_lowercase();
+    let (_, last) = host.rsplit_once('.')?;
+    let named = last.chars().all(|c| c.is_ascii_alphabetic()) && !matches!(last, "" | "local" | "localhost" | "internal" | "lan" | "home" | "intranet");
+    named.then(|| format!("https://{rest}"))
+}
+
 /// Maps of lots that somebody shows on the web and that reach over the town, the most used first.
 fn search(web: &ureq::Agent, town: &Town) -> Vec<(String, String)> {
     let rules = &Rules::usual().search;
@@ -341,13 +351,13 @@ fn search(web: &ureq::Agent, town: &Town) -> Vec<(String, String)> {
     let pages = web::several(&["1", "101"], 2, |start| web::ask(web, FINDER, &[("q", &what), ("bbox", &around), ("num", "100"), ("start", start), ("f", "json")]));
     let mut all: Vec<(u64, String, String)> = Vec::new();
     for i in pages.iter().flatten().filter_map(|p| p["results"].as_array()).flatten() {
-        let (Some(url), Some([low, high])) = (i["url"].as_str(), i["extent"].as_array().and_then(|e| e.first_chunk())) else { continue };
+        let (Some(url), Some([low, high])) = (i["url"].as_str().and_then(public), i["extent"].as_array().and_then(|e| e.first_chunk())) else { continue };
         let [Some(w), Some(s), Some(e), Some(n)] = [&low[0], &low[1], &high[0], &high[1]].map(Value::as_f64) else { continue };
         // One that shows half of the world shows no lots.
         if e - w < 14.0 && w <= lon && lon <= e && s <= lat && lat <= n && all.iter().all(|a| a.1 != url) {
             let words = |of: &str| i[of].as_str().map(|c| c.split_whitespace().collect::<Vec<_>>().join(" ")).filter(|c| !c.is_empty() && !c.contains('<') && c.chars().count() < 80);
             let credit = words("accessInformation").or_else(|| Some(format!("{} on ArcGIS", words("title")?)));
-            all.push((i["numViews"].as_u64().unwrap_or(0), url.replacen("http://", "https://", 1), credit.unwrap_or_else(|| "ArcGIS".to_owned())));
+            all.push((i["numViews"].as_u64().unwrap_or(0), url, credit.unwrap_or_else(|| "ArcGIS".to_owned())));
         }
     }
     all.sort_by_key(|a| std::cmp::Reverse(a.0));
@@ -860,6 +870,14 @@ fn open(g: &Ground, square: [f64; 2], city: &CityData, streets: &Streets, shops:
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_services_on_the_web_are_asked() {
+        assert_eq!(public("http://gis.example.gov:6443/arcgis/rest/services/Lots/MapServer").as_deref(), Some("https://gis.example.gov:6443/arcgis/rest/services/Lots/MapServer"));
+        for no in ["https://192.168.0.1/rest", "http://localhost:6080/arcgis", "https://printer.local/x", "https://[::1]/x", "ftp://example.gov/x", "https://example.gov@10.0.0.1/x", "https://example.gov@printer/x"] {
+            assert_eq!(public(no), None, "{no}");
+        }
+    }
 
     #[test]
     fn the_game_learns_what_the_records_call_a_lot_that_is_built_on() {
