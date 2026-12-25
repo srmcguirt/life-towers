@@ -8,7 +8,7 @@ A property-developer game on top of a simulated economy, in Rust with Bevy and e
 
 - It is a game of life for businesses. They open, copy good or bad habits from their neighbors, and survive or fail under pressure. The player never runs them. The player buys land, borrows, builds, improves space and chooses tenants.
 - Real places, worldwide in the end: real addresses, real plots, and the actual local economy around each, with the player switching between cities. Deep Creek is the first real place. The next one is not chosen.
-- Maps are the overview: the real layout of the place, painted like the key art of a modern open-world game: thin dark lines, soft two-tone shade, brush marks and warm late light. Not realistic. Each city gets one palette of its own. Key art and menus have the look at full strength (`--art`), and the map has much less of it (`DRAMA` in `src/gui/real/mod.rs`), so that it stays clear to play on. What the player can act on is the brightest thing on the map, and the rest stays quiet. The office towers still use pixel art. Do not make more of it unless asked.
+- Maps are the overview: the real layout of the place, painted like the key art of a modern open-world game: thin dark lines, soft two-tone shade, brush marks and warm late light. Not realistic. Each city gets one palette of its own. Key art and menus have the look at full strength (`--art`), and the map has much less of it (`DRAMA` in `src/gui/real/mod.rs`), so that it stays clear to play on. What the player can act on is the brightest thing on the map, and the rest stays quiet. Lines and small marks inside things show up close and go away from far off (`Fine` in `src/gui/real/kit.rs`), so more detail never makes the wide view busier. The office towers still use pixel art. Do not make more of it unless asked.
 - Real legal and financial structure: a holding company with a separate company for each development, and honest timing of when owners get money back.
 - Realistic odds. Not every business survives and not every project pays. Match published statistics rather than what feels fair.
 - Judge a new mechanic by whether it gives the property owner a meaningful choice.
@@ -86,7 +86,9 @@ If you changed anything on screen, take a picture and look at it:
 cargo run --release -- --until loan --seed 5 --screenshot target/loan.png
 ```
 
-`--map FOLDER` looks around in another place from `assets/sites/`. `--city` opens the city map, and `--lot ID` buys an empty lot from the list and looks at it. Together they pick the lot on the map without buying it. `--until` also takes `building`, `open`, `settled` (ready to build more) and `trouble`. `--menu SCREEN` opens `title`, `place`, `company`, `plan`, `settings` or `paused`. `--art` leaves out the panels and turns the light up, for menu art. `--open TAB`, `--color rent` and `--place` open parts of the dock. Pictures need a graphics card or a software renderer, so they may not work on a cloud machine. If you could not look, say so.
+`--map FOLDER` looks around in another place from `assets/sites/`. `--city` opens the city map, and `--lot ID` buys an empty lot from the list and looks at it. Together they pick the lot on the map without buying it. `--until` also takes `building`, `open`, `settled` (ready to build more) and `trouble`. `--menu SCREEN` opens `title`, `place`, `company`, `plan`, `settings` or `paused`. `--art` leaves out the panels and turns the light and color up, for menu art. `--open TAB`, `--color rent` and `--place` open parts of the dock. Pictures need a graphics card or a software renderer, so they may not work on a cloud machine. If you could not look, say so.
+
+If you changed how the map is drawn, also run `cargo run --release -- --until open --seed 5 --measure`, before and after the change. It draws for a few seconds, says how long the graphics card takes for each picture, and quits. `--view` and `--map` choose what it looks at.
 
 ## Words on screen
 

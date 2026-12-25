@@ -49,12 +49,17 @@ impl Mat {
         }
     }
 
-    /// Added to a number, for `ink.wesl`: leaves are dappled, and lights need no sun.
-    fn touch(self) -> f32 {
+    /// Which marks `ink.wesl` paints on it: a few bricks, the edges of boards, the glint on glass.
+    fn touch(self) -> u32 {
         match self {
-            Mat::Leaves => 0.375,
-            Mat::Light => 0.625,
-            _ => 0.125,
+            Mat::Brick => 1,
+            Mat::Boards => 2,
+            Mat::Shingle => 3,
+            Mat::Glass => 4,
+            Mat::Leaves => 5,
+            Mat::Light => 6,
+            Mat::Paving => 7,
+            _ => 0,
         }
     }
 
@@ -77,6 +82,20 @@ const SKY: f32 = 7.0;
 
 /// The number for small things, which are outlined but have no lines inside.
 const SMALL: u32 = 63;
+/// The number just below it is for detailed things at the distance where their inner lines end.
+const ENDS: u32 = SMALL - 1;
+
+/// How finely something is drawn.
+#[derive(Clone, Copy, Default, PartialEq)]
+enum Fine {
+    /// A line wherever two of its sides meet.
+    #[default]
+    No,
+    /// The same up close. From further away only its outline is left.
+    Detail,
+    /// Never more than an outline.
+    Small,
+}
 
 /// Numbers below this are kinds of ground, and the rest are sides of things. All stay under 64,
 /// or the alpha channel would have no room left for the distance.
@@ -96,32 +115,45 @@ pub struct Shape {
     col: Vec<[f32; 4]>,
     idx: Vec<u32>,
     pop: Tint,
-    touch: f32,
+    touch: u32,
     thing: u32,
-    small: bool,
+    fine: Fine,
+    foot: Option<f32>,
 }
 
 impl Shape {
+    /// The number in the alpha channel: which surface, then what `ink.wesl` does with it.
+    fn alpha(&self, number: f32) -> f32 {
+        let detail = if self.fine == Fine::Detail { 8 } else { 0 };
+        number + ((self.touch + detail) as f32 + 0.5) / 16.0
+    }
+
     /// A corner of a surface with a number of its own, for the outlines.
     pub fn vertex(&mut self, p: Vec3, n: Vec3, number: f32, tint: Tint) -> u32 {
         self.pos.push(p.to_array());
         self.nor.push(n.to_array());
         // Tints are given as they look on screen; the renderer works in linear light.
-        let c = |k: usize| (tint[k] * self.pop[k]).min(1.0);
+        // Walls are darker and more violet close to the ground, as if painted with a wash.
+        let low = self.foot.filter(|_| self.fine == Fine::No && number >= SIDES as f32).map_or(0.0, |foot| (-(p.y - foot).max(0.0) / 1.7).exp());
+        let c = |k: usize| (tint[k] * self.pop[k]).min(1.0) * (1.0 - low * [0.26, 0.30, 0.14][k]);
         let c = Color::srgb(c(0), c(1), c(2)).to_linear();
-        self.col.push([c.red, c.green, c.blue, number + self.touch]);
+        self.col.push([c.red, c.green, c.blue, self.alpha(number)]);
         self.pos.len() as u32 - 1
     }
 
-    /// The number for a flat side of the thing being drawn: each way it faces gets its own.
-    pub fn side(&self, n: Vec3) -> f32 {
-        if self.small {
+    /// The number for a flat side of the thing being drawn: each way it faces gets its own, and
+    /// each color too on something that is drawn in detail.
+    pub fn side(&self, n: Vec3, tint: Tint) -> f32 {
+        if self.fine == Fine::Small {
             return SMALL as f32;
         }
         let way = (n * 6.0).round();
         let mix = |h: u32, v: u32| (h ^ v).wrapping_mul(0x9e37_79b9).rotate_left(13);
-        let h = [way.x, way.y, way.z].iter().fold(self.thing.wrapping_mul(0x85eb_ca6b), |h, &v| mix(h, v as i32 as u32));
-        (SIDES + (h >> 8) % (SMALL - SIDES)) as f32
+        let mut h = [way.x, way.y, way.z].iter().fold(self.thing.wrapping_mul(0x85eb_ca6b), |h, &v| mix(h, v as i32 as u32));
+        if self.fine == Fine::Detail {
+            h = tint.iter().fold(h ^ self.touch, |h, &v| mix(h, (v * 50.0) as u32));
+        }
+        (SIDES + (h >> 8) % (ENDS - SIDES)) as f32
     }
 
     pub fn triangle(&mut self, a: u32, b: u32, c: u32) {
@@ -131,14 +163,15 @@ impl Shape {
     /// Corners counter-clockwise as seen from outside.
     pub fn quad(&mut self, p: [Vec3; 4], tint: Tint) {
         let n = (p[1] - p[0]).cross(p[3] - p[0]).try_normalize().unwrap_or(Vec3::Y);
-        let side = self.side(n);
+        let side = self.side(n, tint);
         let v = p.map(|p| self.vertex(p, n, side, tint));
         self.idx.extend([v[0], v[1], v[2], v[0], v[2], v[3]]);
     }
 
     /// A ball, or an egg, drawn as one thing.
-    fn ball(&mut self, middle: Vec3, size: Vec3, rings: u32, parts: u32, tint: Tint) {
-        let number = self.side(middle);
+    pub fn ball(&mut self, middle: Vec3, size: Vec3, rings: u32, parts: u32, tint: Tint) {
+        // One number all round, whatever way it faces.
+        let number = self.side(if self.fine == Fine::No { middle } else { Vec3::Y }, tint);
         let first = self.pos.len() as u32;
         for i in 0..=rings {
             for j in 0..=parts {
@@ -157,11 +190,17 @@ impl Shape {
 
     /// The inside of a ball so big that everything else fits in it.
     pub fn sky() -> Mesh {
-        let mut shape = Shape { pop: [1.0; 3], touch: 0.125, ..default() };
+        let mut shape = Shape { pop: [1.0; 3], ..default() };
         let size = Vec3::new(-13_000.0, 13_000.0, 13_000.0);
         shape.ball(Vec3::ZERO, size, 24, 48, [1.0; 3]);
-        shape.col.iter_mut().for_each(|c| c[3] = SKY + 0.125);
+        let number = shape.alpha(SKY);
+        shape.col.iter_mut().for_each(|c| c[3] = number);
         shape.mesh()
+    }
+
+    #[cfg(test)]
+    pub fn triangles(&self) -> impl Iterator<Item = [Vec3; 3]> {
+        self.idx.chunks_exact(3).map(|t| [0, 1, 2].map(|k| Vec3::from(self.pos[t[k] as usize])))
     }
 
     pub fn mesh(self) -> Mesh {
@@ -189,26 +228,80 @@ pub struct Openings {
 pub struct Kit {
     pub shapes: BTreeMap<Mat, Shape>,
     thing: u32,
-    small: bool,
+    fine: Fine,
+    /// Where the walls being drawn meet the ground.
+    foot: Option<f32>,
 }
 
 impl Kit {
     pub fn of(&mut self, m: Mat) -> &mut Shape {
         let shape = self.shapes.entry(m).or_insert_with(|| Shape { pop: m.pop(), touch: m.touch(), ..default() });
-        (shape.thing, shape.small) = (self.thing, self.small);
+        (shape.thing, shape.fine, shape.foot) = (self.thing, self.fine, self.foot);
         shape
     }
 
     /// What is drawn from here on is something else, with an outline of its own.
     pub fn next(&mut self) {
         self.thing += 1;
+        self.foot = None;
     }
 
-    /// Draws something too small for lines inside it, such as a car.
+    /// The same for a building that stands on the ground at this height.
+    pub fn building(&mut self, foot: f32) {
+        self.next();
+        self.foot = Some(foot);
+    }
+
+    /// How often somebody who looks at this from above or from one of four sides, along lines this far
+    /// apart, sees the back of a surface first. Backs are not drawn, so each is a hole.
+    #[cfg(test)]
+    pub fn backs_seen(&self, apart: f32) -> usize {
+        let all: Vec<[Vec3; 3]> = self.shapes.values().flat_map(|s| s.triangles()).collect();
+        let (low, high) = all.iter().flatten().fold((Vec3::MAX, Vec3::MIN), |(a, b), &p| (a.min(p), b.max(p)));
+        [Vec3::NEG_Y, Vec3::X, Vec3::NEG_X, Vec3::Z, Vec3::NEG_Z].into_iter().map(|look| {
+            // Seen along `look`, a point is at (a, b) on the picture.
+            let (right, up) = look.any_orthonormal_pair();
+            let flat: Vec<[Vec3; 3]> = all.iter().map(|t| t.map(|p| Vec3::new(p.dot(right), p.dot(up), p.dot(look)))).collect();
+            let size = (high - low).length();
+            let middle = (low + high) / 2.0;
+            let n = (size / apart) as i32 / 2;
+            let mut holes = 0;
+            for i in -n..=n {
+                for j in -n..=n {
+                    let (a, b) = (middle.dot(right) + (i as f32 + 0.37) * apart, middle.dot(up) + (j as f32 + 0.41) * apart);
+                    let first = flat.iter().filter_map(|[p, q, r]| {
+                        let (e, f) = (*q - *p, *r - *p);
+                        let area = e.x * f.y - e.y * f.x;
+                        let (s, t) = (((a - p.x) * f.y - (b - p.y) * f.x) / area, ((b - p.y) * e.x - (a - p.x) * e.y) / area);
+                        // Edge-on surfaces are never seen.
+                        (area.abs() > 1e-7 && s >= 0.0 && t >= 0.0 && s + t <= 1.0).then(|| (p.z + s * e.z + t * f.z, e.cross(f).z))
+                    }).min_by(|x, y| x.0.total_cmp(&y.0));
+                    // Its front faces the one who looks.
+                    holes += first.is_some_and(|x| x.1 > 0.0) as usize;
+                }
+            }
+            holes
+        }).sum()
+    }
+
+    /// Draws something too small for lines inside it, such as a railing.
     pub fn small(&mut self, draw: impl FnOnce(&mut Kit)) {
-        let before = std::mem::replace(&mut self.small, true);
+        self.finely(Fine::Small, draw);
+    }
+
+    /// Draws something with lines inside it that only show up close, such as a car or a window.
+    pub fn detail(&mut self, draw: impl FnOnce(&mut Kit)) {
+        self.finely(Fine::Detail, draw);
+    }
+
+    fn finely(&mut self, fine: Fine, draw: impl FnOnce(&mut Kit)) {
+        // Nothing inside a small thing is drawn any finer.
+        let before = self.fine;
+        if before != Fine::Small {
+            self.fine = fine;
+        }
         draw(self);
-        self.small = before;
+        self.fine = before;
     }
 
     /// A flat four-cornered surface.
@@ -219,7 +312,7 @@ impl Kit {
     /// A level surface with any outline.
     pub fn level(&mut self, m: Mat, ring: &[Vec3], tint: Tint, ground: bool) {
         let shape = self.of(m);
-        let number = if ground { m.ground() } else { shape.side(Vec3::Y) };
+        let number = if ground { m.ground() } else { shape.side(Vec3::Y, tint) };
         let ids: Vec<u32> = ring.iter().map(|&p| shape.vertex(p, Vec3::Y, number, tint)).collect();
         for t in triangulate(&ring.iter().map(|p| [p.x, -p.z]).collect::<Vec<_>>()) {
             shape.triangle(ids[t[0]], ids[t[1]], ids[t[2]]);
@@ -326,7 +419,7 @@ impl Kit {
             let q = [p(u * s, -v * s, eaves), p(u * s, v * s, eaves), p(u * s, 0.0, ridge)];
             let n = (q[1] - q[0]).cross(q[2] - q[0]).normalize_or_zero();
             let shape = self.of(stuff);
-            let side = shape.side(n);
+            let side = shape.side(n, shade);
             let ids = q.map(|p| shape.vertex(p, n, side, shade));
             shape.triangle(ids[0], ids[1], ids[2]);
         }
@@ -334,7 +427,7 @@ impl Kit {
 
     /// A tree: a few round clumps of leaves on a trunk, or one from far away.
     pub fn tree(&mut self, foot: Vec3, height: f32, care: Care, seed: u32) {
-        if height < 3.0 && !self.small {
+        if height < 3.0 && self.fine != Fine::Small {
             return self.small(|kit| kit.tree(foot, height, care, seed));
         }
         const GREENS: [Tint; 4] = [[0.16, 0.50, 0.26], [0.27, 0.56, 0.22], [0.12, 0.43, 0.25], [0.42, 0.60, 0.20]];
@@ -362,11 +455,22 @@ impl Kit {
         }
     }
 
+    /// Everything drawn, as one shape: all of it is colored by the same material.
+    pub fn mesh(self) -> Option<Mesh> {
+        let mut all = Shape::default();
+        for s in self.shapes.into_values() {
+            let first = all.pos.len() as u32;
+            all.pos.extend(s.pos);
+            all.nor.extend(s.nor);
+            all.col.extend(s.col);
+            all.idx.extend(s.idx.into_iter().map(|k| first + k));
+        }
+        (!all.idx.is_empty()).then(|| all.mesh())
+    }
+
     pub fn spawn(self, commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<Ink>, mark: impl Bundle + Clone) {
-        for shape in self.shapes.into_values() {
-            if !shape.idx.is_empty() {
-                commands.spawn((Mesh3d(meshes.add(shape.mesh())), MeshMaterial3d(ink.clone()), Transform::default(), mark.clone()));
-            }
+        if let Some(mesh) = self.mesh() {
+            commands.spawn((Mesh3d(meshes.add(mesh)), MeshMaterial3d(ink.clone()), Transform::default(), mark));
         }
     }
 }
@@ -383,6 +487,15 @@ pub enum Care {
 pub struct Dice(pub u32);
 
 impl Dice {
+    /// For one of many things with numbers in a row, which should not look alike.
+    pub fn of(number: u32) -> Dice {
+        let mut h = number.wrapping_add(0x9e37_79b9);
+        for m in [0x85eb_ca6b, 0xc2b2_ae35] {
+            h = (h ^ (h >> 15)).wrapping_mul(m);
+        }
+        Dice((h ^ (h >> 16)) | 1)
+    }
+
     pub fn next(&mut self) -> f32 {
         self.0 ^= self.0 << 13;
         self.0 ^= self.0 >> 17;
@@ -444,11 +557,13 @@ impl Material for Ink {
 pub struct Lines {
     /// Width of the nearest ones, in pixels of a window 900 high.
     pub wide: f32,
+    /// How much stronger the colors get: 0 on the map, 1 for key art.
+    pub vivid: f32,
 }
 
 impl Default for Lines {
     fn default() -> Self {
-        Lines { wide: 1.0 }
+        Lines { wide: 1.0, vivid: 0.0 }
     }
 }
 

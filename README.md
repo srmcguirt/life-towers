@@ -73,7 +73,7 @@ The partners have the names of real organizations in Chesapeake and Virginia, bu
 ## Where things are
 
 - `src/`: the simulation. `src/site/` is the real-place project, and `src/gui/` is everything on screen.
-- `src/gui/real/`: Deep Creek, painted from the real layout. `ink.wesl` does the light and color, and `lines.wesl` the brush marks and thin dark lines.
+- `src/gui/real/`: Deep Creek, painted from the real layout. `ink.wesl` does the light and color, and `lines.wesl` the brush marks and thin dark lines. `scene.rs` draws the land and what the player builds, and `cars.rs`, `people.rs`, `houses.rs` and `roads.rs` what is around it.
 - `config/`: every number the game uses. `config/sites/` names the source of each figure or marks it as an estimate.
 - `src/city/`: the city around the projects: people, homes, jobs, roads, services, zoning and empty lots.
 - `data/`: US employment, business survival and trade figures. `data/cities/` holds one file for each city.

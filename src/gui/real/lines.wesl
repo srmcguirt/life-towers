@@ -10,6 +10,8 @@ const INK: vec3<f32> = vec3<f32>(0.022, 0.008, 0.030);
 struct Lines {
     /// Width of the nearest lines, in pixels of a window 900 high.
     wide: f32,
+    /// How much stronger the colors get: 0 on the map, 1 for key art.
+    vivid: f32,
 }
 
 @group(0) @binding(0) var picture: texture_2d<f32>;
@@ -43,6 +45,13 @@ fn dab(here: vec2<i32>, size: vec2<i32>, step_: i32) -> vec3<f32> {
     return best;
 }
 
+// Deeper and brighter color, for menus and key art.
+fn vivid(c: vec3<f32>) -> vec3<f32> {
+    let grey = dot(c, vec3<f32>(0.2126, 0.7152, 0.0722));
+    let deep = clamp(mix(vec3<f32>(grey), c, 1.12), vec3<f32>(0.0), vec3<f32>(1.0));
+    return min(pow(deep, vec3<f32>(1.2)) * 1.4, vec3<f32>(1.0));
+}
+
 @fragment
 fn fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
     let size = vec2<i32>(textureDimensions(picture));
@@ -50,7 +59,8 @@ fn fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
     let middle = textureLoad(picture, here, 0);
     let away = fract(middle.a) / 0.9 * REACH;
     let scale = f32(size.y) / 900.0;
-    let color = dab(here, size, max(i32(round(scale * 0.75)), 1));
+    let plain = dab(here, size, max(i32(round(scale * 0.75)), 1));
+    let color = mix(plain, vivid(plain), lines.vivid);
 
     let reach = max(i32(round(scale * lines.wide * mix(1.0, 0.5, smoothstep(60.0, 350.0, away)))), 1);
     var edge = 0.0;
@@ -61,7 +71,9 @@ fn fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
             let there = textureLoad(picture, spot, 0).a;
             // Only one side of an edge is inked, the one with the lower number. The ground has the
             // lowest numbers and small things the highest, so those keep all of their color.
-            if (floor(there) > floor(middle.a)) {
+            // Where a surface goes from many lines to none, the change itself is no edge.
+            let fades = (floor(there) == 62.0 && middle.a >= 8.0) || (floor(there) == 63.0 && floor(middle.a) == 62.0);
+            if (floor(there) > floor(middle.a) && !fades) {
                 edge += 1.0;
                 nearest = min(nearest, fract(there) / 0.9 * REACH);
             }
