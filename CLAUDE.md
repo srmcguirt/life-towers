@@ -25,7 +25,7 @@ A property-developer game on top of a simulated economy, in Rust with Bevy and e
 
 ### Growing
 
-- A new game starts small unless the player picks the big start: the empty lot with little cash, and then the school. No place is ever locked. The player needs their part of the owners' money, and what investors ask for falls as their record grows (`src/site/record.rs`, `[record]` and `share` in the site's settings). Net worth does not count.
+- A new game starts small unless the player picks the big start: the empty lot with little cash, and then the school. No place is ever locked. The player needs their part of the owners' money, and what investors ask for falls as their record grows (`src/site/record.rs`, `[record]` and `proven` in the site's settings). Net worth does not count.
 - Finished places count in every city. The partners' trust counts only in their own.
 - A player has time for two open places with shops. More than that waste rent, or somebody is paid to look after them (`src/site/managers.rs`). Managers pick tenants and keep promises. They never borrow, build, set prices or sell.
 

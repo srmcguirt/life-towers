@@ -148,11 +148,11 @@ impl Real {
     fn record(&self, ui: &mut egui::Ui) {
         title(ui, "Your record");
         let (r, player) = (self.holding.record(&self.village, self.site), &self.site.player);
-        let most = player.share.last().map_or(0.0, |s| s[0]);
+        let most = player.proven.last().map_or(0.0, |p| p[0]);
         meter(ui, r.points as f64 / most, GREEN, format!("{} of {most:.0} points", r.points));
         let count = |n: u32| n.to_string();
         let mut rows = vec![("Your part of the money".to_owned(), format!("{:.0}%", 100.0 * player.asks(r.points)))];
-        if let Some([points, share]) = player.share.iter().find(|s| r.points < s[0] as i32) {
+        if let Some([points, share]) = player.proven.iter().find(|p| r.points < p[0] as i32) {
             rows.push((format!("With {points:.0} points"), format!("{:.0}%", 100.0 * share)));
         }
         rows.extend([("Places opened".to_owned(), count(r.opened)), ("Building loans paid off".to_owned(), count(r.paid)), ("Partners here who trust you".to_owned(), count(r.partners))]);

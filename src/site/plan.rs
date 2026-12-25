@@ -18,7 +18,7 @@ macro_rules! table {
 }
 
 table!(Land { acres: f64, price: f64, ready: bool, old_floor_area: f64, clear_cost: f64 });
-table!(Player { cash: f64, share: Vec<[f64; 2]>, most: f64, preferred: f64, promote: f64, standby: f64, developer_fee: f64, management_fee: f64, tax_rate: f64, gains_tax: f64 });
+table!(Player { cash: f64, share: f64, proven: Vec<[f64; 2]>, most: f64, preferred: f64, promote: f64, standby: f64, developer_fee: f64, management_fee: f64, tax_rate: f64, gains_tax: f64 });
 table!(Points { opened: i32, paid: i32, lost: i32, partner: i32, trusted: f64 });
 table!(Shops { most: u32, building: f64, bay: f64, rent: f64, upstairs: f64, cost: f64, fit_out: f64, cap_rate: f64, stalls: f64 });
 table!(School { most: u32, floor_area: f64, cost: f64, eligible: f64, credit: f64, credit_price: f64, extra_days: u32 });
@@ -271,7 +271,7 @@ impl Budget {
 impl Player {
     /// The least part of the owners' money that investors ask a player with this many points to bring.
     pub fn asks(&self, points: i32) -> f64 {
-        self.share.iter().rev().find(|s| points as f64 >= s[0]).or(self.share.first()).map_or(1.0, |s| s[1])
+        self.proven.iter().rev().find(|p| points as f64 >= p[0]).map_or(self.share, |p| p[1])
     }
 }
 

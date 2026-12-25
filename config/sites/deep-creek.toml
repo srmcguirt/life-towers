@@ -20,10 +20,10 @@ clear_cost = 18               # per sq ft of floor, demolition with asbestos rem
 
 [player]
 cash = 4_000_000              # what the player's holding company starts with
-# The player's part of the money that owners bring, by the points in [record] it takes; investors bring the rest.
-# Investors want "at least 5% to 10%" from people who have done this before (Plante Moran, How to evaluate a real
-# estate joint venture). A first project needs much more (clscre.com, Commercial Construction Loan Requirements); 20% and the steps are est.
-share = [[0, 0.20], [3, 0.10], [5, 0.05]]
+share = 0.20                  # of the money that owners bring, for somebody new; investors bring the rest, est. A first
+                              # project needs much more than later ones (clscre.com, Commercial Construction Loan Requirements)
+proven = [[3, 0.10], [5, 0.05]] # and with this many points from [record]. Investors want "at least 5% to 10%" from people who
+                              # have done this before (Plante Moran, How to evaluate a real estate joint venture). The points are est.
 most = 0.50                   # the most a player can bring to one project, est.
 preferred = 0.08              # yearly return that is paid to everyone's capital before profits are split, est.
 promote = 0.20                # share of the profits after that which goes to the player for running it, est.
