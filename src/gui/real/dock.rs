@@ -545,7 +545,11 @@ impl Real {
         let p = w.portfolio();
         let taught = self.village.classroom().map_or(0, |v| w.bays_of(v) as u32);
         let empty = p.suites - p.let_suites - taught;
-        if let Some(o) = &self.village.owners {
+        if v.wasted() > 0.0 {
+            list.push(("Too little time for this place".into(), YELLOW, Tab::Tenants));
+        }
+        // A manager deals with them.
+        if let Some(o) = self.village.owners.as_ref().filter(|_| v.managed().is_none()) {
             list.push((partners::waiting(o.people.len()), Color32::WHITE, Tab::Tenants));
         }
         if !w.letting_agent && !w.applicants.is_empty() {
@@ -640,7 +644,7 @@ impl Real {
         match tab {
             Tab::Tenants if v.stage == Stage::Open => {
                 let p = w.portfolio();
-                let new = self.village.owners.as_ref().map_or(0, |o| o.people.len());
+                let new = self.village.owners.as_ref().filter(|_| v.managed().is_none()).map_or(0, |o| o.people.len());
                 new + if w.letting_agent { (p.suites - p.let_suites) as usize } else { w.applicants.len() + w.renewals.iter().filter(|r| r.answer == life_towers::Answer::Pending).count() }
             }
             Tab::Neighbors if v.stage == Stage::Open => self.due_soon(),

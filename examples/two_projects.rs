@@ -47,7 +47,7 @@ fn live(seed: u64, second: bool, careful: bool) -> Life {
         h.go(&mut here, 0);
         if second && count == 1 && here.venture.stage >= Stage::Building {
             let site = h.offers(&here).remove(0);
-            h.start(&mut here, site);
+            h.start(&mut here, site).unwrap();
         }
         h.step(&mut here);
         assert_eq!(h.imbalance(&here), 0);

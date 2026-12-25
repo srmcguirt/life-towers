@@ -3,13 +3,12 @@
 
 use bevy_egui::egui::{self, RichText};
 use life_towers::site::venture::{Account, Venture};
-use life_towers::site::{Plan, Site, Stage, usd};
-use life_towers::world::Money;
+use life_towers::site::{Holding, Plan, Site, Stage, Village};
 
 use std::sync::Arc;
 
-use super::dock::{RED, Tab, WARN, card};
-use super::screens::{explain, grey, money, title};
+use super::dock::{GREEN, RED, Tab, WARN, card, main};
+use super::screens::{explain, grey, meter, money, table, title};
 use super::{Eye, Real, percents};
 
 /// What a stage is called in this project. A private seller is not the city.
@@ -20,6 +19,22 @@ pub fn stage_name(v: &Venture, stage: Stage) -> &'static str {
         Stage::Clearing if v.site.land.old_floor_area == 0.0 => "Preparing the ground",
         _ => stage.name(),
     }
+}
+
+/// What the player sees first at a new place.
+pub fn today(site: &Site) -> String {
+    let next = if site.land.ready { "make an offer" } else { "send the plan to the city" };
+    format!("This is {} today. Choose what to build, then {next}.", site.address)
+}
+
+/// The street address of a place, without its city.
+fn street(site: &Site) -> &str {
+    site.address.split(',').next().unwrap_or(&site.name)
+}
+
+/// Plots for sale that the player could start on today.
+pub fn within_reach(holding: &Holding, here: &Village) -> Vec<String> {
+    holding.offers(here).iter().filter(|s| holding.can_start(here, s).is_ok()).map(|s| street(s).to_owned()).collect()
 }
 
 /// What a project wants from the player, if anything, and whether it is urgent.
@@ -39,16 +54,13 @@ fn wants(v: &Venture) -> Option<(String, bool)> {
     Some((text.to_owned(), false))
 }
 
-/// The plan people start from, or on a lot from the city map all that fits.
-pub fn most(site: &Site) -> Plan {
-    if site.lot.is_some() { Plan { buildings: 3, townhomes: u32::MAX, ..Plan::default() } } else { Plan::default() }.sensible(site)
-}
-
-/// About what the player has to bring for a plot, on top of the bank's and the investors' money.
-pub fn your_part(site: &Site) -> Money {
-    let p = &site.pursuit;
-    let owners = most(site).budget(site).to_fund() as f64 * (1.0 - site.loan.to_cost);
-    (site.player.share * (owners + usd(p.bid + p.diligence + p.rezoning) as f64)) as Money
+/// The button that starts a project, or why it cannot be started yet.
+pub fn start_button(ui: &mut egui::Ui, holding: &Holding, here: &Village, site: &Site, name: &str) -> bool {
+    let can = holding.can_start(here, site);
+    if let Err(no) = &can {
+        ui.label(RichText::new(format!("Not yet: {no}.")).color(WARN));
+    }
+    ui.add_enabled(can.is_ok(), main(name)).clicked()
 }
 
 impl Real {
@@ -86,7 +98,13 @@ impl Real {
                 if let Some((text, urgent)) = wants(v) {
                     ui.label(RichText::new(text).color(if urgent { RED } else { WARN }));
                 }
+                if let Some(m) = v.managed().filter(|_| v.has_work()) {
+                    grey(ui, format!("{} looks after it", m.name));
+                }
             });
+        }
+        if let Some(text) = self.too_many() {
+            ui.label(RichText::new(text).color(WARN));
         }
         let claims = self.holding.claims();
         if claims > 0 {
@@ -98,15 +116,18 @@ impl Real {
                 grey(ui, line);
             }
         }
+        ui.add_space(6.0);
+        self.record(ui);
+        ui.add_space(6.0);
+        title(ui, "Build somewhere else");
         let mut buy = None;
         let map = ui.button("Find an empty lot on the city map").clicked();
         for site in self.holding.offers(&self.village) {
-            egui::CollapsingHeader::new(format!("For sale: {}", site.address.split(',').next().unwrap_or(&site.name))).id_salt(&site.id).show(ui, |ui| {
+            egui::CollapsingHeader::new(format!("For sale: {}", street(&site))).id_salt(&site.id).show(ui, |ui| {
                 ui.label(&site.story);
-                let cost = Plan::default().sensible(&site).budget(&site).total();
-                grey(ui, format!("The whole project costs about {}. You bring about {}, and the bank and investors bring the rest.", money(cost), money(your_part(&site))));
-                explain(ui, "It gets its own company and its own loan. If it fails, your other projects are safe.");
-                if ui.button("Start planning it").clicked() {
+                table(ui, &site.id, [("Whole project", money(Plan::first(&site).budget(&site).total())), ("You bring about", money(self.holding.your_part(&self.village, &site)))]);
+                explain(ui, "The bank and investors bring the rest. It gets its own company and its own loan. If it fails, your other projects are safe.");
+                if start_button(ui, &self.holding, &self.village, &site, "Start planning it") {
                     buy = Some(site.clone());
                 }
             });
@@ -123,10 +144,32 @@ impl Real {
         }
     }
 
+    /// What the player has shown so far, and what investors ask of them for it.
+    fn record(&self, ui: &mut egui::Ui) {
+        title(ui, "Your record");
+        let (r, player) = (self.holding.record(&self.village, self.site), &self.site.player);
+        let most = player.share.last().map_or(0.0, |s| s[0]);
+        meter(ui, r.points as f64 / most, GREEN, format!("{} of {most:.0} points", r.points));
+        let count = |n: u32| n.to_string();
+        let mut rows = vec![("Your part of the money".to_owned(), format!("{:.0}%", 100.0 * player.asks(r.points)))];
+        if let Some([points, share]) = player.share.iter().find(|s| r.points < s[0] as i32) {
+            rows.push((format!("With {points:.0} points"), format!("{:.0}%", 100.0 * share)));
+        }
+        rows.extend([("Places opened".to_owned(), count(r.opened)), ("Building loans paid off".to_owned(), count(r.paid)), ("Partners here who trust you".to_owned(), count(r.partners))]);
+        if r.lost > 0 {
+            rows.push(("Places lost".to_owned(), count(r.lost)));
+        }
+        table(ui, "record", rows);
+        explain(ui, format!("The bank lends only some of what a project costs. Your part is what you pay of the rest, and investors pay what is left. The smaller your part, the more your cash can build. Each of these is a point, and a place the bank takes costs {}.", -self.site.record.lost));
+    }
+
     /// Begin a project on this land, and look at it.
     pub fn buy(&mut self, site: Site) {
-        let plan = most(&site);
-        self.holding.start(&mut self.village, site);
+        let plan = Plan::first(&site);
+        if let Err(no) = self.holding.start(&mut self.village, site) {
+            self.status = format!("Not done: {no}.");
+            return;
+        }
         self.village.venture.revise(plan).expect("a new project can have any plan");
         self.arrive();
         self.running = false;
@@ -150,7 +193,8 @@ impl Real {
         if v.site.lot.is_some() || !was_home {
             self.eye = self.goal;
         }
-        self.status = v.news.last().map_or(format!("This is {} today. Choose a plan, then make an offer.", v.site.address), |n| n.1.clone());
+        self.asked = self.holding.asks(&self.village, self.site);
+        self.status = self.village.venture.news.last().map_or_else(|| today(self.site), |n| n.1.clone());
     }
 }
 
@@ -161,16 +205,41 @@ mod tests {
     use egui_kittest::Harness;
     use egui_kittest::kittest::Queryable;
 
+    fn window(options: Options) -> Harness<'static, Real> {
+        let mut h = Harness::builder().with_size([1560.0, 960.0]).build_ui_state(|ui, real: &mut Real| real.draw(ui), Real::new(options));
+        h.run_steps(3);
+        h
+    }
+
+    fn press(h: &mut Harness<'static, Real>, label: &str) -> (String, Stage, String) {
+        // A name can also stand in a heading, so look among the buttons only.
+        h.get_by(|n| n.role() == egui::accesskit::Role::Button && n.label().is_some_and(|l| l.contains(label))).click();
+        h.run_steps(8);
+        (h.state().site.id.clone(), h.state().village.venture.stage, h.state().status.clone())
+    }
+
+    /// The first place and people who trust the player open the way to the second.
+    #[test]
+    fn a_player_who_started_small_hears_when_the_school_is_within_reach() {
+        let mut h = window(Options { seed: Some(5), small: true, until: Some("open".into()), ..Default::default() });
+        assert!(h.state().known.is_empty(), "the school is still too much");
+        let real = h.state_mut();
+        real.village.venture.partners.trust = [70.0; 5];
+        real.running = true;
+        real.step_once();
+        assert!(!real.running && real.status.contains("Investors trust you more") && real.status.contains("You have your part for 140 George Washington Hwy N now"), "{}", real.status);
+        real.step_once();
+        assert!(!real.status.contains("You have your part"), "once is enough");
+        press(&mut h, "Your projects");
+        press(&mut h, "For sale: 140");
+        let (id, stage, status) = press(&mut h, "Start planning it");
+        assert_eq!((id.as_str(), stage, h.state().village.number), ("deep-creek", Stage::Planning, 1), "{status}");
+    }
+
     #[test]
     fn a_player_can_buy_a_second_lot_and_switch_between_projects() {
-        let mut h = Harness::builder().with_size([1560.0, 960.0]).build_ui_state(|ui, real: &mut Real| real.draw(ui), Real::new(Options { seed: Some(5), until: Some("building".into()), ..Default::default() }));
-        h.run_steps(3);
-        let mut press = |label: &str| {
-            // A name can also stand in a heading, so look among the buttons only.
-            h.get_by(|n| n.role() == egui::accesskit::Role::Button && n.label().is_some_and(|l| l.contains(label))).click();
-            h.run_steps(8);
-            (h.state().site.id.clone(), h.state().village.venture.stage, h.state().status.clone())
-        };
+        let mut h = window(Options { seed: Some(5), until: Some("building".into()), ..Default::default() });
+        let mut press = |label: &str| press(&mut h, label);
         press("Your projects");
         press("For sale: 136 George Washington");
         let (id, stage, _) = press("Start planning it");

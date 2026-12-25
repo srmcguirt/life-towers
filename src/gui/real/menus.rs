@@ -69,6 +69,8 @@ pub struct Menus {
     ran: bool,
     /// The list of made-up cities is shown instead of the real places.
     made_up: bool,
+    /// Begin at the old school with more money, instead of on the empty lot next to it.
+    big: bool,
     /// Play the last game's luck again.
     same_luck: bool,
     seed: u64,
@@ -86,6 +88,11 @@ impl Menus {
 
     pub fn wants_to_quit(&self) -> bool {
         self.quit
+    }
+
+    /// Pages before a new game begins. Only the old school needs a plan first.
+    fn steps(&self) -> usize {
+        if self.big { 3 } else { 2 }
     }
 
     /// A picture from assets/menus. Without it the panel stays dark.
@@ -251,8 +258,8 @@ impl<'a> Sheet<'a> {
         }
     }
 
-    /// The strip along the top, with the way back.
-    fn strip(&mut self, x: f32, title: &str, step: usize) -> bool {
+    /// The strip along the top, with the way back and how far along the player is.
+    fn strip(&mut self, x: f32, title: &str, [step, of]: [usize; 2]) -> bool {
         let w = self.w - x - EDGE;
         self.fill(x, EDGE, w, 80.0, PANEL);
         let r = self.rect(x, EDGE, 80.0, 80.0);
@@ -262,15 +269,16 @@ impl<'a> Sheet<'a> {
         self.heading(x + 112.0, EDGE + 40.0, title, 54.0);
         if step > 0 {
             let end = self.w - EDGE - 26.0;
-            for i in 0..3 {
-                let r = self.rect(end - 144.0 + 50.0 * i as f32, EDGE + 33.0, 44.0, 14.0);
+            let long = 50.0 * of as f32;
+            for i in 0..of {
+                let r = self.rect(end + 6.0 - long + 50.0 * i as f32, EDGE + 33.0, 44.0, 14.0);
                 if i < step {
                     self.glow(r);
                 } else {
                     self.ui.painter().rect_filled(r, 0.0, FAINT);
                 }
             }
-            self.text(end - 158.0, EDGE + 40.0, Align2::RIGHT_CENTER, format!("Step {step} of 3"), self.body(18.0), Color32::WHITE);
+            self.text(end - 8.0 - long, EDGE + 40.0, Align2::RIGHT_CENTER, format!("Step {step} of {of}"), self.body(18.0), Color32::WHITE);
         }
         back
     }
@@ -315,9 +323,9 @@ impl Real {
         self.running = std::mem::take(&mut self.menus.ran) && !self.over();
     }
 
-    /// Begin again at the old school, with this luck and this plan.
-    pub fn begin(&mut self, seed: u64, plan: Plan) {
-        let mut old = std::mem::replace(self, Real::new(super::Options { seed: Some(seed), plan: Some(plan), ..Default::default() }));
+    /// Begin again with this luck: at the old school with this plan, or small on the empty lot next to it.
+    pub fn begin(&mut self, seed: u64, plan: Option<Plan>) {
+        let mut old = std::mem::replace(self, Real::new(super::Options { seed: Some(seed), small: plan.is_none(), plan, ..Default::default() }));
         self.land = old.home.clone();
         self.home = old.home;
         self.places = old.places;
@@ -429,7 +437,7 @@ impl Real {
 
     fn place_page(&mut self, s: &mut Sheet) -> bool {
         let ctx = s.ui.ctx().clone();
-        let back = s.strip(EDGE, "Where do you want to build?", 1);
+        let back = s.strip(EDGE, "Where do you want to build?", [1, self.menus.steps()]);
         let high = s.h - TOP - EDGE;
         let side = 456.0;
         let w = s.w - 2.0 * EDGE - side - GAP;
@@ -507,7 +515,7 @@ impl Real {
         for (i, (name, value)) in [
             ("Land", format!("{:.2} acres", site.land.acres)),
             ("Land price", format!("{} (our guess)", money(usd(site.land.price)))),
-            ("You start with", money(usd(site.player.cash))),
+            ("You start with", format!("{} or {}", cash(Site::corner_lot()), cash(site))),
             ("First day", begins),
         ].iter().enumerate() {
             s.row(tx, y + 98.0 + 42.0 * i as f32, tw, name, value);
@@ -523,14 +531,15 @@ impl Real {
 
     fn company_page(&mut self, s: &mut Sheet) -> bool {
         let ctx = s.ui.ctx().clone();
-        let back = s.strip(EDGE, "Set up your company", 2);
+        let back = s.strip(EDGE, "Set up your company", [2, self.menus.steps()]);
         let high = s.h - TOP - EDGE;
         s.picture(self.menus.art(&ctx, "you.jpg"), s.rect(EDGE, TOP, 430.0, high), [0.5, 1.0], 1.0);
         let x = EDGE + 430.0 + GAP;
         let w = s.w - x - EDGE;
         let upper = 0.495 * (high - GAP);
         s.fill(x, TOP, w, upper, PANEL);
-        let gap = (upper - 60.0 - 2.0 * 88.0) / 4.0;
+        let row = 76.0;
+        let gap = (upper - 60.0 - 3.0 * row) / 5.0;
         let (ax, aw) = (x + 220.0, w - 252.0);
 
         let y = TOP + gap;
@@ -544,18 +553,30 @@ impl Real {
 
         let half = (aw - GAP) / 2.0;
         let mut y = y + 60.0 + gap;
-        s.text(x + 32.0, y + 44.0, Align2::LEFT_CENTER, "The economy", s.body(21.0), Color32::WHITE);
-        if s.answer(s.rect(ax, y, half, 88.0), "Surprise me", "New booms and slumps", !self.menus.same_luck) {
+        s.text(x + 32.0, y + row / 2.0, Align2::LEFT_CENTER, "How you start", s.body(21.0), Color32::WHITE);
+        let starts = [
+            ("Small: the empty lot", format!("{}. Work up to the school", cash(Site::corner_lot())), false),
+            ("Big: the old school", format!("{}. Build a whole village", cash(Site::deep_creek())), true),
+        ];
+        for (i, (name, means, big)) in starts.into_iter().enumerate() {
+            if s.answer(s.rect(ax + i as f32 * (half + GAP), y, half, row), name, &means, self.menus.big == big) {
+                self.menus.big = big;
+                self.menus.sure = None;
+            }
+        }
+        y += row + gap;
+        s.text(x + 32.0, y + row / 2.0, Align2::LEFT_CENTER, "The economy", s.body(21.0), Color32::WHITE);
+        if s.answer(s.rect(ax, y, half, row), "Surprise me", "New booms and slumps", !self.menus.same_luck) {
             self.menus.same_luck = false;
         }
         let last = self.settings.last_seed;
-        if s.answer(s.rect(ax + half + GAP, y, half, 88.0), "Play my last game again", if last.is_some() { "The same luck as before" } else { "You have not played yet" }, self.menus.same_luck) {
+        if s.answer(s.rect(ax + half + GAP, y, half, row), "Play my last game again", if last.is_some() { "The same luck as before" } else { "You have not played yet" }, self.menus.same_luck) {
             self.menus.same_luck = last.is_some();
         }
-        y += 88.0 + gap;
-        s.text(x + 32.0, y + 44.0, Align2::LEFT_CENTER, "Help on the way", s.body(21.0), Color32::WHITE);
+        y += row + gap;
+        s.text(x + 32.0, y + row / 2.0, Align2::LEFT_CENTER, "Help on the way", s.body(21.0), Color32::WHITE);
         for (i, (name, means, notes)) in [("Explain as I go", "A short note at each step", true), ("Just the numbers", "You know how loans work", false)].into_iter().enumerate() {
-            if s.answer(s.rect(ax + i as f32 * (half + GAP), y, half, 88.0), name, means, self.settings.notes == notes) {
+            if s.answer(s.rect(ax + i as f32 * (half + GAP), y, half, row), name, means, self.settings.notes == notes) {
                 self.settings.notes = notes;
             }
         }
@@ -565,7 +586,7 @@ impl Real {
         s.fill(x, y0, w, low, PANEL);
         s.text(x + 32.0, y0 + 48.0, Align2::LEFT_CENTER, "WHAT YOU WILL OWN", s.big(34.0), Color32::WHITE);
         let third = (w - 48.0 - 2.0 * 12.0) / 3.0;
-        let site = Site::deep_creek();
+        let site = if self.menus.big { Site::deep_creek() } else { Site::corner_lot() };
         let (ty, by) = (y0 + 26.0, y0 + 180.0);
         let middle = |i: usize| x + 24.0 + i as f32 * (third + 12.0) + third / 2.0;
         s.fill(middle(1) - 2.0, ty + 92.0, 4.0, 34.0, LINE);
@@ -581,19 +602,27 @@ impl Real {
             own(s, middle(i), by, name, does, if i == 2 { PINK } else { RAISED }, if i == 2 { DARK } else { Color32::WHITE });
         }
         let end = s.h - EDGE;
-        s.text(x + 32.0, end - 46.0, Align2::LEFT_CENTER, "If the project fails, the bank can only take the pink one.", s.body(20.0), Color32::WHITE);
-        if s.button(s.rect(x + w - 328.0, end - 92.0, 328.0, 92.0), "Next: the plan", 38.0, Fill::Hot) {
+        // There is nothing to decide about the small lot before the game begins.
+        let ends = self.warning().filter(|_| !self.menus.big);
+        let (text, color) = ends.as_deref().map_or(("If the project fails, the bank can only take the pink one.", Color32::WHITE), |t| (t, BAD));
+        s.text(x + 32.0, end - 46.0, Align2::LEFT_CENTER, text, s.body(20.0), color);
+        if s.button(s.rect(x + w - 328.0, end - 92.0, 328.0, 92.0), if self.menus.big { "Next: the plan" } else { "Start small" }, 38.0, Fill::Hot) {
             self.settings.save();
             self.menus.seed = last.filter(|_| self.menus.same_luck).unwrap_or_else(fresh_luck);
-            self.menus.offers = None;
-            self.go_to(Page::Plan);
+            if self.menus.big {
+                self.menus.offers = None;
+                self.go_to(Page::Plan);
+            } else {
+                self.begin(self.menus.seed, None);
+                return false;
+            }
         }
         back
     }
 
     fn plan_page(&mut self, s: &mut Sheet) -> bool {
         let ctx = s.ui.ctx().clone();
-        let back = s.strip(EDGE, "What happens to the school?", 3);
+        let back = s.strip(EDGE, "What happens to the school?", [3, 3]);
         let seed = self.menus.seed;
         let offers = *self.menus.offers.get_or_insert_with(|| offers(Site::deep_creek(), seed));
         let high = s.h - TOP - EDGE;
@@ -626,7 +655,7 @@ impl Real {
                 s.text(x + 32.0, low - 116.0, Align2::LEFT_CENTER, text, s.body(18.0), BAD);
             }
             if s.button(s.rect(x, low - 92.0, w, 92.0), go, 38.0, Fill::Hot) {
-                self.begin(seed, offer.plan);
+                self.begin(seed, Some(offer.plan));
                 return false;
             }
         }
@@ -637,7 +666,7 @@ impl Real {
         let ctx = s.ui.ctx().clone();
         s.picture(self.menus.art(&ctx, "homes.jpg"), s.rect(EDGE, EDGE, 480.0, s.h - 2.0 * EDGE), [0.18, 0.5], 1.0);
         let x = EDGE + 480.0 + GAP;
-        let back = s.strip(x, "Settings", 0);
+        let back = s.strip(x, "Settings", [0, 0]);
         let w = s.w - x - EDGE;
         let high = (s.h - TOP - EDGE - 5.0 * GAP) / 6.0;
         let was = self.settings.clone();
@@ -707,10 +736,11 @@ impl Real {
                     0 => self.back_to_the_game(),
                     1 => self.go_to(Page::Settings),
                     _ if self.certain(name) => {
-                        let first = self.holding.projects(&self.village)[0].venture.plan;
+                        let v = &self.holding.projects(&self.village)[0].venture;
+                        let first = v.plan;
                         // A plan still being drawn up comes along too.
                         let plan = if self.village.number == 0 && self.village.venture.stage <= Stage::Ready { self.plan } else { Plan { buildings: first.buildings.min(2), ..first } };
-                        self.begin(self.seed + 1, plan);
+                        self.begin(self.seed + 1, Some(plan).filter(|_| v.site.id == Site::deep_creek().id));
                         return false;
                     }
                     _ => {}
@@ -736,6 +766,11 @@ impl Real {
             name => name,
         }
     }
+}
+
+/// What a player who begins here has, in round figures.
+fn cash(site: &Site) -> String {
+    format!("${} million", site.player.cash / 1e6)
 }
 
 /// Credits in round figures.
@@ -786,6 +821,7 @@ mod tests {
         h.get_by_label("Company name").type_text("Oak & Sons");
         h.run_steps(2);
         press(&mut h, "Just the numbers");
+        press(&mut h, "Big: the old school");
         press(&mut h, "Next: the plan");
         assert_eq!(page(&h), Some(Page::Plan));
         let seed = h.state().menus.seed;
@@ -811,12 +847,36 @@ mod tests {
         press(&mut h, "Play my last game again");
         assert!(!h.state().menus.same_luck);
         h.state_mut().settings.last_seed = Some(77);
-        for label in ["Play my last game again", "Next: the plan", "Start with a clear site"] {
+        for label in ["Play my last game again", "Big: the old school", "Next: the plan", "Start with a clear site"] {
             press(&mut h, label);
         }
         assert_eq!(h.state().seed, 77);
         assert!(!h.state().village.venture.plan.keep_school);
         assert_eq!(h.state().settings.last_seed, Some(77));
+    }
+
+    #[test]
+    fn a_player_can_start_small_and_start_over_the_same_way() {
+        let mut h = title();
+        for label in ["New game", "Build here", "Start small"] {
+            press(&mut h, label);
+        }
+        let real = h.state();
+        assert_eq!((page(&h), real.site.id.as_str(), real.village.venture.stage), (None, "corner-lot", Stage::Planning));
+        assert_eq!(real.village.venture.balance(Account::Holding), usd(Site::corner_lot().player.cash));
+        let seed = real.seed;
+        press(&mut h, "Menu");
+        press(&mut h, "Start over with new luck");
+        press(&mut h, "Start over with new luck");
+        let real = h.state();
+        assert_eq!((page(&h), real.site.id.as_str(), real.seed), (None, "corner-lot", seed + 1));
+        // The school is for sale, but out of reach.
+        press(&mut h, "Your projects");
+        h.get_by(|n| n.role() == egui::accesskit::Role::Button && n.label().is_some_and(|l| l.contains("For sale: 140"))).click();
+        h.run_steps(8);
+        h.get_by_label_contains("Not yet: investors want to see your part first");
+        press(&mut h, "Start planning it");
+        assert_eq!(h.state().holding.projects(&h.state().village).len(), 1);
     }
 
     #[test]

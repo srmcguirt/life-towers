@@ -13,7 +13,7 @@
 use super::lots::No;
 use super::partners::{NEUTRAL, PARTNERS};
 use super::plan::Site;
-use super::venture::{Account, INFLATION, Stage, Venture};
+use super::venture::{Account, INFLATION, Refusal, Stage, Venture};
 use super::village::Village;
 use crate::city::{self, City, CityData, Lot};
 use crate::rng::philox2;
@@ -32,7 +32,7 @@ pub struct Holding {
     /// What the player began with.
     start: Money,
     /// Every project but the one on screen.
-    away: Vec<Village>,
+    pub(super) away: Vec<Village>,
     /// Every city the player has built in, by the name of its file.
     cities: Vec<(String, City)>,
 }
@@ -95,8 +95,10 @@ impl Holding {
         Site::all().into_iter().filter(|s| taken.iter().all(|v| v.venture.site.id != s.id)).map(|s| s.at_prices(level)).collect()
     }
 
-    /// Start a project on one of the plots on offer or on an empty lot, and put it on screen.
-    pub fn start(&mut self, here: &mut Village, site: Site) {
+    /// Start a project on one of the plots on offer or on an empty lot, and put it on screen. The
+    /// player has to have their part of the money.
+    pub fn start(&mut self, here: &mut Village, site: Site) -> Result<(), Refusal> {
+        self.can_start(here, &site)?;
         debug_assert!(self.projects(here).iter().all(|v| v.venture.site.id != site.id), "one project to a plot");
         let number = self.away.len() as u32 + 1;
         // Its luck is its own; the economy is everybody's. A project's settings last as long as the game.
@@ -115,7 +117,9 @@ impl Holding {
         let new = Village::new(number, venture, spot, self.seed);
         debug_assert_eq!(new.world.tick, here.world.tick);
         self.away.push(new);
+        self.investors_look(here);
         self.go(here, number);
+        Ok(())
     }
 
     /// Put another project on screen. The bank account comes along.
@@ -129,6 +133,8 @@ impl Holding {
     /// screen. Returns what the player should hear about the others.
     pub fn step(&mut self, here: &mut Village) -> Vec<Word> {
         self.one_tax_return(here);
+        self.investors_look(here);
+        self.share_time(here);
         let mut words = Vec::new();
         for number in 0..=self.away.len() as u32 {
             if here.number == number {

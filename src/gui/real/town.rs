@@ -5,13 +5,13 @@ use bevy_egui::egui::{self, Color32, Mesh, Pos2, RichText, Sense, Shape, Stroke,
 use life_towers::city::{City, Lot, LotUse, Place};
 use life_towers::site::lots::{self, No};
 use life_towers::site::map::inside;
-use life_towers::site::{Holding, Site, Village, usd};
+use life_towers::site::{Holding, Plan, Site, Village, usd};
 
 use super::super::office::note;
 use super::super::theme;
-use super::dock::{WARN, main};
+use super::dock::WARN;
 use super::kit::triangulate;
-use super::projects::{most, your_part};
+use super::projects::start_button;
 use super::screens::money;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -128,7 +128,6 @@ impl Town {
             self.offer = Some((i, city.month, Box::new(holding.on_lot(here, &city.lots[i]))));
         }
         let mine: Vec<(usize, &str)> = holding.projects(here).into_iter().filter(|v| v.venture.site.city == here.venture.site.city).map(|v| (v.spot, v.venture.site.name.as_str())).collect();
-        let project = here.spot;
         let mut buy = None;
         let mut open = true;
         egui::Window::new(&city.data.name).open(&mut open).collapsible(false).default_size([860.0, 640.0]).anchor(egui::Align2::CENTER_CENTER, vec2(0.0, 20.0)).show(ctx, |ui| {
@@ -149,7 +148,7 @@ impl Town {
                 self.map(ui, city, &mine);
                 ui.vertical(|ui| {
                     ui.set_width(250.0);
-                    buy = self.facts(ui, city, project);
+                    buy = self.facts(ui, holding, here);
                 });
             });
             note(ui, if city.lots.is_empty() { city.data.credit.clone() } else { format!("{}. Lots: {}", city.data.credit, lots::credit(&here.venture.site.city)) });
@@ -211,7 +210,8 @@ impl Town {
         }
     }
 
-    fn facts(&self, ui: &mut egui::Ui, city: &City, project: usize) -> Option<Site> {
+    fn facts(&self, ui: &mut egui::Ui, holding: &Holding, here: &Village) -> Option<Site> {
+        let (city, project) = (holding.city(here), here.spot);
         let mut buy = None;
         let row = |ui: &mut egui::Ui, name: &str, value: String| {
             ui.label(RichText::new(name).color(theme::TEXT_SECONDARY));
@@ -237,7 +237,7 @@ impl Town {
                 ui.label(format!("{}, meant for {}.", city.data.land.of(l.hectares), if l.used_for == LotUse::Shops { "shops or offices" } else { "homes" }));
                 match self.offer.as_ref().filter(|o| o.0 == i).map(|o| &*o.2) {
                     Some(Ok(site)) => {
-                        let plan = most(site);
+                        let plan = Plan::first(site);
                         let room = match (plan.buildings, plan.townhomes) {
                             (0, n) => format!("{n} homes"),
                             (1, _) => format!("1 building, {} sq ft", count(plan.floor_space(site))),
@@ -248,14 +248,14 @@ impl Town {
                             row(ui, "Room for", room);
                             row(ui, "Land, a guess", money(usd(site.land.price)));
                             row(ui, "Whole project", money(plan.budget(site).total()));
-                            row(ui, "You bring about", money(your_part(site)));
+                            row(ui, "You bring about", money(holding.your_part(here, site)));
                             if plan.buildings > 0 {
                                 row(ui, "Shops rent for", format!("${:.0} per sq ft", site.shops.rent));
                             } else {
                                 row(ui, "Homes sell for", money(usd(site.townhomes.price)));
                             }
                         });
-                        if ui.add(main("Start planning here")).clicked() {
+                        if start_button(ui, holding, here, site, "Start planning here") {
                             buy = Some(site.clone());
                         }
                         note(ui, "The lot is real, but nobody has said it is for sale.");

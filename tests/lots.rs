@@ -186,7 +186,7 @@ fn three(seed: u64) -> (Holding, Village) {
     h.list_lots(&here, lots.clone());
     for l in lots {
         let site = h.on_lot(&here, &l).unwrap();
-        h.start(&mut here, site);
+        h.start(&mut here, site).unwrap();
         assert_eq!(h.on_lot(&here, &h.city(&here).lots.iter().find(|o| o.id == l.id).unwrap().clone()).err(), Some(No::Taken));
     }
     (h, here)

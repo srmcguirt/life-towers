@@ -114,10 +114,13 @@ impl Land {
 
     /// A bright line around the plot, for a place that has nothing planned on it yet.
     pub fn border(&self) -> Kit {
+        self.line(&self.map.plot, 1.6)
+    }
+
+    fn line(&self, plot: &[Point], wide: f32) -> Kit {
         let mut kit = Kit::default();
-        let mut ring = self.map.plot.clone();
-        ring.extend(self.map.plot.first());
-        self.strip(&mut kit, Mat::Plain, &ring, 1.6, 0.35, [0.98, 0.76, 0.12]);
+        let ring: Vec<Point> = plot.iter().chain(plot.first()).copied().collect();
+        self.strip(&mut kit, Mat::Plain, &ring, wide, 0.35, [0.98, 0.76, 0.12]);
         kit
     }
 
@@ -476,7 +479,10 @@ pub struct Look {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Phase {
+    /// Not the player's.
     Before,
+    /// The player's, with nothing built on it yet.
+    Planned,
     /// In twentieths of the building work.
     Building(u32),
     Done,
@@ -488,9 +494,13 @@ fn along(p: f32, start: f32, long: f32) -> f32 {
 }
 
 impl Look {
+    fn empty(&self) -> bool {
+        matches!(self.phase, Phase::Before | Phase::Planned)
+    }
+
     fn progress(&self) -> f32 {
         match self.phase {
-            Phase::Before => 0.0,
+            Phase::Before | Phase::Planned => 0.0,
             Phase::Building(k) => k as f32 / 20.0,
             Phase::Done => 1.0,
         }
@@ -502,7 +512,7 @@ impl Land {
         let mut kit = Kit::default();
         let plan = look.plan;
         let p = look.progress();
-        let (before, done) = (look.phase == Phase::Before, look.phase == Phase::Done);
+        let (before, done) = (look.empty(), look.phase == Phase::Done);
         let was = plan.layout(site);
         let ground = look.more.map_or_else(|| was.clone(), |(whole, _)| whole.layout(site));
         // What was here before the builders came back, and how far they are with the rest.
@@ -1023,9 +1033,10 @@ impl Land {
 
     /// The lot between the school and the 7-Eleven, with the player's shops on it if there are any.
     pub fn corner(&self, site: &Site, look: &Look) -> Kit {
-        let mut kit = Kit::default();
+        // Nothing else shows which grass is the player's.
+        let mut kit = if look.phase == Phase::Planned { self.line(&layout::EMPTY_LOT, 0.8) } else { Kit::default() };
         let ground = look.plan.layout(site);
-        let (p, before) = (look.progress(), look.phase == Phase::Before);
+        let (p, before) = (look.progress(), look.empty());
         for (k, t) in self.map.trees.iter().enumerate() {
             let q = [t[0], t[1]];
             if inside(q, &layout::EMPTY_LOT) && (before || ground.free(q, 1.5)) {
@@ -1069,10 +1080,10 @@ impl Land {
 
     /// A lot from the city map, with the player's shops or homes on it if there are any.
     pub fn lot(&self, site: &Site, look: &Look) -> Kit {
-        let mut kit = Kit::default();
-        if look.phase == Phase::Before {
-            return kit;
+        if look.empty() {
+            return self.line(&self.map.plot, 0.8);
         }
+        let mut kit = Kit::default();
         let (was, p) = (look.plan.layout(site), look.progress());
         let ground = look.more.map_or_else(|| was.clone(), |(whole, _)| whole.layout(site));
         let added = look.more.map_or(1.0, |m| m.1 as f32 / 20.0);
@@ -1278,9 +1289,10 @@ mod tests {
     #[test]
     fn the_corner_lot_can_be_drawn_at_every_stage() {
         let (land, site) = (land(), Site::corner_lot());
-        for phase in [Phase::Before, Phase::Building(3), Phase::Building(12), Phase::Building(19), Phase::Done] {
+        for phase in [Phase::Before, Phase::Planned, Phase::Building(3), Phase::Building(12), Phase::Building(19), Phase::Done] {
             let look = Look { plan: Plan::default().sensible(site), phase, shops: vec![Some([0.5; 3]); 8], sold: 0, plaza: false, more: None };
             let kit = land.corner(site, &look);
+            assert!(phase != Phase::Planned || kit.shapes.contains_key(&Mat::Plain), "the player can see which land is theirs");
             assert!(kit.shapes.into_values().all(|s| s.mesh().count_vertices() > 0));
         }
     }
@@ -1294,10 +1306,10 @@ mod tests {
             let plan = Plan { buildings: 1, townhomes: site.townhomes.row, ..Plan::default() }.sensible(&site);
             let whole = if used_for == LotUse::Shops { plan.with_building(false) } else { plan.with_row(&site) };
             assert_eq!(whole.sensible(&site), whole, "there is room for more");
-            for (phase, more) in [(Phase::Before, None), (Phase::Building(3), None), (Phase::Building(12), None), (Phase::Building(19), None), (Phase::Done, None), (Phase::Done, Some((whole, 9))), (Phase::Done, Some((whole, 19)))] {
+            for (phase, more) in [(Phase::Planned, None), (Phase::Building(3), None), (Phase::Building(12), None), (Phase::Building(19), None), (Phase::Done, None), (Phase::Done, Some((whole, 9))), (Phase::Done, Some((whole, 19)))] {
                 let look = Look { plan, phase, shops: vec![Some([0.5; 3]); 8 * plan.buildings as usize], sold: 1, plaza: false, more };
                 let kit = land.lot(&site, &look);
-                assert_eq!(kit.shapes.is_empty(), phase == Phase::Before);
+                assert!(phase != Phase::Planned || kit.shapes.contains_key(&Mat::Plain));
                 assert!(kit.shapes.into_values().all(|s| s.mesh().count_vertices() > 0));
             }
         }
@@ -1324,7 +1336,7 @@ mod tests {
         for keep_school in [false, true] {
             for (buildings, townhomes, flats) in [(1, 0, false), (2, 30, true), (3, 41, true)] {
                 let plan = Plan { keep_school, buildings, townhomes, flats, ..Plan::default() };
-                for phase in [Phase::Before, Phase::Building(0), Phase::Building(9), Phase::Building(17), Phase::Done] {
+                for phase in [Phase::Planned, Phase::Building(0), Phase::Building(9), Phase::Building(17), Phase::Done] {
                     let look = Look { plan, phase, shops: vec![Some([0.5; 3]); 8 * buildings as usize + 8], sold: 3, plaza: false, more: None };
                     let kit = land.project(site, &look);
                     assert!(kit.shapes.contains_key(&Mat::Leaves));

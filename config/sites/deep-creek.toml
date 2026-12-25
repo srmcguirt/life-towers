@@ -20,7 +20,11 @@ clear_cost = 18               # per sq ft of floor, demolition with asbestos rem
 
 [player]
 cash = 4_000_000              # what the player's holding company starts with
-share = 0.20                  # of the equity a project needs; investors bring the rest, est.
+# The player's part of the money that owners bring, by the points in [record] it takes; investors bring the rest.
+# Investors want "at least 5% to 10%" from people who have done this before (Plante Moran, How to evaluate a real
+# estate joint venture). A first project needs much more (clscre.com, Commercial Construction Loan Requirements); 20% and the steps are est.
+share = [[0, 0.20], [3, 0.10], [5, 0.05]]
+most = 0.50                   # the most a player can bring to one project, est.
 preferred = 0.08              # yearly return that is paid to everyone's capital before profits are split, est.
 promote = 0.20                # share of the profits after that which goes to the player for running it, est.
 standby = 0.10                # how much more than planned the owners promise to add if it is needed, est.
@@ -28,6 +32,13 @@ developer_fee = 0.04          # of building costs, paid to the player's developm
 management_fee = 0.04         # of rents, paid to the player's management company, est.
 tax_rate = 0.30               # on the player's share of taxable profit, est.
 gains_tax = 0.20              # on the profit from a sale, est.
+
+[record]                      # points for what investors have seen of the player, est.
+opened = 1                    # a place that opened ...
+paid = 1                      # ... and paid off its first building loan
+lost = -2                     # a place the bank took
+partner = 1                   # a local partner in the same city who trusts the player this much:
+trusted = 60                  # of 100; one promise kept is enough
 
 [shops]
 most = 3                      # buildings, with the parking the plot has room for (src/site/layout.rs)
@@ -201,6 +212,26 @@ name = "Tidewater Community College"
 days = 730                    # time to find it a shop, est.
 lends = 365                   # days it teaches there, est.
 skill = 0.02                  # how much more trained staff get done meanwhile, est.
+
+# Somebody who looks after a place once it is open. Managers of shops and offices take 4 to 12% of the rent
+# (commercialrealestate.loans, Commercial Property Management Fees). The rest is est.
+[managers]
+yourself = 2                  # open places with shops that a player can look after alone
+waste = 0.20                  # share of the rent that unpaid bills and late repairs eat up in a place that nobody has time for
+untidy = 10                   # and the local support that costs
+days = 10                     # how often a manager looks at what is waiting
+
+[[managers.people]]
+name = "A new manager"
+fee = 0.05
+haste = 1.0                   # how fast shops fill, next to what a player does alone
+skill = 0.35                  # chance that they get round to what is waiting
+
+[[managers.people]]
+name = "An experienced manager"
+fee = 0.08
+haste = 1.15
+skill = 0.8
 
 [economy]
 credit = 20.0                 # dollars in one of the simulation's credits on the first day; it rises 2.5% a year with other prices

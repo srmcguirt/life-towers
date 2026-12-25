@@ -23,6 +23,12 @@ A property-developer game on top of a simulated economy, in Rust with Bevy and e
 - The view stays clear. Information sits behind the dock in `src/gui/real/dock.rs`, one panel at a time.
 - The menus are in `src/gui/real/menus.rs` and their pictures in `assets/menus/`. Every choice on them must do something. There are no saved games yet, so say so before a game is lost.
 
+### Growing
+
+- A new game starts small unless the player picks the big start: the empty lot with little cash, and then the school. No place is ever locked. The player needs their part of the owners' money, and what investors ask for falls as their record grows (`src/site/record.rs`, `[record]` and `share` in the site's settings). Net worth does not count.
+- Finished places count in every city. The partners' trust counts only in their own.
+- A player has time for two open places with shops. More than that waste rent, or somebody is paid to look after them (`src/site/managers.rs`). Managers pick tenants and keep promises. They never borrow, build, set prices or sell.
+
 ### Cities
 
 - One engine (`src/city/`) runs every city from a file in `data/cities/`. Never write a city's name or figures into the code. Places outside the US must fit too: distances are metric, and the file names its own currency and unit of land.
@@ -76,6 +82,10 @@ Keep that order. Careful play should almost never lose, and a deep slump 1 to 2 
 
 If you changed how projects share money, also run `cargo run --release --example two_projects -- 96`. Two projects should usually earn more than one, and careful play should still lose neither.
 
+If you changed what investors ask for, or what a project costs the player, run `cargo run --release --example climb -- 48`. From the empty lot, a careful player who keeps promises should usually reach the school in 2 to 4 years, and one who promises nothing should need other places first. On 2026-12-25 they began it after 2.6 years, in 43 of 48 games, and lost nothing. Those who borrowed the most took 3.4 years and lost 2 projects.
+
+If you changed the managers, run `cargo run --release --example managers -- 96`. With four places, looking after two and hiring for the others should earn the most, then hiring for all of them, then doing it all alone. On 2026-12-25 it was $3.04M, $2.83M and $2.31M. Experienced managers earned $2.98M and broke 7 promises, where new ones broke 35.
+
 If you changed the partners, run `cargo run --release --example partners -- 192`. Keeping promises should earn a careful player a little more than promising nothing, breaking every promise should earn less than promising nothing, none should lose, and new owners should still fail now and then. On 2026-12-24 it was $2.13M, $1.90M and $1.73M, and 91% of tenants against 85% lasted a year.
 
 If you changed how lots are filled or priced, make the list of lots (see `README.md`) and run `cargo run --release --example lots -- 96`. The tests also check every real lot when the list is there. Careful play should almost never lose, and a typical lot should pay a little rather than a lot.
@@ -86,7 +96,7 @@ If you changed anything on screen, take a picture and look at it:
 cargo run --release -- --until loan --seed 5 --screenshot target/loan.png
 ```
 
-`--map FOLDER` looks around in another place from `assets/sites/`. `--city` opens the city map, and `--lot ID` buys an empty lot from the list and looks at it. Together they pick the lot on the map without buying it. `--until` also takes `building`, `open`, `settled` (ready to build more) and `trouble`. `--menu SCREEN` opens `title`, `place`, `company`, `plan`, `settings` or `paused`. `--art` leaves out the panels and turns the light up, for menu art. `--open TAB`, `--color rent` and `--place` open parts of the dock. Pictures need a graphics card or a software renderer, so they may not work on a cloud machine. If you could not look, say so.
+`--small` begins on the empty lot. `--map FOLDER` looks around in another place from `assets/sites/`. `--city` opens the city map, and `--lot ID` buys an empty lot from the list and looks at it. Together they pick the lot on the map without buying it. `--until` also takes `building`, `open`, `settled` (ready to build more) and `trouble`. `--menu SCREEN` opens `title`, `place`, `company`, `plan`, `settings` or `paused`. `--art` leaves out the panels and turns the light up, for menu art. `--open TAB`, `--color rent` and `--place` open parts of the dock. Pictures need a graphics card or a software renderer, so they may not work on a cloud machine. If you could not look, say so.
 
 ## Words on screen
 
