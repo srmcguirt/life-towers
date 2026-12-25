@@ -55,6 +55,18 @@ pub struct Saves {
     pub first: usize,
 }
 
+/// Put a finished file in the place of the old one. On Windows that has to wait while something else is
+/// looking at the old one, such as a virus scanner, which seldom takes long.
+fn replace(part: &Path, file: &Path) -> std::io::Result<()> {
+    for _ in 0..20 {
+        if fs::rename(part, file).is_ok() {
+            return Ok(());
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    fs::rename(part, file)
+}
+
 /// Everything goes under another name first, so that a game is never half written. A game that could
 /// not be opened again does not take the place of one that can.
 fn put_away(folder: &Path, text: &[u8], lands: &[Around]) -> Result<(), String> {
@@ -68,7 +80,7 @@ fn put_away(folder: &Path, text: &[u8], lands: &[Around]) -> Result<(), String> 
         file.write_all(zipped)?;
         file.sync_all()?;
         drop(file);
-        fs::rename(part, folder.join(FILE))
+        replace(&part, &folder.join(FILE))
     };
     let zipped = saved::zip(text).map_err(|e| e.to_string())?;
     saved::read(&zipped[..]).map_err(|e| format!("it would not open again. {e}"))?;
@@ -380,6 +392,26 @@ mod tests {
         let real = app.world().resource::<Real>();
         let kept = real.saves.read(real.saves.id.as_ref().expect("it was saved")).unwrap();
         assert_eq!(kept.here.world.tick, real.village.world.tick);
+    }
+
+    #[test]
+    fn a_file_that_is_in_use_for_a_moment_is_written_all_the_same() {
+        let folder = Folder::new("in-use");
+        let real = Real::new(Options { seed: Some(5), ..Default::default() });
+        // A folder with that name cannot be replaced either, on any system.
+        let taken = folder.0.join(FILE);
+        fs::create_dir_all(&taken).unwrap();
+        let other = std::thread::spawn({
+            let taken = taken.clone();
+            move || {
+                std::thread::sleep(Duration::from_millis(400));
+                fs::remove_dir(taken).unwrap();
+            }
+        });
+        put_away(&folder.0, &whole(&real), &[]).unwrap();
+        other.join().unwrap();
+        assert!(taken.is_file());
+        assert_eq!(folder.count(), 1, "nothing is left over");
     }
 
     #[test]
