@@ -1,0 +1,48 @@
+# Whom the game has to thank for its maps and figures. This is the text of the page "Sources" in the menus. Each city
+# follows there with whoever its own `credit` lines name (data/cities/ and config/lots.toml).
+#
+# The maps themselves name nobody. OpenStreetMap lets a game do that in the menu, as long as its name, its license
+# and the address below can be read there: https://osmfoundation.org/wiki/Licence/Attribution_Guidelines ("Computer
+# games and simulations"). The Creative Commons licenses ask for any reasonable way.
+#
+# Everybody that the `credit` of a map names has to be here, and a test looks. The README says more about each.
+#
+# `what` they made, `who` they are, the license (`terms`) if it has a name, and the page (`link`) that says more.
+
+[[part]]
+name = "Every place"
+from = [
+    { what = "Streets, buildings and water", who = "© OpenStreetMap contributors, openstreetmap.org/copyright", terms = "Open Database License", link = "https://www.openstreetmap.org/copyright" },
+    { what = "Land around empty lots", who = "Overture Maps Foundation, from OpenStreetMap and others", terms = "Open Database License", link = "https://docs.overturemaps.org/attribution/" },
+    { what = "Woods, fields and wetland", who = "© ESA WorldCover project 2020 / Contains modified Copernicus Sentinel data (2020) processed by ESA WorldCover consortium", terms = "CC BY 4.0", link = "https://esa-worldcover.org/en/data-access" },
+    { what = "Names of towns", who = "GeoNames", terms = "CC BY 4.0", link = "https://www.geonames.org" },
+    { what = "How many people live where", who = "WorldPop, University of Southampton", terms = "CC BY 4.0", link = "https://www.worldpop.org" },
+    { what = "Incomes, prices and taxes by country", who = "World Bank (CC BY 4.0), United Nations (CC BY 3.0 IGO) and Tax Foundation (CC BY-NC 4.0)", link = "https://data.worldbank.org" },
+]
+
+[[part]]
+name = "This game"
+from = [
+    { what = "Letters", who = "Barlow by Jeremy Tribby", terms = "SIL Open Font License", link = "https://github.com/jpt/barlow" },
+    { what = "Map of the United States in the menu", who = "us-atlas by Michael Bostock, from the U.S. Census Bureau", terms = "ISC license", link = "https://github.com/topojson/us-atlas" },
+    { what = "Office towers", who = "Made with PixelLab", link = "https://www.pixellab.ai" },
+]
+
+[[part]]
+name = "United States"
+from = [
+    { what = "People, homes, incomes, jobs and streets", who = "U.S. Census Bureau", link = "https://www.census.gov" },
+    { what = "Cars a day on main roads", who = "Federal Highway Administration", link = "https://www.fhwa.dot.gov/policyinformation/hpms.cfm" },
+    { what = "Heights, and photos from the air", who = "U.S. Geological Survey and U.S. Department of Agriculture, The National Map", link = "https://www.usgs.gov/programs/national-geospatial-program/national-map" },
+    { what = "What builders earn", who = "U.S. Bureau of Labor Statistics", link = "https://www.bls.gov" },
+]
+
+[[part]]
+name = "New Zealand"
+from = [
+    { what = "People, homes, incomes and jobs", who = "Stats NZ", terms = "CC BY 4.0", link = "https://www.stats.govt.nz" },
+    { what = "Lots, buildings and streets", who = "Contains data from the LINZ Data Service of Toitū Te Whenua Land Information New Zealand", terms = "CC BY 4.0", link = "https://data.linz.govt.nz" },
+    { what = "Heights, and photos from the air", who = "Woolpert and Aerial Surveys for Auckland Council and Regional Software Holdings, by way of LINZ", terms = "CC BY 4.0", link = "https://data.linz.govt.nz" },
+    { what = "What may be built where", who = "Auckland Council, Auckland Unitary Plan, as a guide only", terms = "CC BY 4.0", link = "https://data-aucklandcouncil.opendata.arcgis.com" },
+    { what = "Cars a day on main roads", who = "Auckland Transport", terms = "CC BY 4.0", link = "https://data-atgis.opendata.arcgis.com" },
+]

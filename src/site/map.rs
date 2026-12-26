@@ -67,7 +67,7 @@ pub struct SiteMap {
     /// East, north, height.
     pub trees: Vec<[f32; 3]>,
     pub ground: Ground,
-    /// Whom to thank for the map, where the site's settings do not say.
+    /// Whom to thank for the map. The screen does that in the menus ([`crate::sources`]), and not on the map.
     #[serde(default)]
     pub credit: String,
     /// Date of the map data, for a place that was downloaded.

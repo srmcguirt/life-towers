@@ -112,7 +112,7 @@ If you changed anything on screen, take a picture and look at it:
 cargo run --release -- --until loan --seed 5 --screenshot target/loan.png
 ```
 
-`--small` begins on the empty lot. `--map FOLDER` looks around in another place from `assets/sites/`. `--city` opens the city map, `--in CITY` does so for another city, also for a town by its name, and `--lot ID` buys an empty lot from the list and looks at it. Together they pick the lot on the map without buying it. `--find TOWN` opens the page for finding a city. `--until` also takes `building`, `open`, `settled` (ready to build more) and `trouble`. `--menu SCREEN` opens `title`, `place`, `company`, `plan`, `saved`, `settings` or `paused`. `--art` leaves out the panels and turns the light up, for menu art. `--open TAB`, `--color rent` and `--place` open parts of the dock. Pictures need a graphics card or a software renderer, so they may not work on a cloud machine. If you could not look, say so.
+`--small` begins on the empty lot. `--map FOLDER` looks around in another place from `assets/sites/`. `--city` opens the city map, `--in CITY` does so for another city, also for a town by its name, and `--lot ID` buys an empty lot from the list and looks at it. Together they pick the lot on the map without buying it. `--find TOWN` opens the page for finding a city. `--until` also takes `building`, `open`, `settled` (ready to build more) and `trouble`. `--menu SCREEN` opens `title`, `place`, `company`, `plan`, `saved`, `settings`, `sources` or `paused`. `--art` leaves out the panels and turns the light up, for menu art. `--open TAB`, `--color rent` and `--place` open parts of the dock. Pictures need a graphics card or a software renderer, so they may not work on a cloud machine. If you could not look, say so.
 
 ## Words on screen
 
@@ -120,4 +120,4 @@ Short and plain, in American spelling, for someone who has never read a loan agr
 
 ## Map data
 
-`tools/make_site.py` builds `assets/sites/` from public services. Keep the credits in `README.md` and on screen. The terms for the plot outline are not confirmed, so ask the City of Chesapeake before selling anything that contains it. When calling outside services, send a generic User-Agent and nothing about the owner.
+`tools/make_site.py` builds `assets/sites/` from public services. Keep the credits in `README.md` and in `config/sources.toml`, which is the text of the page "Sources" in both menus. The maps on screen name nobody, so that they stay clear, and OpenStreetMap lets a game do it in the menu instead. So whoever the `credit` of a map names has to be on that page, and a test looks. The page adds each city with its own `credit` lines. The terms for the plot outline are not confirmed, so ask the City of Chesapeake before selling anything that contains it. When calling outside services, send a generic User-Agent and nothing about the owner.

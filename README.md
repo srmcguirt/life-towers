@@ -151,13 +151,15 @@ When you start planning on a lot, the game downloads the real land around it: bu
 
 ## Map data and credits
 
+The game names all of these on the page **Sources**, in the title menu and in the pause menu. The maps themselves carry no such line, so add "© OpenStreetMap contributors" to a picture of a map that you share.
+
 - Streets, buildings, water and shops: © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright). `assets/sites/deep-creek/map.json` contains data from OpenStreetMap, available under the [Open Database License](https://opendatacommons.org/licenses/odbl/).
 - Aerial photo, used to place the trees: USGS and USDA, The National Map.
 - Heights of ground, buildings and trees: USGS 3D Elevation Program.
 - Outline of the United States on the menus: U.S. Census Bureau, by way of [us-atlas](https://github.com/topojson/us-atlas) (ISC license).
 - People, homes, incomes and jobs: U.S. Census Bureau (American Community Survey and LEHD).
 - Cars a day on main roads: Federal Highway Administration (HPMS).
-- Land around the empty lots: © OpenStreetMap contributors, [Overture Maps Foundation](https://overturemaps.org). Woods, crops and wetland: © ESA WorldCover project, contains modified Copernicus Sentinel data processed by the ESA WorldCover consortium (CC BY 4.0). The game downloads this itself, and none of it is in this repository.
+- Land around the empty lots: © OpenStreetMap contributors, [Overture Maps Foundation](https://overturemaps.org). Woods, crops and wetland: © ESA WorldCover project 2020 / Contains modified Copernicus Sentinel data (2020) processed by ESA WorldCover consortium (CC BY 4.0). The game downloads this itself, and none of it is in this repository.
 - Streets beside the empty lots: U.S. Census Bureau (TIGERweb), and Land Information New Zealand in Auckland.
 - Empty lots, none of which are in this repository: City of Chesapeake; Arkansas GIS Office and Benton County; NC OneMap with Brunswick County and Durham County; Florida Department of Revenue and Flagler County; Land Information New Zealand (CC BY 4.0), with zones from the Auckland Unitary Plan.
 - Auckland's people, homes, incomes, jobs and neighborhoods (`data/cities/auckland-nz.json`), changed to fit the game: Stats NZ, CC BY 4.0. Cars a day: Auckland Transport, CC BY 4.0.
@@ -165,9 +167,9 @@ When you start planning on a lot, the game downloads the real land around it: bu
   - Names of towns: [GeoNames](https://www.geonames.org), CC BY 4.0.
   - People on each square kilometer: [WorldPop](https://www.worldpop.org), University of Southampton, CC BY 4.0.
   - Buildings, businesses, roads and borders: © OpenStreetMap contributors, Overture Maps Foundation.
-  - Incomes, prices, exchange rates and work by country: World Bank, CC BY 4.0. People in a household: United Nations, CC BY 3.0 IGO. Company tax rates: Tax Foundation.
+  - Incomes, prices, exchange rates and work by country: World Bank, CC BY 4.0. People in a household: United Nations, CC BY 3.0 IGO. Company tax rates: [Tax Foundation](https://taxfoundation.org/copyright-notice/), CC BY-NC 4.0 (not for commercial use).
   - What builders earn in the United States: Bureau of Labor Statistics.
-  - Lots: the records named on the city map, each with terms of its own.
+  - Lots: the records named on that page, city by city, each with terms of its own.
 - Outline of the plot: City of Chesapeake open data.
 - Fonts: Barlow and Barlow Condensed by Jeremy Tribby, under the SIL Open Font License (`assets/fonts/OFL.txt`).
 - New Lynn, Auckland (`assets/sites/auckland-new-lynn/`), changed to fit the game:
