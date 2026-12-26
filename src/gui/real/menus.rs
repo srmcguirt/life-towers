@@ -2,10 +2,14 @@
 //! pause menu. White gaps, dark panels and painted scenes at full strength, unlike the map.
 
 use std::collections::HashMap;
+use std::path::Path;
 use std::sync::Arc;
 
+use bevy_egui::egui::emath::GuiRounding;
 use bevy_egui::egui::{self, Align2, Color32, CornerRadius, FontId, Galley, Key, Pos2, Rect, Sense, Shape, Stroke, TextureHandle, pos2, vec2};
+use life_towers::city::CityData;
 use life_towers::site::{Plan, Site, Stage, usd};
+use life_towers::{live, sources};
 
 use super::dock::head;
 use super::screens::money;
@@ -29,6 +33,8 @@ const EDGE: f32 = 9.0;
 const GAP: f32 = 8.0;
 /// Where the panels under the heading begin.
 const TOP: f32 = 97.0;
+/// From the side of a panel to its text, where there is a lot of it.
+const INSET: f32 = 26.0;
 /// The most letters in a company name, and what it is called without one.
 const NAME: usize = 28;
 const OWNER: &str = "Your holding company";
@@ -41,12 +47,13 @@ pub enum Page {
     Plan,
     Saved,
     Settings,
+    Sources,
     Paused,
 }
 
 impl Page {
     pub fn from_name(name: &str) -> Option<Page> {
-        [Page::Title, Page::Place, Page::Company, Page::Plan, Page::Saved, Page::Settings, Page::Paused].into_iter().find(|p| format!("{p:?}").eq_ignore_ascii_case(name))
+        [Page::Title, Page::Place, Page::Company, Page::Plan, Page::Saved, Page::Settings, Page::Sources, Page::Paused].into_iter().find(|p| format!("{p:?}").eq_ignore_ascii_case(name))
     }
 }
 
@@ -64,7 +71,7 @@ struct Offer {
 pub struct Menus {
     /// The screen that is open, if the game itself is not.
     pub page: Option<Page>,
-    /// Where the settings go back to.
+    /// Where the settings and the sources go back to.
     from: Option<Page>,
     /// There is a game to go back to, and whether its clock ran.
     playing: bool,
@@ -83,6 +90,8 @@ pub struct Menus {
     unwanted: Option<String>,
     /// Why a saved game could not be opened.
     failed: Option<String>,
+    /// Every city that the game knows, and whom to thank for it.
+    thanks: Option<Vec<[String; 2]>>,
     quit: bool,
     art: HashMap<&'static str, Option<TextureHandle>>,
 }
@@ -317,6 +326,35 @@ impl<'a> Sheet<'a> {
         self.text(x, y, Align2::LEFT_CENTER, text, self.big(size * (w / wide).min(1.0)), Color32::WHITE);
     }
 
+    /// A panel with the sources of one part of the world, each a way to its own page on the web. Returns its height,
+    /// which is as much as the text needs if none is given.
+    fn thanks(&mut self, x: f32, y: f32, w: f32, high: Option<f32>, part: &sources::Part) -> f32 {
+        const ROW: f32 = 23.0;
+        let mut at = 58.0;
+        let lines: Vec<_> = part.from.iter().map(|source| {
+            let (who, tall) = self.lines(w - 2.0 * INSET, &source.who, self.body(16.0), Color32::PLACEHOLDER);
+            let top = at;
+            at += ROW + tall + 11.0;
+            (source, top, tall, who)
+        }).collect();
+        let high = high.unwrap_or(at + 8.0);
+        self.fill(x, y, w, high, PANEL);
+        self.text(x + INSET, y + 34.0, Align2::LEFT_CENTER, part.name.to_uppercase(), self.big(30.0), Color32::WHITE);
+        for (source, top, tall, who) in lines {
+            let r = self.rect(x + INSET, y + top, w - 2.0 * INSET, ROW + tall);
+            let hit = self.ui.interact(r, egui::Id::new(("source", &part.name, &source.what)), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+            hit.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Link, true, format!("{}: {}", source.what, source.who)));
+            self.text(x + INSET, y + top + 0.5 * ROW, Align2::LEFT_CENTER, &source.what, self.body(18.0), Color32::WHITE);
+            self.text(x + w - INSET, y + top + 0.5 * ROW, Align2::RIGHT_CENTER, &source.terms, self.body(15.0), LINE);
+            let color = if hit.hovered() || hit.has_focus() { Color32::WHITE } else { SOFT };
+            self.ui.painter().galley(r.min + vec2(0.0, ROW * self.k), who, color);
+            if hit.clicked() {
+                self.ui.ctx().open_url(egui::OpenUrl::new_tab(&source.link));
+            }
+        }
+        high
+    }
+
     fn row(&self, x: f32, y: f32, w: f32, name: &str, value: &str, color: Color32) {
         self.fill(x, y, w, 1.0, FAINT);
         self.text(x, y + 21.0, Align2::LEFT_CENTER, name, self.body(18.0), SOFT);
@@ -345,14 +383,14 @@ impl Real {
     }
 
     pub fn go_to(&mut self, page: Page) {
-        if page == Page::Settings {
+        if matches!(page, Page::Settings | Page::Sources) {
             self.menus.from = self.menus.page;
         }
         if matches!(page, Page::Paused | Page::Title | Page::Saved) {
             self.save_now();
             self.saves.first = 0;
         }
-        (self.menus.sure, self.menus.unwanted, self.menus.failed) = (None, None, None);
+        (self.menus.sure, self.menus.unwanted, self.menus.failed, self.menus.thanks) = (None, None, None, None);
         self.menus.page = Some(page);
     }
 
@@ -407,6 +445,7 @@ impl Real {
             Page::Plan => self.plan_page(&mut s),
             Page::Saved => self.saved_page(&mut s),
             Page::Settings => self.settings_page(&mut s),
+            Page::Sources => self.sources_page(&mut s),
             Page::Paused => self.pause_page(&mut s),
         };
         let typing = ui.ctx().memory(|m| m.focused().is_some_and(|f| f == name_box()));
@@ -416,7 +455,7 @@ impl Real {
                 Page::Place | Page::Saved => self.go_to(Page::Title),
                 Page::Company => self.go_to(Page::Place),
                 Page::Plan => self.go_to(Page::Company),
-                Page::Settings => {
+                Page::Settings | Page::Sources => {
                     let from = self.menus.from.unwrap_or(Page::Title);
                     self.go_to(from);
                 }
@@ -457,7 +496,14 @@ impl Real {
         let mut at = EDGE;
         for (i, &name) in names.iter().enumerate() {
             let w = if i == 0 { 2.0 * one } else { one };
-            let r = s.rect(at, low, w, 110.0);
+            let mut r = s.rect(at, low, w, 110.0);
+            if name == "Settings" {
+                // The sources share its place.
+                r = s.rect(at, low, w, 0.5 * (110.0 - GAP));
+                if s.wide(s.rect(at, low + 0.5 * (110.0 + GAP), w, 0.5 * (110.0 - GAP)), "Sources", "", 28.0, Fill::Plain(PANEL)) {
+                    self.go_to(Page::Sources);
+                }
+            }
             at += w + GAP;
             let asked = self.menus.sure == Some(name);
             let under = match name {
@@ -470,7 +516,12 @@ impl Real {
                 "Quit" if self.unsafe_game() => "Your game is not saved".to_owned(),
                 _ => String::new(),
             };
-            if s.wide(r, name, &under, if i == 0 { 50.0 } else { 34.0 }, if i == 0 { Fill::Hot } else { Fill::Plain(PANEL) }) {
+            let size = match name {
+                _ if i == 0 => 50.0,
+                "Settings" => 28.0,
+                _ => 34.0,
+            };
+            if s.wide(r, name, &under, size, if i == 0 { Fill::Hot } else { Fill::Plain(PANEL) }) {
                 match name {
                     "Continue" => match &latest {
                         Some((id, _)) => self.go_on_with(&id.clone()),
@@ -638,14 +689,13 @@ impl Real {
             s.text(px - 174.0, py + 82.0, Align2::LEFT_CENTER, "Chesapeake, Virginia", s.body(18.0), DARK);
         }
         let low = s.h - EDGE;
-        s.text(EDGE + 24.0, low - 74.0, Align2::LEFT_CENTER, "Once you begin, the city map leads to any town in the world.", s.body(19.0), Color32::WHITE);
-        s.text(EDGE + 24.0, low - 24.0, Align2::LEFT_CENTER, "Maps and scenes: OpenStreetMap contributors, U.S. Geological Survey, City of Chesapeake, U.S. Census Bureau", s.body(13.0), Color32::WHITE);
-        let tour = s.rect(EDGE + w - 344.0, low - 100.0, 320.0, 52.0);
+        s.text(EDGE + 24.0, low - 50.0, Align2::LEFT_CENTER, "Once you begin, the city map leads to any town in the world.", s.body(19.0), Color32::WHITE);
+        let tour = s.rect(EDGE + w - 344.0, low - 76.0, 320.0, 52.0);
         if s.button(tour, "Look around New Lynn, Auckland", 21.0, Fill::Plain(PANEL)) && self.certain("tour") {
             self.leave = Some(vec!["--map".into(), "auckland-new-lynn".into()]);
         }
         if self.menus.sure == Some("tour") {
-            s.text(EDGE + w - 24.0, low - 116.0, Align2::RIGHT_CENTER, "Press again. Your game is not saved.", s.body(17.0), Color32::WHITE);
+            s.text(EDGE + w - 24.0, low - 92.0, Align2::RIGHT_CENTER, "Press again. Your game is not saved.", s.body(17.0), Color32::WHITE);
         }
 
         let x = s.w - EDGE - side;
@@ -892,6 +942,45 @@ impl Real {
         back
     }
 
+    /// Whom to thank for the maps and figures. The maps do not name them, so everybody has to be here.
+    fn sources_page(&mut self, s: &mut Sheet) -> bool {
+        let back = s.strip(EDGE, "Sources", [0, 0]);
+        let w = (s.w - 2.0 * EDGE - 2.0 * GAP) / 3.0;
+        let (line, end) = (78.0, s.h - EDGE);
+        let foot = end - line;
+        // Two parts below each other, and what is left of the height goes to the second.
+        for (i, two) in sources::all().chunks(2).enumerate() {
+            let (x, mut y) = (EDGE + i as f32 * (w + GAP), TOP);
+            for (n, part) in two.iter().enumerate() {
+                y += s.thanks(x, y, w, (n + 1 == two.len()).then_some(foot - GAP - y), part) + GAP;
+            }
+        }
+        let x = EDGE + 2.0 * (w + GAP);
+        s.fill(x, TOP, w, foot - GAP - TOP, PANEL);
+        s.text(x + INSET, TOP + 34.0, Align2::LEFT_CENTER, "CITY BY CITY", s.big(30.0), Color32::WHITE);
+        // The player can find any number of cities, so this list can be long.
+        let cities = self.menus.thanks.get_or_insert_with(city_sources);
+        let (r, k) = (s.rect(x + INSET, TOP + 58.0, w - INSET - 10.0, foot - GAP - TOP - 70.0).round_ui(), s.k);
+        let (names, small) = (s.body(18.0), s.body(16.0));
+        s.ui.scope_builder(egui::UiBuilder::new().max_rect(r), |ui| {
+            ui.spacing_mut().item_spacing.y = 1.0;
+            // Where the list goes on, it fades into the color of this frame.
+            egui::Frame::new().fill(PANEL).show(ui, |ui| {
+                egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+                    for [name, who] in cities.iter() {
+                        ui.label(egui::RichText::new(name).font(names.clone()).color(Color32::WHITE));
+                        ui.label(egui::RichText::new(who).font(small.clone()).color(SOFT));
+                        ui.add_space(11.0 * k);
+                    }
+                });
+            });
+        });
+        s.fill(EDGE, foot, s.w - 2.0 * EDGE, line, PANEL);
+        s.text(EDGE + INSET, foot + 26.0, Align2::LEFT_CENTER, "Click a source to read more. Everything was changed to fit the game. CC BY 4.0 is short for creativecommons.org/licenses/by/4.0", s.body(17.0), Color32::WHITE);
+        s.text(EDGE + INSET, foot + 52.0, Align2::LEFT_CENTER, "This is a game about real places. It is not advice, and nobody named here has anything to do with it.", s.body(17.0), SOFT);
+        back
+    }
+
     /// The pause menu lies beside the map, which stays in view.
     fn pause_page(&mut self, s: &mut Sheet) -> bool {
         let (w, h) = (s.w, s.h);
@@ -911,17 +1000,19 @@ impl Real {
         s.text(EDGE + 32.0, EDGE + 142.0, Align2::LEFT_CENTER, format!("{}, {}", self.site.name, self.village.venture.date()), s.body(19.0), Color32::WHITE);
         s.draw(EDGE + 32.0, EDGE + 160.0, told);
         let mut y = EDGE + top + GAP;
-        for (i, name) in ["Back to the game", "Settings", "Start over with new luck"].into_iter().enumerate() {
+        for (i, name) in ["Back to the game", "Settings", "Sources", "Start over with new luck"].into_iter().enumerate() {
             let high = if i == 0 { 92.0 } else { 76.0 };
             let under = match i {
-                2 if self.menus.sure == Some(name) => "Press again. This game is lost",
-                2 if self.saves.safe() => "This game stays in your saved games",
+                2 => "Who made the maps and figures",
+                3 if self.menus.sure == Some(name) => "Press again. This game is lost",
+                3 if self.saves.safe() => "This game stays in your saved games",
                 _ => "",
             };
             if s.wide(s.rect(EDGE, y, side, high), name, under, if i == 0 { 38.0 } else { 30.0 }, if i == 0 { Fill::Hot } else { Fill::Plain(PANEL) }) {
                 match i {
                     0 => self.back_to_the_game(),
                     1 => self.go_to(Page::Settings),
+                    2 => self.go_to(Page::Sources),
                     _ if self.certain(name) => {
                         let v = &self.holding.projects(&self.village)[0].venture;
                         let first = v.plan;
@@ -953,6 +1044,23 @@ impl Real {
             name => name,
         }
     }
+}
+
+/// Every city that the game knows, those that were found last, and whom to thank for its figures and its lots.
+fn city_sources() -> Vec<[String; 2]> {
+    let found = live::all();
+    let all = CityData::all().iter().map(|c| c.0).chain(found.iter().map(|c| c.0));
+    all.filter_map(|slug| {
+        let data = CityData::named(slug)?;
+        let lots = live::lots_credit(Path::new(live::HOME), slug);
+        let mut names: Vec<&str> = Vec::new();
+        for name in data.credit.split(", ").chain(lots.split(", ")).filter(|n| !n.is_empty()) {
+            if !names.contains(&name) {
+                names.push(name);
+            }
+        }
+        Some([data.name.clone(), names.join(", ")])
+    }).collect()
 }
 
 /// What a player who begins here has, in round figures.
@@ -1149,7 +1257,7 @@ mod tests {
     fn every_screen_fits_the_smallest_and_a_very_wide_window() {
         let mut hidden = Vec::new();
         for size in [[1100.0, 640.0], [2560.0, 1080.0], [1200.0, 1000.0]] {
-            for open in [Page::Title, Page::Place, Page::Company, Page::Plan, Page::Saved, Page::Settings, Page::Paused] {
+            for open in [Page::Title, Page::Place, Page::Company, Page::Plan, Page::Saved, Page::Settings, Page::Sources, Page::Paused] {
                 let h = window(Options { seed: Some(5), page: Some(open), ..Default::default() }, size);
                 let all = Rect::from_min_size(Pos2::ZERO, size.into()).expand(1.0);
                 for node in h.get_all_by(|n| matches!(n.role(), egui::accesskit::Role::Button | egui::accesskit::Role::RadioButton)) {
@@ -1166,5 +1274,51 @@ mod tests {
             }
         }
         assert!(hidden.is_empty(), "{hidden:#?}");
+    }
+
+    #[test]
+    fn both_menus_lead_to_the_sources_and_those_to_the_web() {
+        let mut h = window(Options { seed: Some(5), page: Some(Page::Paused), ..Default::default() }, [1560.0, 960.0]);
+        for from in [Page::Paused, Page::Title] {
+            assert_eq!(page(&h), Some(from));
+            press(&mut h, "Sources");
+            assert_eq!(page(&h), Some(Page::Sources));
+            h.get_by_label_contains("© OpenStreetMap contributors").click();
+            let mut to = Vec::new();
+            for _ in 0..4 {
+                h.step();
+                to.extend(h.output().platform_output.commands.iter().filter_map(|c| if let egui::OutputCommand::OpenUrl(o) = c { Some(o.url.clone()) } else { None }));
+            }
+            assert_eq!(to, ["https://www.openstreetmap.org/copyright"]);
+            press(&mut h, "Back");
+            if from == Page::Paused {
+                press(&mut h, "Leave to the title screen");
+            }
+        }
+    }
+
+    /// The maps do not say who made them, so all of it has to be readable here.
+    #[test]
+    fn every_source_can_be_read_in_any_window() {
+        for size in [[1100.0, 640.0], [1280.0, 720.0], [1366.0, 768.0], [1560.0, 960.0], [1920.0, 1080.0], [2560.0, 1080.0], [2560.0, 1440.0], [1200.0, 1000.0]] {
+            let h = window(Options { seed: Some(5), page: Some(Page::Sources), ..Default::default() }, size);
+            let shapes = || h.output().shapes.iter().map(|s| &s.shape);
+            let texts: Vec<(Rect, &str)> = shapes().filter_map(|s| if let Shape::Text(t) = s && !t.galley.text().is_empty() { Some((t.visual_bounding_rect(), t.galley.text())) } else { None }).collect();
+            let panels: Vec<Rect> = shapes().filter_map(|s| if let Shape::Rect(r) = s && r.fill == PANEL { Some(r.rect) } else { None }).collect();
+            for text in sources::all().iter().flat_map(|p| &p.from).flat_map(|s| [&s.what, &s.who, &s.terms]).filter(|t| !t.is_empty()) {
+                let mut all = texts.iter().filter(|t| t.1 == text).peekable();
+                assert!(all.peek().is_some(), "{text:?} is not there at {size:?}");
+                for (at, _) in all {
+                    assert!(panels.iter().any(|p| p.shrink(4.0).contains_rect(*at)), "{text:?} leaves its panel at {size:?}: {at:?}");
+                    assert!(texts.iter().all(|t| t.0 == *at || !t.0.expand2(vec2(6.0, 0.0)).intersects(*at)), "{text:?} touches other text at {size:?}");
+                }
+            }
+            for (slug, name) in CityData::all() {
+                h.get_by_label(name);
+                for who in [&CityData::named(slug).unwrap().credit, life_towers::site::lots::credit(slug)].iter().flat_map(|c| c.split(", ")) {
+                    assert!(h.query_all_by_label_contains(who).next().is_some(), "{name}: {who}");
+                }
+            }
+        }
     }
 }

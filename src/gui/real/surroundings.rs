@@ -7,7 +7,7 @@ use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::sync::{Arc, Mutex};
 
 use bevy_egui::egui;
-use life_towers::site::lots::{self, Ground};
+use life_towers::site::lots::Ground;
 use life_towers::site::map::SiteMap;
 use life_towers::site::around;
 
@@ -119,26 +119,54 @@ impl Real {
         }
     }
 
-    /// Whom to thank for the land around the lot on screen, and how old it is.
-    pub fn land_credit(&self) -> String {
-        let lots = lots::credit(&self.site.city);
-        let (Some(lot), Some(land)) = (&self.site.lot, &self.land) else { return String::new() };
+    /// Why there is nothing around the lot on screen, if that is so.
+    pub fn no_land(&self) -> Option<&'static str> {
+        let (lot, land) = (self.site.lot.as_ref()?, self.land.as_ref()?);
         if self.maps.running(&self.site.city, lot) {
-            return format!("Lot: {lots}. Fetching the real land around it...");
+            return Some("Fetching the real land around this lot...");
         }
-        if land.map.credit.is_empty() {
-            return format!("Lot and streets: {lots}. The land around it is not here.");
-        }
-        let date: String = land.map.release.chars().take(10).collect();
-        format!("Lot: {lots}. Map of {date}: {}", land.map.credit)
+        land.map.release.is_empty().then_some("The real land around this lot is not here. Only its streets are.")
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use super::super::Options;
     use super::super::tests::made_up;
     use super::*;
+    use egui_kittest::Harness;
+    use egui_kittest::kittest::Queryable;
     use life_towers::city::LotUse;
+
+    /// The maps name none of their sources, because the menus do.
+    #[test]
+    fn a_line_on_the_map_says_only_when_the_land_is_not_there() {
+        let mut real = Real::new(Options { seed: Some(5), ..Default::default() });
+        let site = made_up(LotUse::Homes);
+        real.holding.list_lots(&real.village, vec![super::super::tests::lot(LotUse::Homes)]);
+        let mut h = Harness::builder().with_size([1560.0, 960.0]).build_ui_state(|ui, real: &mut Real| real.draw(ui), real);
+        h.run_steps(3);
+        let says = |h: &Harness<'static, Real>, text: &str| h.query_all_by_label_contains(text).next().is_some();
+        let clear = |h: &Harness<'static, Real>| ["land around this lot", "OpenStreetMap", "Census", "City of Chesapeake"].iter().all(|t| !says(h, t));
+        assert!(clear(&h), "at the school");
+        h.state_mut().buy(site.clone());
+        h.run_steps(2);
+        assert!(says(&h, "The real land around this lot is not here"), "tests never go on the web");
+        let lot = site.lot.as_ref().unwrap();
+        let (send, receive) = channel();
+        h.state_mut().maps.all.insert((site.city.clone(), lot.id.clone()), Search::Running(Mutex::new(receive)));
+        h.run_steps(2);
+        assert!(says(&h, "Fetching the real land around this lot"));
+        let mut map = Land::of_lot(lot).map.clone();
+        (map.release, map.credit) = ("2026-12-01".into(), "OpenStreetMap contributors".into());
+        send.send(Ok(map)).unwrap();
+        h.run_steps(3);
+        assert!(clear(&h), "on a lot");
+        h.state_mut().town.open = true;
+        h.run_steps(4);
+        h.get_by_label_contains("People on each square kilometer.");
+        assert!(clear(&h), "on the city map");
+    }
 
     #[test]
     fn land_that_has_arrived_stays_the_same_for_the_rest_of_the_game() {

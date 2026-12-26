@@ -337,15 +337,14 @@ impl Real {
             return;
         }
         if let Some(tour) = &self.tour {
-            let text = [format!("{}: only the map so far. The yellow line is an empty lot of {:.1} acres.", tour.name, tour.plot / 4046.86), tour.credit.clone()];
+            let text = format!("{}: only the map so far. The yellow line is an empty lot of {:.1} acres.", tour.name, tour.plot / 4046.86);
             let screen = ui.max_rect();
             self.view(ui, screen);
             self.compass(&ctx, screen);
             float(&ctx, "tour", pos2(screen.right() - 16.0, screen.bottom() - 20.0), Align2::RIGHT_BOTTOM, |ui| {
                 card().show(ui, |ui| {
                     ui.set_max_width(620.0);
-                    ui.label(&text[0]);
-                    ui.label(RichText::new(&text[1]).size(12.0));
+                    ui.label(&text);
                     if ui.button("Back to the menu").clicked() {
                         self.leave = Some(Vec::new());
                     }
@@ -474,11 +473,10 @@ impl Real {
                     ui.add_space(12.0);
                 });
             });
-            ui.add_space(2.0);
-            let credit = if self.site.lot.is_some() { self.land_credit() } else { "Map: OpenStreetMap contributors, U.S. Geological Survey, City of Chesapeake".to_owned() };
-            Frame::new().fill(Color32::from_white_alpha(225)).inner_margin(Margin::symmetric(6, 1)).show(ui, |ui| {
-                ui.label(RichText::new(credit).size(12.0));
-            });
+            if let Some(why) = self.no_land() {
+                ui.add_space(2.0);
+                Frame::new().fill(Color32::from_white_alpha(225)).inner_margin(Margin::symmetric(6, 1)).show(ui, |ui| ui.label(RichText::new(why).small()));
+            }
         });
     }
 

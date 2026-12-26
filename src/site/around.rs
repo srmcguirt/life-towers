@@ -338,6 +338,8 @@ mod tests {
         assert!(m.buildings[0].scanned && m.buildings[0].ridge == 25.0 && m.buildings[0].eaves == 25.0);
         assert!(!m.buildings[1].scanned && m.buildings[1].eaves < m.buildings[1].ridge);
         assert!(near(m.roads[0].line[1], [500.0, 0.0]));
+        // The maps on screen name nobody, so the page in the menus has to.
+        assert_eq!(crate::sources::missing(&m.credit), [""; 0]);
         // The island is not water.
         assert!(inside([310.0, 310.0], &m.water[0]) && !inside([350.0, 350.0], &m.water[0]));
         // Trees stand in the wood and nowhere else, and always in the same places.

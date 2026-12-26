@@ -72,8 +72,6 @@ pub struct Town {
     looking: Option<std::sync::Mutex<std::sync::mpsc::Receiver<Vec<bool>>>>,
     /// What could be built on the lot that was clicked, and the month that was worked out in.
     offer: Option<(usize, u32, Box<Result<Site, No>>)>,
-    /// Whom to thank for the list of lots.
-    thanks: String,
     /// Finding another city.
     find: Find,
 }
@@ -223,7 +221,6 @@ impl Town {
         (self.drawn, self.pick, self.offer, self.looking) = (slug.to_owned(), None, None, None);
         self.cut.clear();
         self.fits.clear();
-        self.thanks = live::lots_credit(Path::new(live::HOME), slug);
         true
     }
 
@@ -329,7 +326,6 @@ impl Town {
                     egui::ScrollArea::vertical().id_salt((slug, format!("{:?}", self.pick))).max_height(MAP.y).show(ui, |ui| want = self.facts(ui, holding, here, slug));
                 });
             });
-            note(ui, if city.lots.is_empty() { city.data.credit.clone() } else { format!("{}. Lots: {}", city.data.credit, self.thanks) });
         });
         self.open = open;
         match want {
@@ -817,7 +813,7 @@ mod tests {
         assert!((0..2).all(|k| (0..2).all(|c| (before[c][k] - after[c][k]).abs() < 1.0)), "{before:?}, {after:?}");
     }
 
-    /// Whom to thank for the map has to be readable, also beside all there is to say about a lot.
+    /// Also with all there is to say about a lot.
     #[test]
     fn the_city_map_stays_clear_of_the_dock() {
         let mut real = Real::new(Options { seed: Some(5), city: true, ..Default::default() });
@@ -832,7 +828,7 @@ mod tests {
                 real.holding.open(&real.village, slug, || lots);
             }
         }
-        // One that was found has more to say about itself, and more people to thank.
+        // One that was found has more to say about itself.
         let long = found("oakfield-long", "Oakfield, Long Island");
         real.holding.open(&real.village, &long.slug, || lots(&long.data));
         let mut h = Harness::builder().with_size([1560.0, 960.0]).build_ui_state(|ui, real: &mut Real| real.draw(ui), real);
@@ -850,20 +846,19 @@ mod tests {
             for pick in [None, Some(Pick::Lot(0)), Some(Pick::Lot(1))] {
                 h.state_mut().town.pick = pick;
                 h.run_steps(4);
-                let credit = h.get_by_label_contains(&format!("{}. Lots: ", CityData::named(slug).unwrap().credit)).rect();
-                let title = h.get_by_label(name).rect();
-                assert!(title.top() > TOP && credit.bottom() < 960.0 - DOCK, "{slug}, {pick:?}: from {} to {}", title.top(), credit.bottom());
+                let window = h.get_by_label(name).rect();
+                assert!(window.height() > MAP.y && window.top() > TOP && window.bottom() < 960.0 - DOCK, "{slug}, {pick:?}: {window:?}");
                 if pick.is_some() {
                     let start = h.get_by_label_contains("Start planning here").rect();
-                    assert!(start.bottom() < credit.top(), "{slug}, {pick:?}: the button is at {}", start.bottom());
+                    assert!(window.contains_rect(start), "{slug}, {pick:?}: the button is at {start:?}");
                 }
             }
         }
     }
 
-    /// The most there is to say about a lot must not push the credits behind the dock.
+    /// The most there is to say about a lot must not push the button behind the dock.
     #[test]
-    fn a_lot_out_of_reach_says_why_and_leaves_the_credits_in_sight() {
+    fn a_lot_out_of_reach_says_why_and_leaves_its_button_in_sight() {
         let mut real = Real::new(Options { seed: Some(5), small: true, city: true, ..Default::default() });
         let mut large = lot(LotUse::Homes);
         large.ring.iter_mut().for_each(|p| *p = [3.0 * p[0], 9.0 + 3.0 * (p[1] - 9.0)]);
@@ -874,7 +869,7 @@ mod tests {
         h.run_steps(4);
         h.get_by_label_contains("Not yet: investors want to see your part first");
         let free = egui::Rect::from_min_max(Pos2::ZERO, egui::pos2(1560.0, 960.0 - super::super::dock::DOCK));
-        for part in ["Lots: ", "Start planning here", "The neighborhood around your site"] {
+        for part in ["Start planning here", "The neighborhood around your site"] {
             let at = h.get_by_label_contains(part).rect();
             assert!(free.contains_rect(at), "{part}: {at:?}");
         }

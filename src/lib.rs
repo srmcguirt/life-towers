@@ -22,6 +22,7 @@ pub mod property;
 pub mod rng;
 pub mod shared;
 pub mod site;
+pub mod sources;
 pub mod stats;
 pub mod tick;
 pub mod world;

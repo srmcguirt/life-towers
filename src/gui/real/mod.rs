@@ -213,7 +213,6 @@ pub struct Real {
 
 struct Tour {
     name: String,
-    credit: String,
     /// Size of the plot in square metres.
     plot: f32,
     /// Height of the ground in the middle of it.
@@ -580,7 +579,7 @@ pub fn run(options: Options) {
         for eye in [&mut real.eye, &mut real.goal] {
             eye.focus.y += land.surface([eye.focus.x, -eye.focus.z]);
         }
-        real.tour = Some(Tour { name: land.map.name.clone(), credit: land.map.credit.clone(), plot: life_towers::site::map::area(&land.map.plot), ground: real.goal.focus.y });
+        real.tour = Some(Tour { name: land.map.name.clone(), plot: life_towers::site::map::area(&land.map.plot), ground: real.goal.focus.y });
     }
     let mut app = App::new();
     app.add_plugins(DefaultPlugins.set(WindowPlugin { primary_window: Some(window), ..default() }));
