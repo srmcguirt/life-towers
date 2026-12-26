@@ -8,7 +8,7 @@ use life_towers::city::{City, CityData, Lot, LotUse, Place, Zone};
 use life_towers::live;
 use life_towers::site::lots::{self, No};
 use life_towers::site::map::{Point, inside};
-use life_towers::site::{Holding, Plan, Site, Village, usd};
+use life_towers::site::{Holding, Offer, Plan, Site, Village, usd};
 
 use super::super::office::note;
 use super::super::theme;
@@ -17,6 +17,7 @@ use super::find::{self, Done, Find};
 use super::kit::triangulate;
 use super::projects::start_button;
 use super::screens::money;
+use super::work;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 enum Show {
@@ -71,9 +72,20 @@ pub struct Town {
     fits: Vec<bool>,
     looking: Option<std::sync::Mutex<std::sync::mpsc::Receiver<Vec<bool>>>>,
     /// What could be built on the lot that was clicked, and the month that was worked out in.
-    offer: Option<(usize, u32, Box<Result<Site, No>>)>,
+    offer: Option<(usize, (u32, bool), Box<Result<Site, No>>)>,
     /// Finding another city.
     find: Find,
+    /// A company or a job that was clicked.
+    pub asked: Option<work::Pick>,
+}
+
+/// A place of the player's on the map, or one where a company needs a building.
+struct Pin {
+    at: [f32; 2],
+    name: String,
+    /// What to open when it is clicked. The player's own places open nothing.
+    opens: Option<work::Pick>,
+    offered: bool,
 }
 
 /// What the player asks for on the map.
@@ -256,7 +268,7 @@ impl Town {
     }
 
     /// Returns the site if the player wants to build on a lot.
-    pub fn draw(&mut self, ctx: &egui::Context, holding: &mut Holding, here: &Village) -> Option<Site> {
+    pub fn draw(&mut self, ctx: &egui::Context, holding: &mut Holding, here: &Village, offers: &[Offer]) -> Option<Site> {
         if !self.open {
             return None;
         }
@@ -281,12 +293,18 @@ impl Town {
             self.dense = [busy(city, |z| z.people), busy(city, |z| z.all_jobs)];
         }
         self.look(ctx, city, slug);
+        // Another builder can take it in the same month.
+        let now = |i: usize| (city.month, city.lots[i].taken.is_some());
         if let Some(Pick::Lot(i)) = self.pick
-            && self.offer.as_ref().is_none_or(|o| (o.0, o.1) != (i, city.month))
+            && self.offer.as_ref().is_none_or(|o| (o.0, o.1) != (i, now(i)))
         {
-            self.offer = Some((i, city.month, Box::new(holding.on_lot_in(slug, here, &city.lots[i]))));
+            self.offer = Some((i, now(i), Box::new(holding.on_lot_in(slug, here, &city.lots[i]))));
         }
-        let mine: Vec<(usize, &str)> = holding.projects(here).into_iter().filter(|v| v.venture.site.city == slug).map(|v| (v.spot, v.venture.site.name.as_str())).collect();
+        let small = |p: [f64; 2]| p.map(|v| v as f32);
+        let own = holding.projects(here).into_iter().filter(|v| v.venture.site.city == slug).map(|v| Pin { at: small(city.spot(v.spot)), name: v.venture.site.name.clone(), opens: None, offered: false });
+        let jobs = holding.jobs.running().filter(|j| j.offer.city == slug).map(|j| Pin { at: small(j.offer.at), name: j.offer.client.clone(), opens: Some(work::Pick::Job(j.number)), offered: false });
+        let asked = offers.iter().filter(|o| o.city == slug).map(|o| Pin { at: small(o.at), name: format!("Wanted: {}", o.kind.name()), opens: Some(work::Pick::Offer(o.city.clone(), o.month)), offered: true });
+        let mine: Vec<Pin> = asked.chain(jobs).chain(own).collect();
         let mut want = Want::Nothing;
         let mut open = true;
         let title = if self.find.open { "Find another city" } else { &city.data.name };
@@ -371,13 +389,13 @@ impl Town {
         });
     }
 
-    fn map(&mut self, ui: &mut egui::Ui, city: &City, mine: &[(usize, &str)]) {
+    fn map(&mut self, ui: &mut egui::Ui, city: &City, mine: &[Pin]) {
         let (r, painter) = ui.allocate_painter(MAP, Sense::click());
         painter.rect_filled(r.rect, 4.0, theme::SURFACE);
         let zones = &city.data.zones;
         let place = |l: &Lot| [l.at[0] as f32, l.at[1] as f32];
         // Every lot has to be on the map, and so has every project.
-        let points = || city.lots.iter().map(place).chain(mine.iter().map(|m| city.spot(m.0).map(|v| v as f32)));
+        let points = || city.lots.iter().map(place).chain(mine.iter().map(|m| m.at));
         let low = points().fold(self.frame[0], |a, p| [a[0].min(p[0]), a[1].min(p[1])]);
         let high = points().fold(self.frame[1], |a, p| [a[0].max(p[0]), a[1].max(p[1])]);
         let area = r.rect.shrink(12.0);
@@ -411,21 +429,33 @@ impl Town {
                 }
             }
         }
-        for &(project, name) in mine {
-            let [x, y] = city.spot(project);
-            let mine = at([x as f32, y as f32]);
-            painter.circle(mine, 6.0, theme::MINE, Stroke::new(1.5, theme::GLYPH_INK));
-            let g = painter.layout_no_wrap(name.to_owned(), egui::FontId::proportional(13.0), theme::MINE);
+        let click = r.interact_pointer_pos().filter(|_| r.clicked());
+        let lot = click.and_then(|p| {
+            let near = city.lots.iter().enumerate().filter(|(_, l)| self.lots && l.taken.is_none() && spot(l).distance(p) < 6.0);
+            near.min_by(|a, b| spot(a.1).distance(p).total_cmp(&spot(b.1).distance(p))).map(|(i, _)| Pick::Lot(i))
+        });
+        let mut clicked = None;
+        for pin in mine {
+            let (mine, color) = (at(pin.at), if pin.offered { Color32::WHITE } else { theme::MINE });
+            if pin.offered {
+                painter.circle(mine, 5.0, theme::GLYPH_INK, Stroke::new(2.0, color));
+            } else {
+                painter.circle(mine, if pin.opens.is_some() { 4.5 } else { 6.0 }, color, Stroke::new(1.5, theme::GLYPH_INK));
+            }
+            let g = painter.layout_no_wrap(pin.name.clone(), egui::FontId::proportional(13.0), color);
             let label = egui::Rect::from_min_size(mine + vec2(10.0, -9.0), g.size()).expand2(vec2(4.0, 1.0));
             painter.rect_filled(label, 3.0, Color32::from_black_alpha(190));
-            painter.galley(label.min + vec2(4.0, 1.0), g, theme::MINE);
+            painter.galley(label.min + vec2(4.0, 1.0), g, color);
+            // Lots under a name can still be picked.
+            if click.is_some_and(|p| label.contains(p) && lot.is_none() || mine.distance(p) < 8.0) {
+                clicked = pin.opens.clone().or(clicked);
+            }
         }
-        if r.clicked()
-            && let Some(p) = r.interact_pointer_pos()
-        {
-            let lot = city.lots.iter().enumerate().filter(|(_, l)| self.lots && l.taken.is_none() && spot(l).distance(p) < 6.0).min_by(|a, b| spot(a.1).distance(p).total_cmp(&spot(b.1).distance(p)));
+        if clicked.is_some() {
+            self.asked = clicked;
+        } else if let Some(p) = click {
             let zone = || zones.iter().position(|z| z.outline.len() > 3 && inside(back(p), &z.outline)).map(Pick::Zone);
-            self.pick = lot.map(|(i, _)| Pick::Lot(i)).or_else(zone);
+            self.pick = lot.or_else(zone);
         }
     }
 

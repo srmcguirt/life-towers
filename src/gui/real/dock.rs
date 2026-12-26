@@ -367,28 +367,41 @@ impl Real {
         self.middle(&ctx, screen);
         if self.listing {
             self.projects_card(&ctx, screen);
-        } else if !self.town.open {
+        } else if !self.paged() {
             self.waiting(&ctx, screen);
         }
-        if let Some(site) = self.town.draw(&ctx, &mut self.holding, &self.village) {
+        if self.town.open {
+            self.look_for_work();
+        }
+        if let Some(site) = self.town.draw(&ctx, &mut self.holding, &self.village, &self.work.offers) {
             self.town.open = false;
             self.buy(site);
         }
+        if let Some(pick) = self.town.asked.take() {
+            (self.town.open, self.work.open, self.work.pick) = (false, true, Some(pick));
+        }
+        self.work_page(&ctx);
         self.compass(&ctx, screen);
         if self.placing.is_some() {
             self.place(&ctx, screen);
         } else {
             self.dock(&ctx, screen);
-            // The map of the city needs the room.
-            if !self.town.open {
+            // The map of the city and the page about work for others need the room.
+            if !self.paged() {
                 self.panel(&ctx, screen);
             }
         }
     }
 
+    /// Is something open that takes up most of the screen?
+    fn paged(&self) -> bool {
+        self.town.open || self.work.open
+    }
+
     pub fn open_tab(&mut self, tab: Tab) {
         self.placing = None;
-        let mapped = std::mem::take(&mut self.town.open);
+        let mapped = self.paged();
+        (self.town.open, self.work.open) = (false, false);
         if self.tab == Some(tab) && !mapped {
             (self.tab, self.layer) = (None, None);
             return;
@@ -417,11 +430,11 @@ impl Real {
             }
         }
         if pressed(Key::Escape) {
-            if self.tab.is_none() && self.layer.is_none() && self.placing.is_none() && !self.listing && !self.town.open {
+            if self.tab.is_none() && self.layer.is_none() && self.placing.is_none() && !self.listing && !self.paged() {
                 self.pause();
             }
             (self.tab, self.layer, self.placing, self.listing) = (None, None, None, false);
-            self.town.open = false;
+            (self.town.open, self.work.open) = (false, false);
         }
         for (k, by) in [(Key::Q, 90.0), (Key::E, -90.0)] {
             if pressed(k) {
@@ -668,7 +681,7 @@ impl Real {
                                 let on = self.can_open(tab);
                                 let (r, rect) = named(ui, BUTTON, tab.name(), on);
                                 let p = ui.painter();
-                                if self.tab == Some(tab) && !self.town.open {
+                                if self.tab == Some(tab) && !self.paged() {
                                     p.rect_filled(rect, 4.0, LIME);
                                 } else if r.hovered() && on {
                                     p.rect_filled(rect, 4.0, Color32::from_black_alpha(20));

@@ -7,12 +7,20 @@ use super::super::theme::thousands;
 use super::Real;
 use super::dock::WARN;
 use super::screens::{explain, title};
+use super::work::tidy;
 
 impl Real {
     /// Say so if the player looks after more places than they have time for.
     pub fn too_many(&self) -> Option<String> {
         let (yours, time) = (self.holding.yours(&self.village), self.site.managers.yourself);
-        (yours > time).then(|| format!("You look after {yours} places with shops and have time for {time}. Pay a manager for one of them: see Tenants."))
+        if self.holding.busy(&self.village) <= time as f64 {
+            return None;
+        }
+        Some(if self.holding.jobs.time() == 0.0 {
+            format!("You look after {yours} places with shops and have time for {time}. Pay a manager for one of them: see Tenants.")
+        } else {
+            format!("Your places and jobs take more time than you have: {} of {time}. Pay a manager for a place, or somebody to run a job.", tidy(self.holding.busy(&self.village)))
+        })
     }
 
     /// Choose who does the daily work here.
@@ -33,7 +41,8 @@ impl Real {
             ui.radio_value(&mut who, Some(k), format!("{}: {}", p.name, fee(p.fee))).on_hover_text(format!("{quick}{fills}."));
         }
         if v.wasted() > 0.0 {
-            ui.label(RichText::new(format!("You look after {} places and have time for {}. This one wastes {} of rent, and the neighbors see the mess.", self.holding.yours(&self.village), m.yourself, part(v.wasted()))).color(WARN));
+            let what = if self.holding.jobs.time() > 0.0 { "places and jobs" } else { "places" };
+            ui.label(RichText::new(format!("You look after {} {what} and have time for {}. This one wastes {} of rent, and the neighbors see the mess.", tidy(self.holding.busy(&self.village)), m.yourself, part(v.wasted()))).color(WARN));
         }
         explain(ui, "A manager picks the tenants and does what you promised local partners. Loans, building and selling stay with you.");
         if who != v.manager {

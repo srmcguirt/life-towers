@@ -35,6 +35,7 @@ cargo run --release -- --until trouble --seed 52    # the loan comes due in a sl
 cargo run --release -- --start 1                    # office towers, starting in a small town
 cargo run --release -- --city --in durham-nc        # the city map of another city
 cargo run --release -- --city --in "Boise, Idaho"   # the same for any town, which is made first if need be
+cargo run --release -- --jobs                       # work for other companies
 cargo run --release -- --map auckland-new-lynn      # look around New Lynn, Auckland (map only)
 cargo test --release                                # all tests
 ```
@@ -75,6 +76,7 @@ The bank lends part of what a project costs, and its owners pay the rest. Invest
 | A place that opened | 1 |
 | Its building loan, paid off | 1 |
 | A local partner in the same city who trusts you | 1 |
+| Two finished buildings for other companies, up to 2 points | 1 |
 | A place that the bank took | -2 |
 
 With 3 points they ask for 10%, and with 5 for 5%. You can always bring more, and then you own more. Your points are in the list of projects.
@@ -82,6 +84,18 @@ With 3 points they ask for 10%, and with 5 for 5%. You can always bring more, an
 ### Managers
 
 You have time to look after two open places with shops. With more, each of them wastes part of its rent, and the neighbors see the mess. Under **Tenants** you can pay somebody a share of the rent to look after a place. A new manager is cheap but can miss a promise, and an experienced one costs more and seldom does. They pick the tenants and do what you promised local partners. Loans, building and selling stay with you.
+
+### Work for other companies
+
+A clinic, a store, an office or a depot can ask you to put up its building. The company pays for all of it, and pays you a fee in parts. Extra costs and late days come out of your fee. Press the project's name at the top left to see who is asking, or look for **Wanted** on the city map. With every job you choose one of three contracts:
+
+| Contract | Now | Later | The catch |
+|---|---|---|---|
+| Look after it | The full fee | A small fee each month | It takes some of your time, and they can stop after three years |
+| Share the profit | A smaller fee | Part of the profit, and of the price when the owners sell | A slump can leave little to share |
+| Keep the land | The full fee, but you buy the land first | Rent for the land, and one day the building is yours | It ties up a lot of cash |
+
+The page shows how each contract would turn out in 100 possible futures. Companies trust you with larger buildings once you have finished some, and each job takes as much of your time as a place of your own, unless you pay somebody to run it. A company can also close down before you are done.
 
 ### Local partners
 

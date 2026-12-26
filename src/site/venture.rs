@@ -263,6 +263,10 @@ pub enum Refusal {
     NoTrust,
     /// A partner only works with places that put local shops first.
     ChainsFirst,
+    /// A company only hands a building this large to somebody who has finished so many.
+    TooBig { need: u32, have: u32 },
+    /// The company has found somebody else.
+    Gone,
 }
 
 impl std::fmt::Display for Refusal {
@@ -285,6 +289,8 @@ impl std::fmt::Display for Refusal {
             Refusal::NotYet { days } => write!(f, "they will talk about another promise in {days} days"),
             Refusal::NoTrust => write!(f, "they do not trust you enough"),
             Refusal::ChainsFirst => write!(f, "they only help places that put local businesses first"),
+            Refusal::TooBig { need, have } => write!(f, "for a building this large they want somebody who has finished {need}, and you have finished {have}"),
+            Refusal::Gone => write!(f, "they have found somebody else"),
         }
     }
 }

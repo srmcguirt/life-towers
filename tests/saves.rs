@@ -6,8 +6,9 @@ use std::io::{BufRead, BufReader};
 use flate2::read::GzDecoder;
 use life_towers::city::{CityData, Lot, LotUse};
 use life_towers::live::{self, Found};
+use life_towers::site::jobs::Step;
 use life_towers::site::saved::{self, Card, Game};
-use life_towers::site::{Deal, Holding, Plan, Site, Stage, Village, Who, Work};
+use life_towers::site::{Account, Contract, Deal, Holding, Job, Plan, Site, Stage, Village, Who, Work};
 use life_towers::{Answer, Fit, Sector};
 use rayon::prelude::*;
 
@@ -20,7 +21,8 @@ fn text(h: &Holding, here: &Village) -> Vec<u8> {
 }
 
 /// Look after every project, and leave out nothing that a game has to remember: promises, classes, new
-/// owners who share their sales, later buildings, better shops, and tenants who come without an agent.
+/// owners who share their sales, later buildings, better shops, tenants who come without an agent, and
+/// buildings for other companies.
 fn play(h: &mut Holding, here: &mut Village) {
     let back = here.number;
     for number in 0..h.projects(here).len() as u32 {
@@ -74,6 +76,25 @@ fn play(h: &mut Holding, here: &mut Village) {
         }
     }
     h.go(here, back);
+    if here.world.tick % 45 == 0 {
+        work(h, here);
+    }
+}
+
+/// Build for whoever asks, with each contract in turn, but never with the money for the player's own places.
+fn work(h: &mut Holding, here: &mut Village) {
+    let cities: Vec<String> = h.open_cities().map(str::to_owned).collect();
+    for o in cities.iter().flat_map(|c| h.job_offers(here, c)).collect::<Vec<_>>() {
+        let (turn, spare) = (h.jobs.all.len(), here.venture.balance(Account::Holding) / 2);
+        let next = (0..3).map(|k| Contract::ALL[(turn + k) % 3]).find(|&c| h.can_sign(here, &o, c).is_ok() && o.terms(h.jobs.rules, c).cash < spare);
+        // Two of them can want the same lot, and then only one gets it.
+        if let Some(c) = next.filter(|_| turn < 12)
+            && let Ok(number) = h.sign(here, &o, c)
+        {
+            let _ = h.hand_to_helper(here, number, number % 3 == 1);
+            let _ = h.hurry(here, number);
+        }
+    }
 }
 
 fn days(h: &mut Holding, here: &mut Village, days: u32) {
@@ -132,7 +153,7 @@ fn six_in(other: &str, seed: u64) -> (Holding, Village) {
 #[test]
 fn a_loaded_game_goes_on_exactly_as_it_would_have() {
     found("oakfield-loaded");
-    [("leland-nc", 41), ("auckland-nz", 62), ("oakfield-loaded", 41)].into_par_iter().for_each(|(other, seed)| {
+    [("leland-nc", 41), ("auckland-nz", 52), ("oakfield-loaded", 41)].into_par_iter().for_each(|(other, seed)| {
         let (mut h, mut here) = six_in(other, seed);
         assert_eq!(h.projects(&here).len(), 6, "seed {seed}: somebody else took a lot");
         for part in 0..12 {
@@ -144,6 +165,7 @@ fn a_loaded_game_goes_on_exactly_as_it_would_have() {
             assert!(text(&game.holding, &game.here) == text(&h, &here), "seed {seed}, part {part}: it goes on as it would have");
         }
         assert!(h.projects(&here).iter().any(|v| v.venture.opened.is_some()), "seed {seed} never got to open anything");
+        assert!(Contract::ALL.iter().all(|&c| h.jobs.all.iter().any(|j| j.contract == c && j.opened.is_some())), "seed {seed} never tried every contract");
     });
 }
 
@@ -210,11 +232,12 @@ fn games_of_older_versions_still_open_and_go_on() {
     }
 }
 
-const RARE: usize = 17;
+const RARE: usize = 26;
 
 /// What a project seldom has to remember. Add what is new here before making examples.
-fn rare(v: &Village) -> [bool; RARE] {
+fn rare(h: &Holding, v: &Village) -> [bool; RARE] {
     let (w, p) = (&v.world, &v.venture);
+    let job = |is: &dyn Fn(&Job) -> bool| h.jobs.all.iter().any(is);
     [
         v.classroom().is_some(),
         v.owners.as_ref().is_some_and(|o| o.people.iter().any(|a| a.line.is_some())),
@@ -238,12 +261,22 @@ fn rare(v: &Village) -> [bool; RARE] {
         p.share() > p.asked,
         // It is in a city that does not come with the game.
         CityData::all().iter().all(|c| c.0 != p.site.city),
+        // Buildings for other companies: going up, run by somebody else, late, and with each contract.
+        job(&|j| j.step == Step::Building && !j.helper),
+        job(&|j| j.step == Step::Building && j.helper),
+        job(&|j| j.step == Step::Building && j.hurried > 0),
+        job(&|j| j.opened.is_some_and(|d| d > j.promised)),
+        job(&|j| j.step == Step::Open && j.contract == Contract::Manage),
+        job(&|j| j.step == Step::Open && j.contract == Contract::Share),
+        job(&|j| j.step == Step::Open && j.contract == Contract::Land),
+        job(&|j| j.step == Step::Empty),
+        job(&|j| j.step == Step::Over),
     ]
 }
 
 /// What none of a game's projects has either.
 fn without(mut missing: [bool; RARE], h: &Holding, here: &Village) -> [bool; RARE] {
-    h.projects(here).iter().for_each(|v| missing.iter_mut().zip(rare(v)).for_each(|(m, has)| *m &= !has));
+    h.projects(here).iter().for_each(|v| missing.iter_mut().zip(rare(h, v)).for_each(|(m, has)| *m &= !has));
     missing
 }
 

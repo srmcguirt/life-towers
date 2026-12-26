@@ -92,9 +92,19 @@ impl Holding {
         self.projects(here).iter().filter(|v| v.venture.has_work() && v.venture.manager.is_none()).count() as u32
     }
 
-    /// The player's time is shared by the places that nobody else looks after.
+    /// The same with the jobs for other companies, which take the player's time too.
+    pub fn busy(&self, here: &Village) -> f64 {
+        self.yours(here) as f64 + self.jobs.time()
+    }
+
+    /// How much of the attention it needs each place and job gets from the player.
+    pub fn care(&self, here: &Village) -> f64 {
+        (self.first_site(here).managers.yourself as f64 / self.busy(here).max(1.0)).min(1.0)
+    }
+
+    /// The player's time is shared by the places and jobs that nobody else looks after.
     pub(super) fn share_time(&mut self, here: &mut Village) {
-        let n = self.yours(here).max(1) as f64;
+        let n = self.busy(here).max(1.0);
         for v in self.away.iter_mut().chain([here]) {
             let v = &mut v.venture;
             v.care = if v.has_work() && v.manager.is_none() { (v.site.managers.yourself as f64 / n).min(1.0) } else { 1.0 };

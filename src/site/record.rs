@@ -4,6 +4,8 @@
 //! loans, and local partners who trust the player, bring that down, so the same cash builds more. That
 //! is how a small lot leads to a big project: nothing is locked, but the player has to have their part.
 //!
+//! Buildings for other companies ([`super::jobs`]) count a little too.
+//!
 //! Finished places count wherever the next one is. Trust stays in the city where it was earned.
 
 use super::plan::{Plan, Site};
@@ -20,6 +22,8 @@ pub struct Record {
     pub lost: u32,
     /// Local partners who trust the player where the next project is.
     pub partners: u32,
+    /// Buildings finished for other companies.
+    pub jobs: u32,
     pub points: i32,
 }
 
@@ -32,6 +36,7 @@ impl Holding {
             opened: count(|v| v.opened.is_some() && v.stage != Stage::Lost),
             paid: count(Venture::proven),
             lost: count(|v| v.stage == Stage::Lost),
+            jobs: self.jobs.finished(),
             ..Record::default()
         };
         let p = &site.record;
@@ -39,6 +44,9 @@ impl Holding {
             r.partners = v.venture.partners.trust.iter().filter(|&&t| t >= p.trusted).count() as u32;
         }
         r.points = [(r.opened, p.opened), (r.paid, p.paid), (r.lost, p.lost), (r.partners, p.partner)].iter().map(|&(n, each)| n as i32 * each).sum();
+        // It was somebody else's money, so it takes a few of them to count.
+        let t = &self.jobs.rules.trust;
+        r.points += (r.jobs / t.points).min(t.most) as i32;
         r
     }
 

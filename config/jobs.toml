@@ -1,0 +1,157 @@
+# Buildings that the player puts up for other companies: what is on offer, what it pays, and what can go
+# wrong. Rents, building costs and taxes are those of the city (config/sites/), and land costs what it costs
+# there (config/lots.toml).
+#
+# "est." marks a judgement made for the game rather than a published figure; everything else names its
+# source. The companies are made up. All money is in dollars at the prices of the first day.
+
+[offers]
+chance = 0.25                 # that a company comes up with a job in a city in one month, est.
+slump = 1.5                   # how much fewer build in a slump: in one as deep as 2010 about a fifth as many, est.
+stays = 4                     # months before it gives the job to somebody else, est.
+ages = [2, 40]                # how long companies that build have been in business, in years; half of them less than 12, est.
+
+[trust]                       # what companies ask to have seen before they hand over a building
+sizes = [[0, 8_000], [1, 16_000], [3, 60_000]] # finished buildings, one's own too, and the square feet one is then trusted with, est.
+points = 2                    # finished jobs that count with investors as much as one place of the player's own, est.
+most = 2                      # points a player can get that way, est.
+
+[work]
+# A developer who builds for others takes 3 to 5% of what the building costs (Education Realty Trust, 10-Q of
+# September 2011; LISC, Developer Survey Findings), and 2.8 to 4% in four contracts that companies had to publish
+# (SEC filings of Wells, Skechers and CNL). That smaller jobs pay a larger share is est., after what Washington
+# University charges for running its own projects: 5% below 2 million and 2.5% above 15 million (2018).
+fee = [[0, 0.05], [5_000_000, 0.04], [10_000_000, 0.035]]
+young = 0.15                  # how much more a company pays that has been in business for five years or less, est.
+start = 0.20                  # of the fee on signing, est.; "a significant percentage" is paid then (Education Realty Trust, 10-K for 2017)
+finish = 0.20                 # and when the building is handed over; contracts hold back 10 to 50% until then (Law Insider, SEC filings)
+staff = 0.55                  # share of the fee that people and offices cost: 53 to 77% (the same 10-Q), and little where the boss does most of it, est.
+helper = 0.25                 # and on top of it for somebody who runs a job in the player's place, est.
+design = 120                  # days for drawings and permits, est.
+spare_days = 20               # how much later than planned it may be ready, est.
+# Offices in 351 finished projects cost 3.8% more than agreed on average and took 6.3% longer, and the usual
+# project next to none (Pankow Foundation and Construction Industry Institute, 2018, "simple office"). So few
+# months bring trouble, but some of it is large. The four figures below are est. and give about that.
+dearer = 0.06                 # chance of extra costs in one month
+dearer_by = 0.045             # and how large they are on average, as a share of the cost
+later = 0.05                  # chance of a delay in one month
+later_by = 36                 # and how many days it is on average
+alone = 2.5                   # how much more often both happen on a job that the player has no time for, est.
+# What a day too late costs: 0.02 to 0.04% of the price in Louisiana's contracts from 2 to 6 million (Division of
+# Administration). Extra costs and lateness together can take the whole fee and no more, as is usual (the same 10-K).
+late = 0.0002
+hurry = 0.6                   # what overtime costs for a day it wins back, next to a day too late, est.
+hurry_days = 10               # won back each time, est.
+hurry_most = 0.15             # of the time planned, at most, est.
+patience = 90                 # days a company waits when the player cannot pay their people, est.
+
+# Yearly share of companies with 20 to 499 workers that close down, by years in business: 6.7% up to 5, 4.1% from 6
+# to 10 and 2.1% after that, and in 2009 about a quarter more for the young ones and a tenth more for the old
+# (Census Bureau, Business Dynamics Statistics 2023, average of 2012-2019). They close for any reason, not only
+# because they fail.
+[clients]
+closing = [[0, 0.067], [6, 0.041], [11, 0.021]]
+slump = 0.2                   # how much more in a slump as deep as 2010, from the same table
+leaving = 0.018               # and those that give up a building but not the business (the same: 3.9% of places close a year)
+empty = 8                     # months until somebody new comes: space in shopping centers takes 7 to 9 (CoStar)
+signing = 0.7                 # how much slower that is in a slump, as in deep-creek.toml
+rises = 0.01                  # how much rent rises a year: 5% every five years is usual (The Boulder Group, 2023)
+
+# Contract 1: look after the building.
+[manage]
+rent = 0.03                   # share of the rent a manager gets: 2 to 4% (AQUILA, Austin, 2026), 3% for one clinic (Escondido, 2013)
+least = 2_000                 # but at least this much a month (330 Commerce Street, Nashville, 2010)
+staff = 0.55                  # what people cost out of that, as above, est.
+time = 0.25                   # of the time a place of one's own takes, est.
+years = 3                     # one to three (JLL, 10-K for 2025); after that it goes on from year to year
+dropped = 0.05                # chance a year that they take somebody else; managers of homes keep 95% (FirstService, 2025)
+careless = 0.6                # and how much more often where the player has no time at all, est.
+sold = 0.8                    # chance to stay on when somebody else gets the building (NewMark Merrill, ICSC, 2025)
+
+# Contract 2: a share of the profit.
+[share]
+fee = 0.6                     # part of the usual fee that is still paid, which covers the player's people and little more, est.
+first = 0.07                  # what the owners earn a year on their own money before the player gets anything: 6 to 8% where little can
+share = 0.15                  # go wrong, and then 10 to 20% of the rest (Goodwin and DLA Piper, 2021)
+loan = 0.60                   # of the cost that the owners borrow, est.
+running = 0.05                # of the rent that they pay for running it, est.
+worth = 1.10                  # only for buildings that are worth this much more than they cost, est.
+sells = [4, 10]               # years until they sell; 7 is typical (MSCI, 2023)
+waits = 2                     # times they put that off for a year in a slump, est.
+selling = 0.03                # costs of a sale, est.
+early = 0.75                  # what they pay for the player's share before that, next to what it would bring today, est.
+
+# Contract 3: keep the land.
+[land]
+rent = 0.07                   # of its price a year: five stores and corners around Seattle pay 4.8 to 9.5%, 7.1% on average (Valbridge, 2019)
+rises = 0.10                  # every five years (The Boulder Group, 2023)
+every = 5
+years = 15                    # to begin with, est.: 10 for a Chick-fil-A in Clermont, 25 for a Taco Bell in North Randall. And then ...
+again = 3                     # ... so often five years more, if the company wants to: 3 to 6 in such leases
+stays = 0.95                  # chance that it does, each time, est.
+cheaper = 0.007               # how much less a buyer of such land wants to earn than one of a store, for banks (The Boulder Group, 2020)
+taken_on = 0.9                # chance that somebody takes over the lease of a company that closes, est.; else the building is the player's
+half_done = 0.9               # what the land brings next to its price with an unfinished building on it, est.
+old = 0.8                     # what a building that comes to the player earns next to a new one, est.
+empty = 0.7                   # and what it is worth with nobody in it, as in a forced sale (deep-creek.toml)
+
+# What companies build. Costs, rents and what a buyer wants to earn are next to a store of the city, for which
+# config/sites/ has the figures.
+#   cost   Gordian's finished projects of 2024, the building code council's table of 2026 and Durham County's of 2025 differ
+#          (restaurant 1.2 to 2.1, clinic 1.3 to 1.7, office 1.1 to 1.5, depot 0.4 to 0.7): est. within that
+#   rent   Kitsap County's assessor has 1.2 for a restaurant, 3.3 for one with a drive-through and 1.5 for a clinic; in Hampton
+#          Roads a clinic pays 1.1 (Avison Young) and a depot 0.4 (Cushman & Wakefield): est. within that
+#   cap    points on top of a store's: The Boulder Group, third quarter of 2026; Avison Young for clinics
+#   risk   closing next to all companies: Census Bureau, as above, by trade
+#   stalls parking for each 1,000 square feet, est.
+#   trips  customers next to a store of that size, est.
+#   often  how readily such companies build for themselves, next to their number, est.
+[kinds.store]
+sizes = [4_000, 20_000]
+cost = 1.0
+rent = 1.0
+cap = 0.0
+risk = 1.0
+stalls = 5.0
+trips = 1.0
+often = 2.0
+
+[kinds.restaurant]
+sizes = [4_000, 7_000]
+cost = 1.4
+rent = 1.4
+cap = 0.0018
+risk = 1.5
+stalls = 10.0
+trips = 1.5
+often = 1.0
+
+[kinds.clinic]
+sizes = [5_000, 25_000]
+cost = 1.4
+rent = 1.3
+cap = 0.0035
+risk = 1.0
+stalls = 5.0
+trips = 0.6
+often = 1.0
+
+[kinds.office]
+sizes = [5_000, 40_000]
+cost = 1.25
+rent = 0.65
+cap = 0.0125
+risk = 1.0
+stalls = 4.0
+trips = 0.1
+often = 0.6
+
+[kinds.depot]
+sizes = [10_000, 60_000]
+cost = 0.65
+rent = 0.4
+cap = 0.0025
+risk = 0.9
+stalls = 1.0
+trips = 0.05
+often = 2.0

@@ -60,6 +60,7 @@ fn main() {
             }
             "--find" => (site.city, site.find) = (true, Some(value("--find"))),
             "--lot" => site.lot = Some(value("--lot")),
+            "--jobs" => site.work = true,
             "--finished" => site.preview = true,
             "--keep-school" => site.plan = Some(life_towers::site::Plan { keep_school: true, ..site.plan.unwrap_or_default() }),
             "--view" => {
@@ -106,7 +107,7 @@ fn main() {
                 }
             }
             "-h" | "--help" => {
-                println!("life-towers [--seed N] [--small] [--until loan|building|open|settled|trouble] [--second] [--keep-school] [--finished] [--open TAB] [--color rent|empty|homes|paths] [--place] [--menu SCREEN] [--city] [--in CITY] [--find TOWN] [--map FOLDER] [--lot ID] [--view EAST,NORTH,TURN,TILT,DISTANCE] [--warmup DAYS] [--art] [--screenshot FILE.png]\nlife-towers [--start 1-4] [--seed N] [--free] [--config FILE] [--sprites DIR] [--warmup TICKS] [--layer NAME] [--zoom POINTS] [--time HH:MM] [--speed MINUTES_PER_SECOND] [--buy TOWER,FLOOR] [--select TOWER,FLOOR,SUITE] [--paused] [--screenshot FILE.png]");
+                println!("life-towers [--seed N] [--small] [--until loan|building|open|settled|trouble] [--second] [--keep-school] [--finished] [--open TAB] [--color rent|empty|homes|paths] [--place] [--menu SCREEN] [--city] [--in CITY] [--find TOWN] [--map FOLDER] [--lot ID] [--jobs] [--view EAST,NORTH,TURN,TILT,DISTANCE] [--warmup DAYS] [--art] [--screenshot FILE.png]\nlife-towers [--start 1-4] [--seed N] [--free] [--config FILE] [--sprites DIR] [--warmup TICKS] [--layer NAME] [--zoom POINTS] [--time HH:MM] [--speed MINUTES_PER_SECOND] [--buy TOWER,FLOOR] [--select TOWER,FLOOR,SUITE] [--paused] [--screenshot FILE.png]");
                 return;
             }
             other => {

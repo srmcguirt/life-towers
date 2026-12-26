@@ -66,9 +66,9 @@ pub fn start_button(ui: &mut egui::Ui, holding: &Holding, here: &Village, site: 
 }
 
 impl Real {
-    /// Nothing is left to run once every project has been sold or lost.
+    /// Nothing is left to run once every project has been sold or lost and the last job for others is over.
     pub fn over(&self) -> bool {
-        self.holding.projects(&self.village).iter().all(|v| v.venture.stage >= Stage::Sold)
+        self.holding.projects(&self.village).iter().all(|v| v.venture.stage >= Stage::Sold) && self.holding.jobs.running().next().is_none()
     }
 
     /// How many projects that are not on screen want something.
@@ -119,6 +119,8 @@ impl Real {
             }
         }
         ui.add_space(6.0);
+        self.work_list(ui);
+        ui.add_space(6.0);
         title(ui, "Build somewhere else");
         let mut buy = None;
         let map = ui.button("Find an empty lot on the city map").clicked();
@@ -142,7 +144,7 @@ impl Real {
             self.buy(site);
         }
         if map {
-            (self.town.open, self.listing) = (true, false);
+            (self.town.open, self.work.open, self.listing) = (true, false, false);
         }
     }
 
@@ -162,8 +164,12 @@ impl Real {
         if r.lost > 0 {
             rows.push(("Places lost".to_owned(), count(r.lost)));
         }
+        if r.jobs > 0 {
+            rows.push(("Buildings for others".to_owned(), count(r.jobs)));
+        }
         table(ui, "record", rows);
-        explain(ui, format!("Your part is what you pay of the money the bank does not lend. Investors pay the rest. Each of these is a point, and a place the bank takes costs {}.", -self.site.record.lost));
+        let t = &self.holding.jobs.rules.trust;
+        explain(ui, format!("Your part is what you pay of the money the bank does not lend. Investors pay the rest. Each of these is a point, and a place the bank takes costs {}. Buildings for others give a point for every {}, up to {}.", -self.site.record.lost, t.points, t.most));
     }
 
     /// Begin a project on this land, and look at it.

@@ -14,6 +14,7 @@ mod screens;
 mod settings;
 mod surroundings;
 mod town;
+mod work;
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -37,6 +38,7 @@ use life_towers::city::CityData;
 use life_towers::live;
 use life_towers::site::layout;
 use life_towers::site::map::{Lot, SiteMap};
+use life_towers::site::venture::MONTH;
 use life_towers::site::{Deal, Holding, Outlook, SlumpOdds, Plan, Site, Stage, Village};
 use life_towers::{Sector, business_name};
 
@@ -79,6 +81,8 @@ pub struct Options {
     pub town: Option<String>,
     /// Look for another city by this name.
     pub find: Option<String>,
+    /// Begin with the page about work for other companies open.
+    pub work: bool,
     /// Buy this empty lot on the first day and look at it.
     pub lot: Option<String>,
     /// A picture for menus: no panels, and the light at full strength.
@@ -205,6 +209,8 @@ pub struct Real {
     /// Start the program again with these arguments.
     leave: Option<Vec<String>>,
     town: town::Town,
+    /// Buildings for other companies.
+    work: work::Work,
     /// The land around the lots, and what is still being downloaded.
     maps: surroundings::Maps,
     /// Only looking around, in a place that has no project yet.
@@ -303,7 +309,7 @@ impl Real {
         let land = site.lot.as_ref().map(|l| maps.land(&site.city, l, o.screenshot.is_some()));
         let (outlook, slump) = (village.venture.outlook(plan), village.venture.slump_odds(plan));
         let status = village.venture.news.last().map_or_else(|| projects::today(site), |n| n.1.clone());
-        Real {
+        let mut real = Real {
             site,
             asked: holding.asks(&village, site),
             known: projects::within_reach(&holding, &village),
@@ -341,10 +347,16 @@ impl Real {
             listing: false,
             dressed: false,
             town,
+            work: work::Work::at(o.work),
             maps,
             leave: None,
             tour: None,
+        };
+        if o.work {
+            real.look_for_work();
+            real.work.pick = real.work.offers.first().map(|o| work::Pick::Offer(o.city.clone(), o.month));
         }
+        real
     }
 
     /// Is what is on screen south of the equator? `home` is the land around the first site.
@@ -386,6 +398,13 @@ impl Real {
             if self.known.insert(place.clone()) {
                 notes.push(format!("You have your part for {place} now. Start on it from the list of your projects."));
             }
+        }
+        // There are always more offers, so nothing waits for the player to hear of them.
+        if self.village.world.tick % MONTH as u64 == 0
+            && let Some(text) = self.new_work()
+            && notes.is_empty() && words.is_empty() && self.village.venture.news.len() == told
+        {
+            self.status = text;
         }
         if !notes.is_empty() {
             // It goes after the rest of today's news.

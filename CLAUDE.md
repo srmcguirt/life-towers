@@ -35,6 +35,16 @@ A property-developer game on top of a simulated economy, in Rust with Bevy and e
 - Finished places count in every city. The partners' trust counts only in their own.
 - A player has time for two open places with shops. More than that waste rent, or somebody is paid to look after them (`src/site/managers.rs`). Managers pick tenants and keep promises. They never borrow, build, set prices or sell.
 
+### Work for other companies
+
+- Companies in every open city ask the player to put up a building for them, such as a clinic, a store, an office or a depot (`src/site/jobs.rs`, figures in `config/jobs.toml`). They pay for all of it and pay the player a fee in parts, and with the job goes one of three contracts: look after the building for a fee, take a share of the profit for a smaller fee, or buy the land first and let it to them.
+- The choice is more money now or a part of it for years. No contract may be the best for everybody: `cargo run --release --example jobs` compares them.
+- Extra costs and late days come out of the player's fee, up to all of it. Companies can close, before the building is finished and after. The player never runs one.
+- Offers come from the seed, the city and the month. What the player does may only take away an offer or its lot, and never change one.
+- A game in which nobody signs must play exactly as it would without such jobs.
+- Jobs share the player's time with places, and their money goes through the holding company. They bring some points for the player's record, but fewer than a place of one's own.
+- Company names are made up. Towers for other companies come once the player can build towers.
+
 ### Cities
 
 - One engine (`src/city/`) runs every city from a file in `data/cities/`. Never write a city's name or figures into the code. Places outside the US must fit too: distances are metric, and the file names its own currency and unit of land.
@@ -100,6 +110,8 @@ If you changed what investors ask for, or what a project costs the player, run `
 
 If you changed the managers, run `cargo run --release --example managers -- 96`. With four places, looking after two and hiring for the others should earn the most, then hiring for all of them, then doing it all alone. On 2026-12-25 it was $3.04M, $2.83M and $2.31M. Experienced managers earned $2.99M and broke 7 promises, where new ones broke 35.
 
+If you changed the jobs for other companies, run `cargo run --release --example jobs -- 24`. Jobs should be extra money and not a sure thing: looking after a building and sharing its profit should lose money now and then, neither should be the better one in every city, land should seldom lose but tie up a lot of cash for years, and a player who takes one job at a time should earn a little more than one who takes none. On 2026-12-26 a careful player had $1.55M after 15 years without jobs. With one at a time it was $1.85M by looking after buildings, $2.29M by sharing the profit and $1.79M by keeping the land. Taking every job brought $3.48M with paid help and $3.06M without. About 1 in 3 buildings was late, and 1 in 20 companies closed before theirs was finished.
+
 If you changed the partners, run `cargo run --release --example partners -- 192`. Keeping promises should earn a careful player a little more than promising nothing, breaking every promise should earn less than promising nothing, none should lose, and new owners should still fail now and then. On 2026-12-24 it was $2.13M, $1.90M and $1.73M, and 91% of tenants against 85% lasted a year.
 
 If you changed how cities are made (`src/live/`, `config/live.toml`, `data/countries.csv`), make a few, in the United States and elsewhere, with `cargo run --release --example find_city -- "Boise, Idaho"`. It needs the web and takes about a minute each. Then run `examples/lots` on them: a typical lot should pay about as much as in the six cities. On 2026-12-25 nobody lost a project on 362 lots in seven such cities. Shops on a typical lot paid $0.2M to $1.8M, and homes from nothing to $0.14M. In Leland and Auckland it was $0.55M to $0.85M, and -$0.03M to $0.13M.
@@ -112,7 +124,7 @@ If you changed anything on screen, take a picture and look at it:
 cargo run --release -- --until loan --seed 5 --screenshot target/loan.png
 ```
 
-`--small` begins on the empty lot. `--map FOLDER` looks around in another place from `assets/sites/`. `--city` opens the city map, `--in CITY` does so for another city, also for a town by its name, and `--lot ID` buys an empty lot from the list and looks at it. Together they pick the lot on the map without buying it. `--find TOWN` opens the page for finding a city. `--until` also takes `building`, `open`, `settled` (ready to build more) and `trouble`. `--menu SCREEN` opens `title`, `place`, `company`, `plan`, `saved`, `settings`, `sources` or `paused`. `--art` leaves out the panels and turns the light up, for menu art. `--open TAB`, `--color rent` and `--place` open parts of the dock. Pictures need a graphics card or a software renderer, so they may not work on a cloud machine. If you could not look, say so.
+`--small` begins on the empty lot. `--map FOLDER` looks around in another place from `assets/sites/`. `--city` opens the city map, `--in CITY` does so for another city, also for a town by its name, and `--lot ID` buys an empty lot from the list and looks at it. Together they pick the lot on the map without buying it. `--find TOWN` opens the page for finding a city. `--jobs` opens the page for work for other companies, with an offer if there is one. `--until` also takes `building`, `open`, `settled` (ready to build more) and `trouble`. `--menu SCREEN` opens `title`, `place`, `company`, `plan`, `saved`, `settings`, `sources` or `paused`. `--art` leaves out the panels and turns the light up, for menu art. `--open TAB`, `--color rent` and `--place` open parts of the dock. Pictures need a graphics card or a software renderer, so they may not work on a cloud machine. If you could not look, say so.
 
 ## Words on screen
 

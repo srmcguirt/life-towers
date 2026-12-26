@@ -29,13 +29,14 @@ use serde::de::{DeserializeOwned, Error};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
+use super::jobs::Rules;
 use super::{Holding, Plan, Site, Village};
 use crate::city::{City, CityData};
 use crate::config::SimConfig;
 use crate::world::Money;
 
 /// Goes up with everything new that is saved. A game with a higher number comes from a newer version.
-pub const FORMAT: u32 = 2;
+pub const FORMAT: u32 = 3;
 
 /// What the list of saved games says about one.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -171,6 +172,12 @@ pub(super) fn site<'a, D: Deserializer<'a>>(d: D) -> Result<&'static Site, D::Er
 /// The settings of the economy around a project.
 pub(crate) fn config<'a, D: Deserializer<'a>>(d: D) -> Result<SimConfig, D::Error> {
     onto(&SimConfig::default(), Value::deserialize(d)?).map_err(D::Error::custom)
+}
+
+/// What building for other companies pays, as it was when the game began.
+pub(super) fn rules<'a, D: Deserializer<'a>>(d: D) -> Result<&'static Rules, D::Error> {
+    static KEPT: Kept<Rules> = Mutex::new(Vec::new());
+    once(&KEPT, Value::deserialize(d)?, |saved| onto(Rules::usual(), saved).map_err(|e| e.to_string())).map_err(D::Error::custom)
 }
 
 /// Every city, with the figures it had when the game began.

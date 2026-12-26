@@ -8,6 +8,7 @@
 //! * [`managers`] - people who look after a place for the player, for a share of its rent
 //! * [`village`] - the project joined to the simulation, whose businesses rent its shops
 //! * [`holding`] - the player's company, which can own several projects at once
+//! * [`jobs`] - buildings that the player puts up for other companies, for a fee and a contract
 //! * [`record`] - what the player has built before, and what investors ask of them for it
 //! * [`layout`] - where the buildings, roads, parking and sidewalks of a plan go on the plot
 //! * [`lots`] - any empty lot of a city as a place to build
@@ -19,6 +20,7 @@
 
 pub mod around;
 pub mod holding;
+pub mod jobs;
 pub mod layout;
 pub mod lots;
 pub mod managers;
@@ -33,6 +35,7 @@ pub mod venture;
 pub mod village;
 
 pub use holding::Holding;
+pub use jobs::{Contract, Job, JobOdds, Jobs, Offer};
 pub use layout::Layout;
 pub use owners::Deal;
 pub use partners::Who;

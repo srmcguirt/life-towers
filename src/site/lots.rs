@@ -34,7 +34,7 @@ table!(Rules { like: String, seller: String, credit: String, note: String, size:
 
 /// Square metres in an acre, and square feet in a square metre.
 const ACRE: f64 = 4046.86;
-const FEET: f64 = 10.7639;
+pub(super) const FEET: f64 = 10.7639;
 /// Fineness with which a lot is measured, and how far from its street it is looked at.
 const CELL: f32 = 2.0;
 const REACH: [f32; 2] = [150.0, 220.0];
@@ -475,6 +475,26 @@ pub fn fits(city: &str, lot: &city::Lot) -> bool {
     like.is_some_and(|(r, s)| Ground::find(r, s, lot).is_ok())
 }
 
+/// What a building earns at one place in a city, and what it takes to put it there.
+pub(super) struct Spot {
+    /// The site that the city's figures are from.
+    pub like: &'static Site,
+    /// Rent there next to that site.
+    pub rents: f64,
+    /// Dollars for the land under each square foot of a shop.
+    pub land: f64,
+    /// Driveways, water, power and drains, at least.
+    pub works: f64,
+}
+
+/// How a place in a city compares, at the prices the game began with. There is no answer without prices for the city.
+pub(super) fn spot(slug: &str, city: &City, at: [f64; 2]) -> Option<Spot> {
+    let rules = rules(slug)?;
+    let like = Site::moved(&rules.like, slug)?;
+    let rents = next_to(city.trade(at), city.trade(city.data.local(like.at)), rules.place.rent, rules.place.rents);
+    Some(Spot { like, rents, land: rules.land.shops * rents, works: rules.work.least })
+}
+
 impl Site {
     /// The project that an empty lot has room for, at the prices the game began with.
     pub fn on_lot(slug: &str, city: &City, lot: &city::Lot) -> Result<Site, No> {
@@ -482,12 +502,12 @@ impl Site {
             return Err(No::Taken);
         }
         let rules = rules(slug).ok_or(No::Prices)?;
-        let named = |id: &str| Site::moved(id, slug).ok_or(No::Prices);
-        let (like, seller) = (named(&rules.like)?, named(&rules.seller)?);
+        let seller = Site::moved(&rules.seller, slug).ok_or(No::Prices)?;
+        let like = Site::moved(&rules.like, slug).ok_or(No::Prices)?;
         let (ground, street) = Ground::find(rules, like, lot)?;
         // How good a place it is for shops and for homes, next to the site the figures are from.
         let home = city.data.local(like.at);
-        let rents = next_to(city.trade(lot.at), city.trade(home), rules.place.rent, rules.place.rents);
+        let Spot { rents, .. } = spot(slug, city, lot.at).ok_or(No::Prices)?;
         let income = |at| city.data.zones[city.data.zone_at(at)].income;
         let prices = rules.place.homes(income(lot.at), income(home));
 
