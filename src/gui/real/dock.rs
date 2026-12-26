@@ -354,6 +354,9 @@ impl Real {
             return;
         }
         self.keys(&ctx);
+        if let Some(news) = self.town.news(&ctx, &mut self.holding, &self.village) {
+            self.status = news;
+        }
         if self.status != self.said.0 {
             let until = ctx.input(|i| i.time) + 9.0;
             self.said = (self.status.clone(), until);

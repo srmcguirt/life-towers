@@ -10,6 +10,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use bevy_egui::egui;
+use life_towers::live;
 use life_towers::site::around;
 use life_towers::site::saved::{self, Card, Game};
 use life_towers::site::venture::Account;
@@ -27,6 +28,15 @@ const PAUSES: [Duration; 2] = [Duration::from_secs(10), Duration::from_secs(1)];
 
 /// The land around a lot, to be kept with the game: city, lot and map.
 pub type Around = (String, String, Arc<Land>);
+
+/// A game on its way to the disk, and what lies beside it.
+struct Packed {
+    folder: PathBuf,
+    text: Vec<u8>,
+    lands: Vec<Around>,
+    /// The cities in it that did not come with the program.
+    cities: Vec<&'static str>,
+}
 
 /// A game on the list.
 pub struct Entry {
@@ -69,9 +79,12 @@ fn replace(part: &Path, file: &Path) -> std::io::Result<()> {
 
 /// Everything goes under another name first, so that a game is never half written. A game that could
 /// not be opened again does not take the place of one that can.
-fn put_away(folder: &Path, text: &[u8], lands: &[Around]) -> Result<(), String> {
+fn put_away(Packed { folder, text, lands, cities }: &Packed) -> Result<(), String> {
     let put = |zipped: &[u8]| -> std::io::Result<()> {
         fs::create_dir_all(folder)?;
+        for city in cities {
+            live::copy(city, folder)?;
+        }
         for (city, lot, land) in lands {
             around::copy(folder, city, lot, &land.map)?;
         }
@@ -150,9 +163,9 @@ impl Saves {
         self.list().iter().find_map(|e| Some((e.id.clone(), e.card.as_ref().ok()?.clone())))
     }
 
-    fn read(&self, id: &str) -> Result<Game, String> {
-        let home = self.home.as_ref().ok_or("There are no saved games here.")?;
-        saved::read(File::open(home.join(id).join(FILE)).map_err(|e| e.to_string())?)
+    fn read(&self, folder: &Path) -> Result<Game, String> {
+        live::look_in(folder);
+        saved::read(File::open(folder.join(FILE)).map_err(|e| e.to_string())?)
     }
 }
 
@@ -182,7 +195,7 @@ fn card(company: &str, holding: &Holding, here: &Village) -> Card {
 
 impl Real {
     /// The game as text, if it has changed since it was last written.
-    fn pack(&mut self) -> Option<(PathBuf, Vec<u8>, Vec<Around>)> {
+    fn pack(&mut self) -> Option<Packed> {
         self.saves.news = false;
         self.saves.last = Some(Instant::now());
         let text = saved::write(&card(&self.settings.company, &self.holding, &self.village), self.plan, &self.holding, &self.village);
@@ -202,7 +215,8 @@ impl Real {
             }
             n.to_string()
         });
-        Some((home.join(id), text, lands))
+        let cities = live::all().into_iter().map(|c| c.0).filter(|c| self.holding.city_named(c).is_some()).collect();
+        Some(Packed { folder: home.join(id), text, lands, cities })
     }
 
     fn can_save(&self) -> bool {
@@ -224,8 +238,8 @@ impl Real {
         if !self.saves.news || self.saves.work.is_some() || self.saves.last.is_some_and(|t| t.elapsed() < pause) {
             return;
         }
-        if let Some((folder, text, lands)) = self.pack() {
-            self.saves.work = Some(std::thread::spawn(move || put_away(&folder, &text, &lands)));
+        if let Some(game) = self.pack() {
+            self.saves.work = Some(std::thread::spawn(move || put_away(&game)));
         }
     }
 
@@ -235,9 +249,8 @@ impl Real {
             return false;
         }
         self.saves.wait();
-        if let Some((folder, text, lands)) = self.pack() {
-            let how = put_away(&folder, &text, &lands);
-            self.saves.done(how);
+        if let Some(game) = self.pack() {
+            self.saves.done(put_away(&game));
         }
         self.saves.safe()
     }
@@ -245,9 +258,12 @@ impl Real {
     /// Go on with a saved game.
     pub fn open_game(&mut self, id: &str) -> Result<(), String> {
         self.save_now();
-        let Game { draft, holding, here } = self.saves.read(id)?;
+        let folder = self.saves.home.as_ref().ok_or("There are no saved games here.")?.join(id);
+        let Game { draft, holding, here } = self.saves.read(&folder)?;
         let company = self.saves.list().iter().find(|e| e.id == id).and_then(|e| Some(e.card.as_ref().ok()?.company.clone()));
         self.start_from(Real::new(Options { seed: Some(holding.seed()), ..Default::default() }));
+        // Its own cities stay as they were, whatever has been found since.
+        live::look_in(&folder);
         (self.holding, self.village) = (holding, here);
         self.settings.company = company.unwrap_or_default();
         self.settings.save();
@@ -286,7 +302,7 @@ mod tests {
     use bevy::window::WindowCloseRequested;
     use egui_kittest::Harness;
     use egui_kittest::kittest::Queryable;
-    use life_towers::city::LotUse;
+    use life_towers::city::{CityData, LotUse};
     use life_towers::site::Plan;
 
     /// A folder for one test, gone when the test is over.
@@ -417,7 +433,7 @@ mod tests {
         }
         assert!(app.should_exit().is_some());
         let real = app.world().resource::<Real>();
-        let kept = real.saves.read(real.saves.id.as_ref().expect("it was saved")).unwrap();
+        let kept = real.saves.read(&real.saves.folder().expect("it was saved")).unwrap();
         assert_eq!(kept.here.world.tick, real.village.world.tick);
     }
 
@@ -435,10 +451,58 @@ mod tests {
                 fs::remove_dir(taken).unwrap();
             }
         });
-        put_away(&folder.0, &whole(&real), &[]).unwrap();
+        put_away(&Packed { folder: folder.0.clone(), text: whole(&real), lands: Vec::new(), cities: Vec::new() }).unwrap();
         other.join().unwrap();
         assert!(taken.is_file());
         assert_eq!(folder.count(), 1, "nothing is left over");
+    }
+
+    /// A saved game can be taken to another computer, where nobody has found its city.
+    #[test]
+    fn a_city_that_was_found_goes_along_with_the_game() {
+        let (home, folder, slug) = (Folder::new("cities"), Folder::new("with-city"), "oakfield-saved");
+        fs::create_dir_all(home.0.join(slug)).unwrap();
+        for file in ["about.json", "city.json", "prices.toml", "lots.csv"] {
+            fs::copy(Path::new("tests/found/oakfield-xx").join(file), home.0.join(slug).join(file)).unwrap();
+        }
+        live::look_in(&home.0);
+        let mut h = folder.game(Options { seed: Some(5), ..Default::default() });
+        let real = h.state_mut();
+        let data = CityData::named(slug).unwrap();
+        real.holding.open(&real.village, slug, || data.lots(&home.0.join(slug).join("lots.csv")).unwrap());
+        let lot = real.holding.city_named(slug).unwrap().lots[0].clone();
+        let site = real.holding.on_lot_in(slug, &real.village, &lot).unwrap();
+        let rent = site.shops.rent;
+        real.buy(site);
+        assert!(real.save_now());
+        let before = whole(real);
+        drop(h);
+        let id = fs::read_dir(&folder.0).unwrap().next().unwrap().unwrap().path();
+        assert!(id.join(slug).join("about.json").exists());
+
+        // The town has been found again, and shops are dearer there now.
+        let prices = home.0.join(slug).join("prices.toml");
+        fs::write(&prices, fs::read_to_string(&prices).unwrap().replace("rent = 24.5", "rent = 60.0")).unwrap();
+        let about = home.0.join(slug).join("about.json");
+        fs::write(&about, fs::read_to_string(&about).unwrap().replace("2026-12-25", "2031-01-01")).unwrap();
+        live::look_in(&home.0);
+        let mut h = folder.title();
+        press(&mut h, "Continue");
+        let real = h.state_mut();
+        assert!(whole(real) == before);
+        assert_eq!((real.site.city.as_str(), live::named(slug).unwrap().about.made.as_str()), (slug, "2026-12-25"));
+        // Another lot there still costs what it did.
+        let lots = &real.holding.city_named(slug).unwrap().lots;
+        let next = lots.iter().find(|l| l.taken.is_none() && l.used_for == lot.used_for && l.zone == lot.zone).or(lots.iter().find(|l| l.taken.is_none() && l.used_for == lot.used_for)).unwrap();
+        let there = real.holding.on_lot_in(slug, &real.village, next).unwrap().shops.rent;
+        assert!((there / rent - 1.0).abs() < 0.4, "{there} next to {rent}");
+        // Whoever deletes the game while playing it, or the city, still has both when it is saved again.
+        fs::remove_dir_all(&id).unwrap();
+        fs::remove_dir_all(home.0.join(slug)).unwrap();
+        real.step_once();
+        assert!(real.save_now());
+        let again = fs::read_dir(&folder.0).unwrap().next().unwrap().unwrap().path();
+        assert!(again.join(slug).join("about.json").exists());
     }
 
     #[test]

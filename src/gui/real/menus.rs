@@ -638,7 +638,7 @@ impl Real {
             s.text(px - 174.0, py + 82.0, Align2::LEFT_CENTER, "Chesapeake, Virginia", s.body(18.0), DARK);
         }
         let low = s.h - EDGE;
-        s.text(EDGE + 24.0, low - 74.0, Align2::LEFT_CENTER, &format!("Once you begin, you can also build in {} other cities. Look at the city map.", life_towers::city::CityData::all().len() - 1), s.body(19.0), Color32::WHITE);
+        s.text(EDGE + 24.0, low - 74.0, Align2::LEFT_CENTER, "Once you begin, the city map leads to any town in the world.", s.body(19.0), Color32::WHITE);
         s.text(EDGE + 24.0, low - 24.0, Align2::LEFT_CENTER, "Maps and scenes: OpenStreetMap contributors, U.S. Geological Survey, City of Chesapeake, U.S. Census Bureau", s.body(13.0), Color32::WHITE);
         let tour = s.rect(EDGE + w - 344.0, low - 100.0, 320.0, 52.0);
         if s.button(tour, "Look around New Lynn, Auckland", 21.0, Fill::Plain(PANEL)) && self.certain("tour") {
@@ -1147,14 +1147,24 @@ mod tests {
 
     #[test]
     fn every_screen_fits_the_smallest_and_a_very_wide_window() {
+        let mut hidden = Vec::new();
         for size in [[1100.0, 640.0], [2560.0, 1080.0], [1200.0, 1000.0]] {
             for open in [Page::Title, Page::Place, Page::Company, Page::Plan, Page::Saved, Page::Settings, Page::Paused] {
                 let h = window(Options { seed: Some(5), page: Some(open), ..Default::default() }, size);
                 let all = Rect::from_min_size(Pos2::ZERO, size.into()).expand(1.0);
                 for node in h.get_all_by(|n| matches!(n.role(), egui::accesskit::Role::Button | egui::accesskit::Role::RadioButton)) {
-                    assert!(all.contains_rect(node.rect()), "{open:?} at {size:?}: {:?}", node.rect());
+                    let button = node.rect();
+                    assert!(all.contains_rect(button), "{open:?} at {size:?}: {button:?}");
+                    for shape in &h.output().shapes {
+                        let Shape::Text(t) = &shape.shape else { continue };
+                        let text = t.visual_bounding_rect().intersect(shape.clip_rect);
+                        if !t.galley.text().is_empty() && button.shrink(2.0).intersects(text) && !button.expand(1.0).contains_rect(text) {
+                            hidden.push(format!("{open:?} at {size:?}: {:?} runs under a button", t.galley.text()));
+                        }
+                    }
                 }
             }
         }
+        assert!(hidden.is_empty(), "{hidden:#?}");
     }
 }

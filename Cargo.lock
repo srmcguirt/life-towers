@@ -4070,6 +4070,7 @@ dependencies = [
  "rayon",
  "serde",
  "serde_json",
+ "tiff",
  "toml",
  "ureq",
 ]

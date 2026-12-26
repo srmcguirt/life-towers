@@ -6,7 +6,7 @@
 //! It is a layout for a game, not an engineer's site plan.
 
 use std::collections::BTreeMap;
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
 
 use serde::{Deserialize, Serialize};
 
@@ -14,6 +14,7 @@ use super::layout::{ALLEY, BESIDE, HOME, Layout, ROAD, STALL, WALK, along};
 use super::map::{Lot, Point, inside};
 use super::plan::{Plan, Site, lay_over};
 use crate::city::{self, City, LotUse};
+use crate::live;
 
 macro_rules! table {
     ($name:ident { $($field:ident: $t:ty),* $(,)? }) => {
@@ -102,20 +103,75 @@ pub struct Ground {
     fit: Fit,
 }
 
+/// The rules by city as they are written down, those in `usual` too.
+fn written() -> &'static BTreeMap<String, toml::Table> {
+    static ALL: OnceLock<BTreeMap<String, toml::Table>> = OnceLock::new();
+    ALL.get_or_init(|| toml::from_str(include_str!("../../config/lots.toml")).expect("config/lots.toml is valid"))
+}
+
+impl Rules {
+    /// What a city does not say for itself is as in `usual`.
+    fn whole(own: toml::Table) -> Result<Rules, String> {
+        let mut rules = written()["usual"].clone();
+        lay_over(&mut rules, own);
+        rules.try_into().map_err(|e: toml::de::Error| e.to_string())
+    }
+}
+
 fn rules(city: &str) -> Option<&'static Rules> {
-    static ALL: OnceLock<BTreeMap<String, Rules>> = OnceLock::new();
-    ALL.get_or_init(|| {
-        // What a city does not say for itself is as in `usual`.
-        let mut all: BTreeMap<String, toml::Table> = toml::from_str(include_str!("../../config/lots.toml")).expect("config/lots.toml is valid");
-        let usual = all.remove("usual").expect("config/lots.toml has usual rules");
-        let whole = |own| {
-            let mut rules = usual.clone();
-            lay_over(&mut rules, own);
-            rules.try_into().expect("config/lots.toml is valid")
-        };
-        all.into_iter().map(|(city, own)| (city, whole(own))).collect()
-    })
-    .get(city)
+    static ALL: Mutex<BTreeMap<String, &Rules>> = Mutex::new(BTreeMap::new());
+    // A saved game can bring its own city that was found, so the name does not tell those apart.
+    let (key, own) = match written().get(city).filter(|_| city != "usual") {
+        Some(own) => (city.to_owned(), own),
+        None => live::named(city).map(|found| (format!("{found:p}"), &found.lots))?,
+    };
+    Some(ALL.lock().unwrap().entry(key).or_insert_with(|| Box::leak(Box::new(Rules::whole(own.clone()).expect("they were tried when the city was opened")))))
+}
+
+/// How good one place is next to another, to some power and within limits.
+fn next_to(here: f64, there: f64, power: f64, [low, high]: [f64; 2]) -> f64 {
+    (here / there.max(1e-9)).powf(power).clamp(low, high)
+}
+
+impl Place {
+    /// What homes sell for in one neighborhood next to another, by what people earn in each.
+    fn homes(&self, here: f64, there: f64) -> f64 {
+        next_to(here, there, self.income, self.prices)
+    }
+}
+
+/// The rules for a city that has none of its own.
+fn usual() -> &'static Rules {
+    static ALL: OnceLock<Rules> = OnceLock::new();
+    ALL.get_or_init(|| Rules::whole([("credit".to_owned(), "".into())].into_iter().collect()).expect("config/lots.toml is valid"))
+}
+
+/// What homes sell for in one neighborhood next to another, by the usual rules.
+pub(crate) fn homes(here: f64, there: f64) -> f64 {
+    usual().place.homes(here, there)
+}
+
+/// By the usual rules, what the ground costs on top of the land, for each acre, at least, and with a patio. Then how
+/// many homes go on an acre.
+pub(crate) fn ground() -> ([f64; 3], f64) {
+    let Rules { work, homes, .. } = usual();
+    ([work.per_acre, work.least, work.patio], homes.per_hectare * ACRE / 1e4)
+}
+
+/// Can lots in a city that was made from live data be built on with its prices and rules?
+pub(crate) fn check(found: &live::Found) -> Result<(), String> {
+    let rules = Rules::whole(found.lots.clone())?;
+    for id in [&rules.like, &rules.seller] {
+        Site::all().into_iter().find(|s| s.id == *id).ok_or("its lots are like no other")?.moved_to(found)?;
+    }
+    Ok(())
+}
+
+/// Is there room for anything on a lot, by the usual rules?
+pub(crate) fn room(lot: &city::Lot) -> bool {
+    static LIKE: OnceLock<&'static Site> = OnceLock::new();
+    let like = LIKE.get_or_init(|| Site::all().into_iter().find(|s| s.id == usual().like).expect("the site is in config/sites"));
+    Ground::find(usual(), like, lot).is_ok()
 }
 
 impl Rules {
@@ -431,10 +487,9 @@ impl Site {
         let (ground, street) = Ground::find(rules, like, lot)?;
         // How good a place it is for shops and for homes, next to the site the figures are from.
         let home = city.data.local(like.at);
-        let next_to = |here: f64, there: f64, power: f64, [low, high]: [f64; 2]| (here / there.max(1e-9)).powf(power).clamp(low, high);
         let rents = next_to(city.trade(lot.at), city.trade(home), rules.place.rent, rules.place.rents);
         let income = |at| city.data.zones[city.data.zone_at(at)].income;
-        let prices = next_to(income(lot.at), income(home), rules.place.income, rules.place.prices);
+        let prices = rules.place.homes(income(lot.at), income(home));
 
         let mut s = seller.clone();
         s.townhomes = like.townhomes.clone();
@@ -447,7 +502,7 @@ impl Site {
         s.site.park = rules.work.patio;
         s.site.streets = (ground.set_back * ROAD) as f64 * FEET;
         let spare = rules.land.spare * (acres - ground.used()).max(0.0);
-        let street = if street.is_empty() { "a street without a name".to_owned() } else { street };
+        let street = if street.is_empty() { format!("Lot {}", lot.id) } else { street };
         s.address = format!("{street}, {}", city.data.name);
         match ground.fit {
             Fit::Shops { aisles, abreast, long, deep } => {

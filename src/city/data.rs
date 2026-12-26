@@ -213,14 +213,14 @@ impl CityData {
         self.middle[0] < 0.0
     }
 
-    /// A city that comes with the game.
+    /// A city that comes with the game, or one that was made from live data.
     pub fn named(slug: &str) -> Option<&'static CityData> {
         static OPEN: Mutex<Vec<(&str, &CityData)>> = Mutex::new(Vec::new());
+        let Some((name, text)) = BUILT_IN.iter().find(|c| c.0 == slug) else { return crate::live::named(slug).map(|f| &f.data) };
         let mut open = OPEN.lock().unwrap();
         if let Some(c) = open.iter().find(|c| c.0 == slug) {
             return Some(c.1);
         }
-        let (name, text) = BUILT_IN.iter().find(|c| c.0 == slug)?;
         let city: &'static CityData = Box::leak(Box::new(CityData::read(text).expect("the city files are valid")));
         open.push((name, city));
         Some(city)
@@ -278,7 +278,7 @@ impl CityData {
         text.lines().skip(1).map(|line| self.lot(line).ok_or_else(|| format!("{}: cannot read \"{}\". The list may be from an older version; the README says how to make a new one.", file.display(), line.chars().take(60).collect::<String>()))).collect()
     }
 
-    fn lot(&self, line: &str) -> Option<Lot> {
+    pub(crate) fn lot(&self, line: &str) -> Option<Lot> {
         let cell: Vec<&str> = line.trim().split(',').collect();
         let &[id, used_for, hectares, x, y, ring, streets] = &cell[..] else { return None };
         let used_for = match used_for {

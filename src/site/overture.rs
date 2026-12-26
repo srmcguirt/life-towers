@@ -4,8 +4,8 @@
 //!
 //! No key is needed, and nothing is sent but which parts of which files are wanted.
 
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
 use bytes::{Buf, Bytes};
 use parquet::column::reader::{ColumnReader, ColumnReaderImpl};
@@ -14,6 +14,9 @@ use parquet::errors::ParquetError;
 use parquet::file::metadata::RowGroupMetaData;
 use parquet::file::reader::{ChunkReader, FileReader, Length, RowGroupReader, SerializedFileReader};
 use parquet::file::statistics::Statistics;
+
+use crate::live::names::readable;
+use crate::live::web::{self, get, json};
 
 const CATALOG: &str = "https://stac.overturemaps.org";
 /// Bytes at the end of a file that usually hold its table of contents.
@@ -36,6 +39,7 @@ pub struct Feature {
     pub shape: Shape,
     pub group: String,
     pub class: String,
+    /// In letters that the game can show. Where people write in others, it is the English name if there is one.
     pub name: Option<String>,
     pub height: Option<f64>,
     pub floors: Option<f64>,
@@ -57,37 +61,6 @@ pub struct Raw {
     pub places: Vec<Feature>,
 }
 
-fn agent() -> ureq::Agent {
-    let tls = ureq::tls::TlsConfig::builder().root_certs(ureq::tls::RootCerts::PlatformVerifier).build();
-    ureq::Agent::config_builder().tls_config(tls).user_agent("life-towers-game/0.1").timeout_connect(Some(Duration::from_secs(10))).timeout_global(Some(Duration::from_secs(60))).build().into()
-}
-
-fn get(web: &ureq::Agent, url: &str, part: Option<(u64, u64)>) -> Result<Bytes, String> {
-    let mut last = String::new();
-    for wait in [0, 1, 3] {
-        std::thread::sleep(Duration::from_secs(wait));
-        let mut ask = web.get(url);
-        if let Some((from, to)) = part {
-            ask = ask.header("Range", format!("bytes={from}-{}", to - 1));
-        }
-        match ask.call() {
-            // Without this a server that ignores the question would send a gigabyte.
-            Ok(r) if part.is_some() && r.status() != 206 => return Err(format!("{url}: cannot be read in parts")),
-            Ok(mut r) => match r.body_mut().with_config().limit(200 << 20).read_to_vec() {
-                Ok(all) => return Ok(all.into()),
-                Err(e) => last = e.to_string(),
-            },
-            Err(ureq::Error::StatusCode(code)) if code < 500 => return Err(format!("{url}: {code}")),
-            Err(e) => last = e.to_string(),
-        }
-    }
-    Err(format!("{url}: {last}"))
-}
-
-fn json(web: &ureq::Agent, url: &str) -> Result<serde_json::Value, String> {
-    serde_json::from_slice(&get(web, url, None)?).map_err(|e| format!("{url}: {e}"))
-}
-
 /// A file on the web, of which some parts are here.
 #[derive(Clone)]
 struct Remote {
@@ -104,6 +77,12 @@ impl Remote {
         Ok(r)
     }
 
+    /// The same file with nothing but its end, as it was when it was opened.
+    fn again(&self) -> Remote {
+        let end = self.here.lock().unwrap()[0].clone();
+        Remote { here: Arc::new(Mutex::new(vec![end])), ..self.clone() }
+    }
+
     fn bring(&self, from: u64, to: u64) -> Result<(), String> {
         let part = get(&self.web, &self.url, Some((from, to)))?;
         self.here.lock().unwrap().push((from, part));
@@ -112,7 +91,9 @@ impl Remote {
 
     /// Everything that is here from a place on, for at least so many bytes.
     fn from(&self, start: u64, least: usize) -> parquet::errors::Result<Bytes> {
-        let found = |r: &Remote| r.here.lock().unwrap().iter().find(|(at, b)| *at <= start && start + least as u64 <= at + b.len() as u64).map(|(at, b)| b.slice((start - at) as usize..));
+        // The part that goes on the longest: a reader takes more than it asks for, and parts overlap.
+        let end = |(at, b): &(u64, Bytes)| at + b.len() as u64;
+        let found = |r: &Remote| r.here.lock().unwrap().iter().filter(|p| p.0 <= start && start + least as u64 <= end(p)).max_by_key(|p| end(p)).map(|(at, b)| b.slice((start - at) as usize..));
         if let Some(b) = found(self) {
             return Ok(b);
         }
@@ -189,6 +170,32 @@ fn read(file: &Remote, rows: &dyn RowGroupReader, name: &str) -> Result<Option<C
     got.map(Some).map_err(|e| format!("{name}: {e}"))
 }
 
+/// Every text of a column that holds a list in each row, and the row it is in, with a gap where one is missing.
+fn lists(file: &Remote, rows: &dyn RowGroupReader, name: &str) -> Result<Vec<(usize, Option<ByteArray>)>, String> {
+    let Some(i) = position(rows.metadata(), name) else { return Ok(Vec::new()) };
+    let part = rows.metadata().column(i);
+    let (start, long) = part.byte_range();
+    file.from(start, long as usize).map_err(|e| e.to_string())?;
+    let ColumnReader::ByteArrayColumnReader(mut c) = rows.get_column_reader(i).map_err(|e| e.to_string())? else { return Err(format!("{name}: not a text")) };
+    let (mut values, mut deep, mut again) = (Vec::new(), Vec::new(), Vec::new());
+    while c.read_records(rows.metadata().num_rows() as usize, Some(&mut deep), Some(&mut again), &mut values).map_err(|e| format!("{name}: {e}"))?.0 > 0 {}
+    let (deepest, mut values, mut row) = (part.column_descr().max_def_level(), values.into_iter(), 0);
+    Ok(deep.into_iter().zip(again).enumerate().map(|(k, (deep, again))| {
+        // A zero says that the next row begins.
+        row += (again == 0 && k > 0) as usize;
+        (row, if deep == deepest { values.next() } else { None })
+    }).collect())
+}
+
+/// What things are called in English, by row.
+fn english(file: &Remote, rows: &dyn RowGroupReader) -> Result<HashMap<usize, String>, String> {
+    let [languages, names] = ["key", "value"].map(|part| lists(file, rows, &format!("names.common.key_value.{part}")));
+    Ok(languages?.into_iter().zip(names?).filter_map(|((row, language), (_, name))| {
+        let name = String::from_utf8_lossy(name?.data()).into_owned();
+        (language?.data() == b"en" && readable(&name)).then_some((row, name))
+    }).collect())
+}
+
 /// Could a group of rows hold anything within the bounds?
 fn near(group: &RowGroupMetaData, b: Bounds) -> bool {
     let limits = |name: &str| {
@@ -204,51 +211,117 @@ fn near(group: &RowGroupMetaData, b: Bounds) -> bool {
     under("bbox.xmin", b[2]) && over("bbox.xmax", b[0]) && under("bbox.ymin", b[3]) && over("bbox.ymax", b[1])
 }
 
-/// Everything of one kind that touches the bounds.
-fn layer(web: &ureq::Agent, release: &str, kind: &str, b: Bounds) -> Result<Vec<Feature>, String> {
-    let home = format!("{CATALOG}/{release}/{kind}");
-    let list = json(web, &format!("{home}/collection.json"))?;
-    let boxes = list["extent"]["spatial"]["bbox"].as_array().ok_or("the catalog has changed")?;
-    let mut out = Vec::new();
-    // The first box is the whole world, and the others are the files in order.
-    for (k, area) in boxes.iter().skip(1).enumerate() {
-        let side = |i: usize| area[i].as_f64().unwrap_or(f64::NAN);
-        if side(0) > b[2] || side(2) < b[0] || side(1) > b[3] || side(3) < b[1] {
-            continue;
-        }
-        let item = json(web, &format!("{home}/{k:05}/{k:05}.json"))?;
-        let aws = &item["assets"]["aws"];
-        let url = aws["href"].as_str().ok_or("the catalog has changed")?;
-        let size = match aws["file:size"].as_u64() {
-            Some(n) => n,
-            None => web.head(url).call().map_err(|e| e.to_string())?.headers().get("content-length").and_then(|v| v.to_str().ok()?.parse().ok()).ok_or("a file without a size")?,
-        };
-        let file = Remote::open(web, url, size)?;
-        let table = SerializedFileReader::new(file.clone()).map_err(|e| e.to_string())?;
-        for g in 0..table.num_row_groups() {
-            if near(table.metadata().row_group(g), b) {
-                rows(&file, &*table.get_row_group(g).map_err(|e| e.to_string())?, b, &mut out)?;
-            }
-        }
-    }
-    Ok(out)
+/// One layer of the map, and how much of it to read.
+#[derive(Clone, Copy)]
+pub struct Layer<'a> {
+    /// Such as "buildings/building".
+    pub kind: &'a str,
+    /// The column that says what a thing is, where it has no `class`.
+    pub class: &'a str,
+    pub names: bool,
+    /// Without shapes everything is the smallest upright rectangle around it, and comes much faster.
+    pub shapes: bool,
 }
 
-fn rows(file: &Remote, group: &dyn RowGroupReader, b: Bounds, out: &mut Vec<Feature>) -> Result<(), String> {
-    let get = |name: &str| read(file, group, name);
+impl<'a> Layer<'a> {
+    pub fn whole(kind: &'a str) -> Layer<'a> {
+        Layer { kind, class: "taxonomy.primary", names: true, shapes: true }
+    }
+}
+
+/// The newest map of the world. Its files are opened once, and then read in parts.
+pub struct Atlas {
+    web: ureq::Agent,
+    /// Date of the map, such as "2026-12-16.0".
+    pub release: String,
+    lists: Mutex<HashMap<String, Arc<Vec<Bounds>>>>,
+    files: Mutex<HashMap<String, Remote>>,
+}
+
+impl Atlas {
+    pub fn newest() -> Result<Atlas, String> {
+        let web = web::agent();
+        let release = json(&web, &format!("{CATALOG}/catalog.json"))?["latest"].as_str().ok_or("the catalog has changed")?.to_owned();
+        // It becomes part of an address, so it had better be a date.
+        if !release.chars().all(|c| c.is_ascii_digit() || matches!(c, '-' | '.')) {
+            return Err("the catalog has changed".into());
+        }
+        Ok(Atlas { web, release, lists: Default::default(), files: Default::default() })
+    }
+
+    /// Where on earth the files of a layer are, in order.
+    fn list(&self, home: &str) -> Result<Arc<Vec<Bounds>>, String> {
+        if let Some(l) = self.lists.lock().unwrap().get(home) {
+            return Ok(l.clone());
+        }
+        let list = json(&self.web, &format!("{home}/collection.json"))?;
+        let boxes = list["extent"]["spatial"]["bbox"].as_array().ok_or("the catalog has changed")?;
+        // The first box is the whole world.
+        let all = Arc::new(boxes.iter().skip(1).map(|area| std::array::from_fn(|i| area[i].as_f64().unwrap_or(f64::NAN))).collect::<Vec<Bounds>>());
+        self.lists.lock().unwrap().insert(home.to_owned(), all.clone());
+        Ok(all)
+    }
+
+    fn file(&self, home: &str, k: usize) -> Result<Remote, String> {
+        let name = format!("{home}/{k:05}/{k:05}.json");
+        if let Some(f) = self.files.lock().unwrap().get(&name) {
+            return Ok(f.again());
+        }
+        let item = json(&self.web, &name)?;
+        let aws = &item["assets"]["aws"];
+        let url = aws["href"].as_str().ok_or("the catalog has changed")?;
+        let size = aws["file:size"].as_u64().map_or_else(|| web::size(&self.web, url), Ok)?;
+        let file = Remote::open(&self.web, url, size)?;
+        self.files.lock().unwrap().insert(name, file.again());
+        Ok(file)
+    }
+
+    /// Everything on a layer that touches one of the areas.
+    pub fn read(&self, layer: Layer, areas: &[Bounds]) -> Result<Vec<Feature>, String> {
+        self.read_as(layer, areas, Some)
+    }
+
+    /// The same, keeping only what is needed of each thing. A city can have a million buildings.
+    pub fn read_as<T: Send>(&self, layer: Layer, areas: &[Bounds], keep: impl Fn(Feature) -> Option<T> + Sync) -> Result<Vec<T>, String> {
+        let home = format!("{CATALOG}/{}/{}", self.release, layer.kind);
+        let list = self.list(&home)?;
+        let mut out = Vec::new();
+        for (k, f) in list.iter().enumerate() {
+            if areas.iter().all(|b| f[0] > b[2] || f[2] < b[0] || f[1] > b[3] || f[3] < b[1]) {
+                continue;
+            }
+            let file = self.file(&home, k)?;
+            let table = SerializedFileReader::new(file.again()).map_err(|e| e.to_string())?;
+            let groups: Vec<usize> = (0..table.num_row_groups()).filter(|&g| areas.iter().any(|&b| near(table.metadata().row_group(g), b))).collect();
+            // What was read of one group is of no use for the next.
+            for part in web::several(&groups, 4, |&g| rows(&file.again(), g, layer, areas, &keep)) {
+                out.extend(part?);
+            }
+        }
+        Ok(out)
+    }
+}
+
+fn rows<T>(file: &Remote, g: usize, layer: Layer, areas: &[Bounds], keep: impl Fn(Feature) -> Option<T>) -> Result<Vec<T>, String> {
+    let table = SerializedFileReader::new(file.clone()).map_err(|e| e.to_string())?;
+    let group = table.get_row_group(g).map_err(|e| e.to_string())?;
+    let get = |name: &str| read(file, &*group, name);
     let side = |name: &str| get(name)?.ok_or_else(|| format!("no {name} in the map"));
     let (x0, y0, x1, y1) = (side("bbox.xmin")?, side("bbox.ymin")?, side("bbox.xmax")?, side("bbox.ymax")?);
-    let hit = |k: &usize| {
-        let far = |c: &Column| c.number(*k);
-        matches!((far(&x0), far(&y0), far(&x1), far(&y1)), (Some(w), Some(s), Some(e), Some(n)) if w <= b[2] && s <= b[3] && e >= b[0] && n >= b[1])
-    };
+    let limits = |k: usize| Some([x0.number(k)?, y0.number(k)?, x1.number(k)?, y1.number(k)?]);
+    let hit = |k: &usize| limits(*k).is_some_and(|[w, s, e, n]| areas.iter().any(|b| w <= b[2] && s <= b[3] && e >= b[0] && n >= b[1]));
     let wanted: Vec<usize> = (0..group.metadata().num_rows() as usize).filter(hit).collect();
+    let mut out = Vec::new();
     if wanted.is_empty() {
-        return Ok(());
+        return Ok(out);
     }
-    let shapes = side("geometry")?;
-    let [group_of, class, trade, name, height, floors, sure, below] = ["subtype", "class", "taxonomy.primary", "names.primary", "height", "num_floors", "confidence", "level"].map(get);
-    let (group_of, class, trade, name, height, floors, sure, below) = (group_of?, class?, trade?, name?, height?, floors?, sure?, below?);
+    let shapes = if layer.shapes { Some(side("geometry")?) } else { None };
+    let [group_of, class, other, height, floors, sure, below] = ["subtype", "class", layer.class, "height", "num_floors", "confidence", "level"].map(get);
+    let (group_of, class, other, height, floors, sure, below) = (group_of?, class?, other?, height?, floors?, sure?, below?);
+    let name = if layer.names { get("names.primary")? } else { None };
+    let called = |k: usize| name.as_ref().and_then(|c| c.text(k));
+    // That takes a few more seconds, so only where people write in other letters.
+    let english = if wanted.iter().any(|&k| called(k).is_some_and(|n| !readable(&n))) { english(file, &*group)? } else { HashMap::new() };
     for k in wanted {
         // Tunnels and basements are out of sight.
         if below.as_ref().and_then(|c| c.number(k)).is_some_and(|v| v < 0.0) {
@@ -256,11 +329,18 @@ fn rows(file: &Remote, group: &dyn RowGroupReader, b: Bounds, out: &mut Vec<Feat
         }
         let text = |c: &Option<Column>| c.as_ref().and_then(|c| c.text(k));
         let number = |c: &Option<Column>| c.as_ref().and_then(|c| c.number(k));
-        for shape in shapes.bytes(k).and_then(|b| shape(&mut { b })).unwrap_or_default() {
-            out.push(Feature { shape, group: text(&group_of).unwrap_or_default(), class: text(&class).or_else(|| text(&trade)).unwrap_or_default(), name: text(&name), height: number(&height), floors: number(&floors), sure: number(&sure) });
+        let found = match &shapes {
+            Some(s) => s.bytes(k).and_then(|b| shape(&mut { b })).unwrap_or_default(),
+            None => {
+                let [w, s, e, n] = limits(k).expect("it was in reach");
+                vec![Shape::Area(vec![vec![[w, s], [e, s], [e, n], [w, n]]])]
+            }
+        };
+        for shape in found {
+            out.extend(keep(Feature { shape, group: text(&group_of).unwrap_or_default(), class: text(&class).or_else(|| text(&other)).unwrap_or_default(), name: called(k).filter(|n| readable(n)).or_else(|| english.get(&k).cloned()), height: number(&height), floors: number(&floors), sure: number(&sure) }));
         }
     }
-    Ok(())
+    Ok(out)
 }
 
 /// Reads "well-known binary", the usual way to store shapes. None if it is cut short or unusual.
@@ -289,21 +369,11 @@ fn shape(b: &mut &[u8]) -> Option<Vec<Shape>> {
 
 /// The newest map of everything within the bounds.
 pub fn download(b: Bounds) -> Result<Raw, String> {
-    let web = agent();
-    let release = json(&web, &format!("{CATALOG}/catalog.json"))?["latest"].as_str().ok_or("the catalog has changed")?.to_owned();
-    // It becomes part of an address, so it had better be a date.
-    if !release.chars().all(|c| c.is_ascii_digit() || matches!(c, '-' | '.')) {
-        return Err("the catalog has changed".into());
-    }
+    let atlas = Atlas::newest()?;
     let kinds = ["buildings/building", "transportation/segment", "base/water", "base/land_use", "base/land_cover", "base/land", "places/place"];
-    let (web, date) = (&web, release.as_str());
-    let all: Vec<Result<Vec<Feature>, String>> = std::thread::scope(|s| {
-        let work: Vec<_> = kinds.iter().map(|kind| s.spawn(move || layer(web, date, kind, b))).collect();
-        work.into_iter().map(|w| w.join().unwrap_or_else(|_| Err("the map could not be read".into()))).collect()
-    });
-    let mut all = all.into_iter();
+    let mut all = web::several(&kinds, kinds.len(), |kind| atlas.read(Layer::whole(kind), &[b])).into_iter();
     let mut next = || all.next().expect("one for each kind");
-    Ok(Raw { buildings: next()?, roads: next()?, water: next()?, uses: next()?, cover: next()?, land: next()?, places: next()?, release })
+    Ok(Raw { buildings: next()?, roads: next()?, water: next()?, uses: next()?, cover: next()?, land: next()?, places: next()?, release: atlas.release.clone() })
 }
 
 #[cfg(test)]

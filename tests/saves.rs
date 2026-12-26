@@ -5,6 +5,7 @@ use std::io::{BufRead, BufReader};
 
 use flate2::read::GzDecoder;
 use life_towers::city::{CityData, Lot, LotUse};
+use life_towers::live::{self, Found};
 use life_towers::site::saved::{self, Card, Game};
 use life_towers::site::{Deal, Holding, Plan, Site, Stage, Village, Who, Work};
 use life_towers::{Answer, Fit, Sector};
@@ -89,9 +90,19 @@ fn lots(data: &CityData, at: [f64; 2]) -> Vec<Lot> {
     [LotUse::Homes, LotUse::Shops].into_iter().zip(3..).map(|(used_for, key)| Lot { id: format!("made up {key}"), key, used_for, hectares: 0.672, at, zone: data.zone_at(at), ring: ring.clone(), streets: streets.clone(), taken: None }).collect()
 }
 
+/// Let the game know a city that was made from live data, by a name that no other test uses.
+fn found(slug: &str) {
+    let text = |file: &str| std::fs::read_to_string(format!("tests/found/oakfield-xx/{file}")).unwrap();
+    live::add(Found::read(slug, &text("city.json"), &text("prices.toml"), &text("about.json")).unwrap());
+}
+
+fn six(seed: u64) -> (Holding, Village) {
+    six_in(["auckland-nz", "leland-nc"][seed as usize % 2], seed)
+}
+
 /// Six projects: the school, the lot next door, and an empty lot for homes and one for shops in each of
 /// two cities, unless somebody else is quicker or the player does not have their part of the money.
-fn six(seed: u64) -> (Holding, Village) {
+fn six_in(other: &str, seed: u64) -> (Holding, Village) {
     let (mut h, mut here) = Holding::begin(Site::deep_creek(), seed);
     let home = h.city(&here).data;
     h.list_lots(&here, lots(home, home.local(Site::deep_creek().at)));
@@ -100,7 +111,6 @@ fn six(seed: u64) -> (Holding, Village) {
     here.venture.partners.trust = [80.0; 5];
     let next_door = h.offers(&here).remove(0);
     h.start(&mut here, next_door).unwrap();
-    let other = ["auckland-nz", "leland-nc"][seed as usize % 2];
     h.open(&here, other, || {
         let there = CityData::named(other).unwrap();
         lots(there, there.zones[0].at)
@@ -121,8 +131,9 @@ fn six(seed: u64) -> (Holding, Village) {
 
 #[test]
 fn a_loaded_game_goes_on_exactly_as_it_would_have() {
-    [41, 62].into_par_iter().for_each(|seed| {
-        let (mut h, mut here) = six(seed);
+    found("oakfield-loaded");
+    [("leland-nc", 41), ("auckland-nz", 62), ("oakfield-loaded", 41)].into_par_iter().for_each(|(other, seed)| {
+        let (mut h, mut here) = six_in(other, seed);
         assert_eq!(h.projects(&here).len(), 6, "seed {seed}: somebody else took a lot");
         for part in 0..12 {
             let kept = text(&h, &here);
@@ -199,7 +210,7 @@ fn games_of_older_versions_still_open_and_go_on() {
     }
 }
 
-const RARE: usize = 16;
+const RARE: usize = 17;
 
 /// What a project seldom has to remember. Add what is new here before making examples.
 fn rare(v: &Village) -> [bool; RARE] {
@@ -225,6 +236,8 @@ fn rare(v: &Village) -> [bool; RARE] {
         // Investors ask for less than from somebody new, and the player brings more than they ask for.
         p.asked < p.site.player.share,
         p.share() > p.asked,
+        // It is in a city that does not come with the game.
+        CityData::all().iter().all(|c| c.0 != p.site.city),
     ]
 }
 
@@ -240,11 +253,12 @@ fn without(mut missing: [bool; RARE], h: &Holding, here: &Village) -> [bool; RAR
 #[test]
 #[ignore = "only to make new examples"]
 fn write_examples() {
+    found("oakfield-away");
     let mut missing = examples().iter().fold([true; RARE], |missing, (_, g)| without(missing, &g.holding, &g.here));
     for number in 1.. {
-        // Odd numbers have the smaller of the two other cities, which keeps the files small.
+        // Small cities keep the files small.
         let games = (0..120).into_par_iter().map(|n| {
-            let (mut h, mut here) = six(2 * n + 1);
+            let (mut h, mut here) = six_in(["leland-nc", "oakfield-away"][n as usize % 2], n);
             let mut best = (0, missing, Vec::new());
             for _ in 0..1000 {
                 days(&mut h, &mut here, 1);

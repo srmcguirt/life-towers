@@ -1,0 +1,222 @@
+# How the game makes a city out of live data (src/live/). "est." marks a judgement made for the game.
+
+# Outside the United States nobody gives the number of jobs in every neighborhood away. The world map has
+# most businesses, so the jobs of all the people who live in and around a town are shared out among them.
+# The first line that fits counts, and * stands for any letters. `jobs` was set so that five US cities come
+# out near what the government counted there (LEHD, 2024): only how the kinds compare matters.
+[[places]]
+trade = "other"
+jobs = 3
+kinds = ["specialty_school", "tutoring_service", "educational_service", "animal*", "psychic*"]
+[[places]]
+trade = "schools"
+jobs = 22
+kinds = ["*school*", "college_university", "campus_building", "education*", "place_of_learning", "library"]
+[[places]]
+trade = "offices"            # of the city and the state
+jobs = 25
+kinds = ["government*", "courthouse", "police_station", "fire_station", "community_and_government", "post_office", "embassy", "jail_or_prison", "military*", "public_utility"]
+[[places]]
+trade = "clinics"
+jobs = 30
+kinds = ["hospital", "specialty_hospital"]
+[[places]]
+trade = "clinics"
+jobs = 9
+kinds = ["*clinic*", "*health*", "*medic*", "*care*", "surgery", "diagnostics*", "emergency*", "social_or_community_service", "senior_living_facility", "family_service", "preschool"]
+[[places]]
+trade = "shops"
+jobs = 8
+kinds = ["*_store", "*_dealer", "shopping*", "*market*", "kiosk", "superstore", "gas_station", "fueling_station"]
+[[places]]
+trade = "cafes"
+jobs = 8
+kinds = ["*restaurant*", "*eatery*", "cafe", "bar", "*_bar", "coffee_shop", "*beverage*", "food_*", "brewery", "winery", "distillery", "lounge", "hotel", "*lodging", "bed_and_breakfast", "resort", "inn"]
+[[places]]
+trade = "finance"
+jobs = 6
+kinds = ["financial_service", "bank_or_credit_union", "insurance*"]
+[[places]]
+trade = "tech"
+jobs = 10
+kinds = ["technical_service", "telecommunications*", "media_service", "b2b_science_and_technology_service", "radio_station", "television_station"]
+[[places]]
+trade = "freight"
+jobs = 18
+kinds = ["shipping*", "*transport*", "storage_facility", "airport", "taxi*", "*station", "*transit*", "rail*", "ferry*"]
+[[places]]
+trade = "consulting"
+jobs = 14
+kinds = ["attorney*", "legal*", "professional_service", "design_service", "corporate_or_business_office", "research_institute", "environmental*", "b2b_office*", "b2b_service"]
+[[places]]
+trade = "property"
+jobs = 2
+kinds = ["real_estate*", "rental_service", "housing*", "apartment", "condominium"]
+[[places]]
+trade = "other"              # workshops, builders and farms
+jobs = 9
+kinds = ["manufacturer", "building_or_construction*", "home_service", "supplier*", "wholesaler", "automotive*", "vehicle*", "*industrial*", "farm", "agricultural*", "*utility*", "b2b*"]
+[[places]]
+trade = "other"
+jobs = 3
+kinds = ["personal*", "wellness*", "*worship*", "religious*", "gym", "fitness*", "sport*", "laundry*", "security*", "printing*", "event*", "museum", "*theat*", "*venue*", "art*", "travel*", "park", "golf_course"]
+
+# How many of 100 jobs are of each kind in and around five US cities (LEHD, 2024). A map can have most shops
+# of a place and few of its offices, so the mix of jobs in a town is this one and that of its map together.
+[usual]
+shops = 7.8
+tech = 2.3
+finance = 4.0
+cafes = 7.5
+freight = 3.7
+clinics = 16.2
+consulting = 10.7
+property = 1.3
+schools = 9.5
+offices = 6.5
+other = 30.5
+trust = 0.35                 # how much the mix on the map counts next to this one, est.
+most = 4.0                   # a business gives at most this many times its usual jobs. The rest are spread over the homes, est.
+
+# Cars a day and lanes of the busiest road near a neighborhood, by its class on the world map, where nobody
+# counts them. Set so that five US cities come out near the counts there (FHWA, 2025), est. elsewhere.
+[traffic]
+trunk = [28_000, 4]
+primary = [21_000, 4]
+secondary = [13_000, 2]
+tertiary = [6_000, 2]
+other = [2_000, 2]
+near = 1.2                   # km
+wealth = 0.4                 # power of what people earn, next to the United States: fewer have cars where they earn less, est.
+
+[homes]
+empty = 0.07                 # homes with nobody in them, est.
+income = 0.35                # power of the floor space each person has, for how much more or less than usual a neighborhood earns, est.
+incomes = [0.65, 1.6]        # the least and the most that makes of it, est.
+
+# Where countries and states show the outlines of all their lots. Elsewhere the game searches the public
+# maps on ArcGIS Online, where most US counties and many cities abroad put theirs. `at` is a country or a
+# part of one, as GeoNames writes it.
+[[parcels]]
+at = ["NZ"]
+url = "https://services.arcgis.com/xdsHIIxuCWByZiCB/arcgis/rest/services/LINZ_NZ_Primary_Parcels/FeatureServer/0"
+credit = "Land Information New Zealand"
+[[parcels]]
+at = ["AU.02"]
+url = "https://maps.six.nsw.gov.au/arcgis/rest/services/public/NSW_Cadastre/MapServer/9"
+credit = "NSW Spatial Services"
+[[parcels]]
+at = ["AU.07"]
+url = "https://services-ap1.arcgis.com/P744lA0wf4LlBZ84/ArcGIS/rest/services/Vicmap_Parcel/FeatureServer/0"
+credit = "Vicmap, State of Victoria"
+[[parcels]]
+at = ["AU.04"]
+url = "https://spatial-gis.information.qld.gov.au/arcgis/rest/services/PlanningCadastre/LandParcelPropertyFramework/MapServer/4"
+credit = "State of Queensland"
+[[parcels]]
+at = ["AU.08"]
+url = "https://public-services.slip.wa.gov.au/public/rest/services/SLIP_Public_Services/Property_and_Planning/MapServer/2"
+credit = "Landgate, Western Australia"
+[[parcels]]
+at = ["AU.06"]
+url = "https://services.thelist.tas.gov.au/arcgis/rest/services/Public/CadastreParcels/MapServer/0"
+credit = "theLIST, State of Tasmania"
+[[parcels]]
+at = ["CZ"]
+url = "https://ags.cuzk.gov.cz/arcgis/rest/services/RUIAN/MapServer/5"
+credit = "Czech Office for Surveying, Mapping and Cadastre"
+[[parcels]]
+at = ["NL"]
+url = "https://api.pdok.nl/kadaster/brk-kadastrale-kaart/ogc/v1/collections/perceel/items?bbox={w},{s},{e},{n}&f=json&limit=1000"
+credit = "Kadaster, the Netherlands"
+shapes = 1000
+[[parcels]]
+at = ["FR"]
+url = "https://data.geopf.fr/wfs/ows?SERVICE=WFS&VERSION=2.0.0&REQUEST=GetFeature&TYPENAMES=CADASTRALPARCELS.PARCELLAIRE_EXPRESS:parcelle&SRSNAME=EPSG:4326&BBOX={s},{w},{n},{e},urn:ogc:def:crs:EPSG::4326&outputFormat=application/json&COUNT=1000"
+credit = "IGN and DGFiP, France"
+shapes = 1000
+[[parcels]]
+at = ["EE"]
+url = "https://gsavalik.envir.ee/geoserver/kataster/ows?service=WFS&version=2.0.0&request=GetFeature&typeNames=kataster:ky_kehtiv&srsName=EPSG:4326&bbox={w},{s},{e},{n},EPSG:4326&outputFormat=application/json&count=1000"
+credit = "Estonian Land Board"
+shapes = 1000
+
+[search]
+titles = ["parcel", "parcels", "cadastral", "cadastre"]
+# Parts of the names of fields that could tell whether something stands on a lot. `never` keeps the game
+# from asking for anything about people.
+tell = ["imp", "bldg", "build", "struc", "yrb", "yr_b", "yearb", "year_b", "sqft", "sq_ft", "living", "heated", "floor", "use", "class", "desc", "vac", "type", "luc", "dor", "intent", "purpose", "status"]
+never = ["own", "name", "addr", "mail", "situs", "street", "city", "zip", "phone", "sale", "deed", "legal", "grant", "book", "page", "date", "school", "user", "globalid", "tenant", "occup", "fire", "house"]
+# Words in those fields that mean that a lot is not for sale.
+stays = ["reserve", "road", "right of way", "right-of-way", "hydro", "railway", "railroad", "esplanade", "church", "religious", "school", "education", "cemeter", "exempt", "government", "municipal", "public", "utilit", "common area", "open space", "conservation", "recreation", "drainage", "wetland", "water", "park and", "parks"]
+worth = ["landval", "landvalue", "lndval", "lndvalue", "landmarket", "landassessed", "landappr", "landmkt", "landamt"]
+size = ["area", "acre"]
+owner = ["own", "name1", "taxpayer"]
+not_owner = ["addr", "city", "zip", "state", "town", "down", "mail", "date", "phone", "type", "occ", "code", "country", "ship", "num", "id"]
+# Owners that do not sell, or not for this.
+keep = ["%CITY OF%", "%TOWN OF%", "%VILLAGE OF%", "%COUNTY%", "%STATE OF%", "%UNITED STATES%", "%U S A%", "%SCHOOL%", "%UNIVERSITY%", "%COLLEGE%", "%CHURCH%", "%CEMETERY%", "%AUTHORITY%", "%DEPARTMENT%", "%DISTRICT%", "%RAILROAD%", "%RAILWAY%", "%UTILIT%", "%HOMEOWNER%", "%HOME OWNER%", "%ASSOC%", "% HOA%", "%CONSERVA%"]
+
+# How open ground is told from the rest where nobody shows the lots, est. In five US cities only a quarter
+# to a half of what it finds was a real empty lot, and most of the rest a part of a larger one.
+[open]
+free = ["residential", "commercial", "retail", "industrial", "brownfield", "greenfield", "construction", "farmland", "meadow", "grass", "farmyard", "plant_nursery", "orchard", "vineyard", "forest", "scrub"]
+yard = 12.0                  # metres around a building that go with it
+narrow = 18.0                # anything narrower is not a lot
+block = 120.0                # larger ground is cut into squares this wide
+
+[open.streets]               # metres from the middle of a street that belong to it
+motorway = 22.0
+trunk = 14.0
+primary = 11.0
+secondary = 9.0
+tertiary = 8.0
+residential = 7.0
+unclassified = 7.0
+living_street = 6.0
+service = 4.0
+rail = 6.0
+other = 2.0
+
+# Prices in a town that nobody has looked into by hand, all est. They were set so that the six cities that
+# come with the game would come out near the figures that were found for them, and so that a typical lot
+# pays a little (`examples/find_city.rs` shows both).
+[prices]
+rent = 35.0                  # dollars per square foot a year for new shops, where ...
+worth = 380_000              # ... homes are worth this much
+by_worth = [0.6, 0.2]        # power of what they are worth, in cheaper places and in dearer ones
+people = 250_000             # and so many people live there
+by_people = 0.03
+cap_rate = 0.07
+risk = 0.03                  # more for each step from US prices down to nothing, below 0.8 of them
+shops = 185                  # to build, per square foot
+fit_out = 50
+homes = 168
+wages = 0.4                  # share of that which goes by what builders earn there
+fine = 0.25                  # power of what a home sells for: dear homes are better built
+size = 1_700                 # square feet of a home ...
+sells = 400_000              # ... that sells for this
+by_price = 0.6
+sizes = [1_000, 1_800]
+new = 1.34                   # what new homes sell for at least, next to building them and their streets. For less, all of it costs more than it brings in, est.
+tax = 1.3                    # owners who live in their homes pay less than others in most states
+least_tax = 0.008
+staff = [15, 20, 10, 18, 24, 16, 10, 6]        # people in a business, by trade
+usual = [23, 2, 14, 19, 2, 17, 11, 12]         # of 100 businesses, about as in the US cities that come with the game
+
+[prices.land]
+shops = 0.62
+shops_off = 72
+shops_least = 8
+others = 1.2                 # architects, permits, reserves and interest, next to building the homes and their streets
+left = 0.88                  # of what homes sell for, after 0.055 for agents and a small profit
+homes = [0.05, 0.5]
+spare = 40_000
+
+[prices.abroad]
+homes = 200
+sells = 1.6                  # 1.63 fits what townhouses ask in Auckland (Bayleys, 2026) next to building them (RLB, 2025)
+size = 1_530
+by_income = 0.35
+by_people = 0.08
+dearer = [0.85, 1.5]
+tax = 0.009

@@ -34,6 +34,7 @@ cargo run --release -- --until open --second        # the same, with shops on th
 cargo run --release -- --until trouble --seed 52    # the loan comes due in a slump
 cargo run --release -- --start 1                    # office towers, starting in a small town
 cargo run --release -- --city --in durham-nc        # the city map of another city
+cargo run --release -- --city --in "Boise, Idaho"   # the same for any town, which is made first if need be
 cargo run --release -- --map auckland-new-lynn      # look around New Lynn, Auckland (map only)
 cargo test --release                                # all tests
 ```
@@ -107,11 +108,31 @@ Most partners have the names of real organizations in or near each city, but wha
 - `data/`: US employment, business survival and trade figures. `data/cities/` holds one file for each city.
 - `examples/`: experiments that play many games and print the results.
 - `tools/make_site.py`: builds the map of a real place from public data. `tools/make_site_nz.py` does the same for a place in Auckland, New Zealand, and also lists every lot with its zone.
+- `src/live/`: makes a city out of live data, by the rules in `config/live.toml`.
+- `tools/make_countries.py`: builds `data/countries.csv`, what the game knows about each country.
 - `tools/make_city.py`: builds a city file for any US town or county from public data. `tools/make_city_nz.py` does the same for New Zealand.
+
+## Any other city
+
+Six cities come with the game, and any other town in the world can join them. Press **City**, then **City map**, then **Find a city**, and type its name. About a minute later it is on the map, and you can build there as in the others. You can play on while the game looks.
+
+For each part of a city the game goes to the best public source that works there, and passes over those that do not:
+
+| Part | United States | Everywhere else |
+|---|---|---|
+| People and incomes | Counted (Census Bureau) | People on each square kilometer, worked out from censuses and satellite pictures (WorldPop). Incomes are a guess from the whole country's (World Bank) |
+| Jobs | Counted (Census Bureau) | A guess from every business on the map (Overture Maps) |
+| Traffic | Counted (Federal Highway Administration) | A guess from the size of each road |
+| Empty lots | The land records of the county or state, where they are on the web | The same: national records in New Zealand, France, the Netherlands, Czechia, Estonia and most of Australia, and others where the game finds them |
+| Rents, prices and costs | A guess from what homes are worth and builders earn there | A guess from what things cost in the country |
+
+Where nobody shows the lots, open ground beside the streets stands in for them. **What this city is made from**, next to the map, says where each part comes from and whether it was counted, read from a map or guessed.
+
+A city is made once and kept in `assets/cities/`. It stays as it was on that day, however the real town changes, and a saved game has a copy of its own. To make one again, delete its folder there. The sources learn which town is wanted, and nothing about you. What the game finds may not always be shared, so keep it to yourself.
 
 ## Empty lots
 
-You can build on the real empty lots of six cities. Press **City**, then **City map**, choose a city at the top, and click a dot to see what fits there and what it might cost. The lots, their outlines and their streets are real, but the prices are guesses, and nobody has said that a lot is for sale.
+You can build on the real empty lots of the six cities that come with the game. Press **City**, then **City map**, choose a city at the top, and click a dot to see what fits there and what it might cost. The lots, their outlines and their streets are real, but the prices are guesses, and nobody has said that a lot is for sale.
 
 | City | Size | Make its list of lots with |
 |---|---|---|
@@ -122,7 +143,7 @@ You can build on the real empty lots of six cities. Press **City**, then **City 
 | Durham, North Carolina | big city | `python3 tools/make_city.py durham-nc --lots` |
 | Auckland, New Zealand | big city | `python3 tools/make_city_nz.py auckland-nz --lots` |
 
-The lists are not part of this repository, because not every map they come from may be shared. Chesapeake's is under [CC BY-NC-ND 4.0](https://catalog.data.gov/dataset/parcels-627cf), for one. Without a list you can still look at the city, but not build there. Python 3.11 or newer is all you need. Each list takes a few minutes, and the map services are sometimes too busy: then run the command again, and it goes on where it stopped.
+The game can make a list by itself: press **Look for empty lots** where one is missing. The commands above do it more carefully, with what the tax office calls each lot. The lists are not part of this repository, because not every map they come from may be shared. Chesapeake's is under [CC BY-NC-ND 4.0](https://catalog.data.gov/dataset/parcels-627cf), for one. Without a list you can still look at the city, but not build there. Python 3.11 or newer is all you need. Each list takes a few minutes, and the map services are sometimes too busy: then run the command again, and it goes on where it stopped.
 
 Rents, prices, building costs and taxes differ by city (`config/sites/cities/`). In Auckland all prices are in US dollars, at a fixed exchange rate.
 
@@ -140,6 +161,13 @@ When you start planning on a lot, the game downloads the real land around it: bu
 - Streets beside the empty lots: U.S. Census Bureau (TIGERweb), and Land Information New Zealand in Auckland.
 - Empty lots, none of which are in this repository: City of Chesapeake; Arkansas GIS Office and Benton County; NC OneMap with Brunswick County and Durham County; Florida Department of Revenue and Flagler County; Land Information New Zealand (CC BY 4.0), with zones from the Auckland Unitary Plan.
 - Auckland's people, homes, incomes, jobs and neighborhoods (`data/cities/auckland-nz.json`), changed to fit the game: Stats NZ, CC BY 4.0. Cars a day: Auckland Transport, CC BY 4.0.
+- Cities that the game finds by itself. It downloads all of this, and only the figures by country (`data/countries.csv`) are in this repository:
+  - Names of towns: [GeoNames](https://www.geonames.org), CC BY 4.0.
+  - People on each square kilometer: [WorldPop](https://www.worldpop.org), University of Southampton, CC BY 4.0.
+  - Buildings, businesses, roads and borders: © OpenStreetMap contributors, Overture Maps Foundation.
+  - Incomes, prices, exchange rates and work by country: World Bank, CC BY 4.0. People in a household: United Nations, CC BY 3.0 IGO. Company tax rates: Tax Foundation.
+  - What builders earn in the United States: Bureau of Labor Statistics.
+  - Lots: the records named on the city map, each with terms of its own.
 - Outline of the plot: City of Chesapeake open data.
 - Fonts: Barlow and Barlow Condensed by Jeremy Tribby, under the SIL Open Font License (`assets/fonts/OFL.txt`).
 - New Lynn, Auckland (`assets/sites/auckland-new-lynn/`), changed to fit the game:
